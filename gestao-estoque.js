@@ -307,7 +307,8 @@ function telaProdutos() {
   </div>`;
 }
 
-// gaveta do produto: dados do ERP, embalagens e endereços padrão
+// gaveta do produto: dados do ERP, embalagens e endereços padrão.
+// Do ERP só vêm fornecedor, grupo, unidade, validade e lote (28/11/2026); mínimo e máximo são do WMS, por endereço (Movimentação).
 function abrirProduto(codigo) {
   produtoAberto = codigo;
   const p = produtoPorCodigo(db, codigo);
@@ -320,10 +321,8 @@ function abrirProduto(codigo) {
     <div class="dr-body">
       <section><p class="dr-h">Dados recebidos do ERP</p>
         <div class="dr-grid ge-grid3">
-          ${campo("Fornecedor", semInfo(p.fornecedor))}${campo("Grupo", semInfo(p.grupo))}${campo("SubGrupo", semInfo(p.subgrupo))}
-          ${campo("Un. padrão", semInfo(p.un))}${campo("Estoque mínimo", semInfo(p.estoqueMin))}${campo("Estoque máximo", semInfo(p.estoqueMax))}
-          ${campo("Controla validade", simNao(p.controlaValidade))}${campo("Controla lote", simNao(p.controlaLote))}${campo("Controla série", simNao(p.controlaSerie))}
-          ${campo("Peso bruto", semInfo(p.pesoBruto))}${campo("Peso líquido", semInfo(p.pesoLiquido))}${campo("Shelflife", semInfo(p.shelflife))}
+          ${campo("Fornecedor", semInfo(p.fornecedor))}${campo("Grupo", semInfo(p.grupo))}${campo("Un. padrão", semInfo(p.un))}
+          ${campo("Controla validade", simNao(p.controlaValidade))}${campo("Controla lote", simNao(p.controlaLote))}
         </div>
       </section>
       <section><p class="dr-h">Conferência</p>
