@@ -206,6 +206,9 @@ export function separarNotasImportadas(existentes, recebidas) {
 //   - código de barras que já pertence a outro produto: a nota entra, o produto é cadastrado SEM aquele código e
 //     fica um aviso na nota, para corrigir no Sankhya (o recebimento não para);
 //   - produto novo sem os dados (descrição ou unidade): a nota é bloqueada (não dá para cadastrar).
+// Campos que vêm do ERP (decisão de 28/11/2026): descrição, unidade, fornecedor, grupo, controla validade, controla
+// lote e as embalagens. Estoque mínimo e máximo são definidos no próprio WMS; subgrupo, série, pesos e shelflife
+// não vêm.
 export const msgProdutoSemDados = (codigo) => `PRODUTO ${codigo} NÃO ESTÁ CADASTRADO E A NOTA NÃO TROUXE OS DADOS DELE.`;
 export const avisoCodigoRepetido = (codigo, produto, dono) =>
   `Código de barras ${codigo} do produto novo ${produto} já pertence ao produto ${dono}: o produto foi cadastrado sem esse código. Corrija no Sankhya.`;
@@ -239,10 +242,8 @@ export function cadastrosDasNotas(notas, { existe, donoDoCodigo }) {
       }
       produtos.push({
         codigo: item.produto, descricao: textoLimpo(c.descricao), un: textoLimpo(c.un).toUpperCase(), checkout: true,
-        fornecedor: c.fornecedor ?? nota.fornecedor?.codigo ?? null, grupo: c.grupo ?? null, subgrupo: c.subgrupo ?? null,
-        estoqueMin: c.estoqueMin ?? null, estoqueMax: c.estoqueMax ?? null,
-        controlaValidade: !!c.controlaValidade, controlaLote: !!c.controlaLote, controlaSerie: !!c.controlaSerie,
-        pesoBruto: c.pesoBruto ?? null, pesoLiquido: c.pesoLiquido ?? null, shelflife: c.shelflife ?? null,
+        fornecedor: c.fornecedor ?? nota.fornecedor?.codigo ?? null, grupo: c.grupo ?? null,
+        controlaValidade: !!c.controlaValidade, controlaLote: !!c.controlaLote,
         embalagens,
       });
     }

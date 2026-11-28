@@ -504,12 +504,12 @@ export const importacaoDeNotas = () => [
   notaDoErp("48231", 8710, 0, [["8745", 48], ["17726", 48], ["8545", 30]]),
   notaDoErp("48177", 8603, 0, [["17480", 24], ["14857", 36], ["2843", 6]]),
   notaDoErp("48232", 8558, 0, [
-    ["99001", 12, { descricao: "BICICLETA ARO 29 BEACH TRAIL 21V", un: "UN", grupo: "BIKE", pesoBruto: 15.2,
+    ["99001", 12, { descricao: "BICICLETA ARO 29 BEACH TRAIL 21V", un: "UN", grupo: "BIKE",
       embalagens: [{ descricao: "Unidade", codigo: "7899990000011", qtd: 1 }, { descricao: "Caixa com 2", codigo: "17899990000018", qtd: 2 }] }],
     ["536", 20],
   ]),
   notaDoErp("48233", 8710, 0, [
-    ["99002", 30, { descricao: "CAMARA 29 X 2.10 BICO GROSSO", un: "UN", grupo: "BIKE", pesoBruto: 0.21,
+    ["99002", 30, { descricao: "CAMARA 29 X 2.10 BICO GROSSO", un: "UN", grupo: "BIKE",
       embalagens: [{ descricao: "Unidade", codigo: "4717294987981", qtd: 1 }, { descricao: "Fardo com 10", codigo: "17899990000025", qtd: 10 }] }],
   ]),
 ];

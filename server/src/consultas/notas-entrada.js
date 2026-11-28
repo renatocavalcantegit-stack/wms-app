@@ -234,11 +234,9 @@ export async function importarNotasDoErp(pool, recebidas = importacaoDeNotas()) 
 // o produto novo que veio na nota, com as embalagens (dentro da transação da importação)
 async function cadastrarProduto(c, p, notaId) {
   await c.query(
-    `INSERT INTO produtos (codigo, descricao, un, checkout, fornecedor, grupo, subgrupo, estoque_min, estoque_max,
-       controla_validade, controla_lote, controla_serie, peso_bruto, peso_liquido, shelflife, cadastrado_por_nota, cadastrado_em)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())`,
-    [p.codigo, p.descricao, p.un, p.checkout, p.fornecedor, p.grupo, p.subgrupo, p.estoqueMin, p.estoqueMax,
-      p.controlaValidade, p.controlaLote, p.controlaSerie, p.pesoBruto, p.pesoLiquido, p.shelflife, notaId],
+    `INSERT INTO produtos (codigo, descricao, un, checkout, fornecedor, grupo, controla_validade, controla_lote, cadastrado_por_nota, cadastrado_em)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())`,
+    [p.codigo, p.descricao, p.un, p.checkout, p.fornecedor, p.grupo, p.controlaValidade, p.controlaLote, notaId],
   );
   for (const e of p.embalagens) {
     await c.query("INSERT INTO embalagens (produto, codigo, descricao, qtd) VALUES ($1, $2, $3, $4)", [p.codigo, e.codigo, e.descricao, e.qtd]);

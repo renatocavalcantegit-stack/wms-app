@@ -12,13 +12,15 @@ const cadastro = (descricao, embalagens = []) => ({ descricao, un: "un", embalag
 test("produto que o WMS não tem: cadastra com os dados do ERP e checkout ligado; o que existe não muda", () => {
   const [r] = cadastrosDasNotas([nota("1", [
     { produto: "536", qtd: 5, cadastro: cadastro("OUTRA DESCRIÇÃO") },
-    { produto: "99001", qtd: 2, cadastro: { ...cadastro("BIKE ARO 29", [{ descricao: "Unidade", codigo: "111", qtd: 1 }, { descricao: "Caixa com 2", codigo: " 112 ", qtd: 2 }]), pesoBruto: 15.2 } },
+    { produto: "99001", qtd: 2, cadastro: { ...cadastro("BIKE ARO 29", [{ descricao: "Unidade", codigo: "111", qtd: 1 }, { descricao: "Caixa com 2", codigo: " 112 ", qtd: 2 }]), grupo: "BIKE", pesoBruto: 15.2, estoqueMax: 40, subgrupo: "X" } },
   ])], contexto);
   assert.equal(r.bloqueio, null);
   assert.deepEqual(r.avisos, []);
   assert.equal(r.produtos.length, 1);
   const p = r.produtos[0];
-  assert.deepEqual([p.codigo, p.descricao, p.un, p.checkout, p.fornecedor, p.pesoBruto], ["99001", "BIKE ARO 29", "UN", true, 8558, 15.2]);
+  assert.deepEqual([p.codigo, p.descricao, p.un, p.checkout, p.fornecedor, p.grupo], ["99001", "BIKE ARO 29", "UN", true, 8558, "BIKE"]);
+  // só os campos combinados com o ERP: estoque mínimo/máximo é do WMS; subgrupo, série, pesos e shelflife não vêm
+  assert.deepEqual(Object.keys(p).sort(), ["checkout", "codigo", "controlaLote", "controlaValidade", "descricao", "embalagens", "fornecedor", "grupo", "un"]);
   assert.deepEqual(p.embalagens, [{ codigo: "111", descricao: "Unidade", qtd: 1 }, { codigo: "112", descricao: "Caixa com 2", qtd: 2 }]);
 });
 
