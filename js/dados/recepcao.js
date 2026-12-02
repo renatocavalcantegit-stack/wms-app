@@ -78,7 +78,7 @@ function abaterArmazenados(conferencias, armazenados) {
   };
   for (const a of armazenados) {
     if (a.volume) for (const i of a.itens) abater(copia.filter((c) => c.volume === a.volume && c.produto === i.produto && c.docaId === a.docaId), i.qtd);
-    else abater(copia.filter((c) => c.produto === a.produto && c.docaId === a.docaId), a.qtd);
+    else abater(copia.filter((c) => c.produto === a.produto && c.docaId === a.docaId && (!a.dia || (c.dia === a.dia && !c.volume))), a.qtd);
   }
   return copia;
 }
@@ -196,20 +196,21 @@ export function finalizarNaFila(sessao, notaId) {
 // as mesmas regras do servidor, com o que o coletor sabe: o saldo da doca não vem para o coletor, então aqui o
 // limite é o pendente (o servidor confere o saldo de verdade e recusa se não der)
 // Devolve { ok } ou { ok: false, msg }.
-export function armazenarNaFila(sessao, { produto, docaId, qtd, destinoId }) {
+// v84: dia = a data do cartão; só o pendente SOLTO daquela data sai (o servidor faz o mesmo com "data")
+export function armazenarNaFila(sessao, { produto, docaId, qtd, destinoId, dia = null }) {
   const db = lerRecepcao();
   const doca = db.enderecos.find((e) => e.id === docaId) || null;
   const erroDoca = validarDocaDeArmazenamento(doca);
   if (erroDoca) return { ok: false, msg: erroDoca };
-  const pendente = pendenteNaDoca(db.conferencias, produto, docaId);
+  const pendente = pendenteNaDoca(db.conferencias.filter((c) => !dia || (c.dia === dia && !c.volume)), produto, docaId);
   const destino = db.enderecos.find((e) => e.id === destinoId) || null;
   const erro = validarArmazenamento({ qtd, saldoOrigem: Infinity, pendente, origemId: docaId, destino });
   if (erro) return { ok: false, msg: erro };
   const quantidade = lerQuantidade(qtd);
   const acao = enfileirar(sessao.login, "recepcao.armazenar",
-    { rotulo: `ARM ${produto}`, produto, doca: docaId, destino: destinoId, qtd: quantidade, dia: hoje() });
+    { rotulo: `ARM ${produto}`, produto, doca: docaId, destino: destinoId, qtd: quantidade, dia: hoje(), ...(dia ? { data: dia } : {}) });
   const d = ler();
-  gravar({ ...d, armazenados: [...d.armazenados, { acaoId: acao.id, produto, docaId, qtd: quantidade, destinoId }] });
+  gravar({ ...d, armazenados: [...d.armazenados, { acaoId: acao.id, produto, docaId, qtd: quantidade, destinoId, dia }] });
   return { ok: true };
 }
 

@@ -176,6 +176,25 @@ test("o palete mudou (outro coletor armazenou parte dele): recusado inteiro, nad
   assert.deepEqual(await saldosForaDoHistorico(pool), []);
 });
 
+test("v84: com a data do cartão, sai só o solto daquela data; o palete e as outras datas ficam", async () => {
+  const nota = await idDaNota("48213");
+  const volume = novoVolume();
+  const conf = (qtd, dia) => acao("recepcao.conferir", { nota, rotulo: "NF", produto: "167", qtd, doca: outraDoca, volumes: [], dia });
+  assert.deepEqual((await sincronizar("estoquista", [
+    enderecarVolume(nota, volume, outraDoca, [{ produto: "167", qtd: 2 }]), conf(3, "2026-11-20"), conf(4, "2026-11-21"),
+  ])).recusadas, []);
+  const comData = (qtd, data) => acao("recepcao.armazenar", { rotulo: "ARM 167", produto: "167", doca: outraDoca, destino: picking, qtd, dia: "2026-12-02", data });
+  // 4 não cabe no solto de 20/11 (só 3), mesmo havendo mais na doca
+  const r1 = await sincronizar("estoquista", [comData(4, "2026-11-20")]);
+  assert.equal(r1.recusadas[0].motivo, MSG_ACIMA_DO_PENDENTE);
+  assert.deepEqual((await sincronizar("estoquista", [comData(3, "2026-11-20")])).recusadas, []);
+  const sobra = (await pool.query(
+    `SELECT to_char(dia, 'YYYY-MM-DD') AS dia, volume_codigo AS v, qtd - armazenado AS p FROM recebimentos
+      WHERE doca_id = $1 AND produto = '167' AND (dia IN ('2026-11-20', '2026-11-21') OR volume_codigo = $2) ORDER BY dia, v`, [outraDoca, volume])).rows;
+  assert.deepEqual(sobra.map((x) => [x.dia, x.v, x.p]), [["2026-11-20", null, 0], ["2026-11-21", null, 4], ["2026-12-01", volume, 2]]);
+  assert.deepEqual(await saldosForaDoHistorico(pool), []);
+});
+
 test("a Consulta de recebimentos do coletor lê a lista e o detalhe das notas; quem não é do estoque, não", async () => {
   const lista = await chamar("estoquista", "/api/estoque/notas?nf=48201");
   assert.equal(lista.statusCode, 200);

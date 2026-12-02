@@ -220,6 +220,65 @@ export function validarVolumeParaArmazenar(itens, agora) {
   return null;
 }
 
+// ---------- armazenamento por DATA (v84, decisão de 02/12/2026) ----------
+// O estoquista abre o Armazenamento pelos cartões das datas (o dia da conferência). Dentro da data, escolhe o volume
+// ou o produto solto (tocando na lista ou bipando) e SÓ DEPOIS lê a doca. O produto solto usa só o pendente solto
+// daquela data e daquela doca: o palete não é desmontado sem querer (para o que está no palete, bipe o volume).
+export const msgSemPendenciaNoDia = (dia, outras) =>
+  `PRODUTO SEM PENDÊNCIA EM ${diaCurtoBr(dia)}.${outras.length ? ` ESTÁ PENDENTE EM ${outras.map(diaCurtoBr).join(", ")}.` : ""}`;
+export const MSG_SEM_PENDENCIA = "PRODUTO SEM PENDÊNCIA DE ARMAZENAR.";
+export const msgSoNoVolume = (dia, volumes) =>
+  `ESTE PRODUTO EM ${diaCurtoBr(dia)} ESTÁ SÓ ${volumes.length > 1 ? "NOS VOLUMES" : "NO VOLUME"} ${volumes.join(", ")}. BIPE O VOLUME.`;
+export const msgForaDaDoca = (dia) => `ESTE PRODUTO NÃO ESTÁ PENDENTE NESTA DOCA EM ${diaCurtoBr(dia)}.`;
+export const msgVolumeEmOutraDoca = (codigoDaDoca) => `O VOLUME ESTÁ NA ${codigoDaDoca}. LEIA O QR DELA.`;
+// "2026-11-28" → "28/11"
+const diaCurtoBr = (dia) => String(dia).split("-").reverse().slice(0, 2).join("/");
+
+// as datas com algo pendente, da mais antiga para a mais nova: [{ dia, volumes, soltos }] (quantos de cada)
+export function datasPendentes(conferencias) {
+  const porDia = new Map();
+  for (const c of conferencias) {
+    if (pendenteDaConferencia(c) <= 0) continue;
+    const d = porDia.get(c.dia) || { dia: c.dia, volumes: new Set(), soltos: new Set() };
+    if (c.volume) d.volumes.add(c.volume); else d.soltos.add(`${c.produto}|${c.docaId}`);
+    porDia.set(c.dia, d);
+  }
+  return [...porDia.values()].sort((a, b) => a.dia.localeCompare(b.dia))
+    .map((d) => ({ dia: d.dia, volumes: d.volumes.size, soltos: d.soltos.size }));
+}
+
+// o que está pendente numa data: os volumes (com a doca deles) e os produtos soltos (um por produto e doca)
+// { volumes: [{ codigo, notaId, docaId, itens: [{ produto, qtd }] }], soltos: [{ produto, docaId, pendente }] }
+export function pendentesDoDia(conferencias, dia) {
+  const doDia = conferencias.filter((c) => c.dia === dia && pendenteDaConferencia(c) > 0);
+  const volumes = [...new Set(doDia.filter((c) => c.volume).map((c) => c.docaId))]
+    .flatMap((docaId) => volumesPendentesNaDoca(doDia, docaId).map((v) => ({ ...v, docaId })))
+    .sort((a, b) => a.codigo.localeCompare(b.codigo));
+  const soltos = new Map();
+  for (const c of doDia.filter((x) => !x.volume)) {
+    const chave = `${c.produto}|${c.docaId}`;
+    const s = soltos.get(chave) || { produto: c.produto, docaId: c.docaId, pendente: 0 };
+    s.pendente = arredondarQtd(s.pendente + pendenteDaConferencia(c));
+    soltos.set(chave, s);
+  }
+  return { volumes, soltos: [...soltos.values()] };
+}
+
+// o pendente SOLTO (fora de volume) de um produto, numa doca e numa data
+export const pendenteSoltoNoDia = (conferencias, produto, docaId, dia) =>
+  pendenteNaDoca(conferencias.filter((c) => c.dia === dia && !c.volume), produto, docaId);
+
+// bipou um produto dentro da data: { ok: true, docas } (as docas onde ele está solto) ou { ok: false, msg }
+export function acharProdutoNoDia(conferencias, produto, dia) {
+  const { volumes, soltos } = pendentesDoDia(conferencias, dia);
+  const docas = soltos.filter((s) => s.produto === produto).map((s) => s.docaId);
+  if (docas.length) return { ok: true, docas };
+  const nosVolumes = volumes.filter((v) => v.itens.some((i) => i.produto === produto)).map((v) => v.codigo);
+  if (nosVolumes.length) return { ok: false, msg: msgSoNoVolume(dia, nosVolumes) };
+  const outras = datasPendentes(conferencias.filter((c) => c.produto === produto)).map((d) => d.dia).filter((d) => d !== dia);
+  return { ok: false, msg: outras.length ? msgSemPendenciaNoDia(dia, outras) : MSG_SEM_PENDENCIA };
+}
+
 // ---------- notas vindas do ERP ----------
 // nota que já existe (mesmo número e fornecedor) é bloqueada, sem duplicar
 export function separarNotasImportadas(existentes, recebidas) {

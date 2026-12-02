@@ -458,6 +458,9 @@ Plano aprovado em 02/12/2026. Sem migração: usa `recebimentos.armazenado`, `sa
   o saldo de verdade.
 - **Consulta de recebimentos** (decisão 5): lê `GET /api/estoque/notas` e `/:id` na hora (só com Wi-Fi), que o
   estoquista passou a poder ler. Mexer na nota continua sendo só do gestor.
+- **v84, por data**: o coletor abre pelos cartões das datas e manda `data` (AAAA-MM-DD) em `recepcao.armazenar`:
+  com ela, o servidor usa só as linhas **soltas** (sem volume) daquela data e daquela doca. Sem `data` (v83), vale
+  o pendente da doca inteiro, como antes.
 - **Saldo e histórico**: doca, destino, `recebimentos.armazenado` e o movimento (um por nota envolvida) na mesma
   transação; `saldosForaDoHistorico` continua devolvendo `[]` nos testes (`testes/armazenamento.test.js`).
 

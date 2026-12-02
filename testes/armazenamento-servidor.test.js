@@ -10,7 +10,8 @@ import {
 import { lerEnderecosDoColetor, baixarEnderecosSePreciso, BAIXAR_ENDERECOS_A_CADA_MS } from "../js/dados/enderecos-coletor.js";
 import { acoesPendentes, tirarDaFila } from "../js/dados/fila.js";
 import {
-  pendenteNaDoca, volumesPendentesNaDoca, distribuirArmazenamento, validarVolumeParaArmazenar,
+  pendenteNaDoca, volumesPendentesNaDoca, distribuirArmazenamento, validarVolumeParaArmazenar, datasPendentes, pendentesDoDia,
+  pendenteSoltoNoDia, acharProdutoNoDia, msgSoNoVolume, msgSemPendenciaNoDia, MSG_SEM_PENDENCIA,
   MSG_ACIMA_DO_PENDENTE, MSG_DESTINO_IGUAL, MSG_VOLUME_MUDOU, MSG_VOLUME_SEM_PENDENCIA,
 } from "../compartilhado/regras/recebimento.js";
 import { MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "../compartilhado/regras/enderecos.js";
@@ -123,4 +124,39 @@ test("o saldo dos sugeridos vem só com rede; sem resposta, a tela mostra —", 
   const ok = await buscarSaldosSugeridos(sessao, "536", servidor([{ enderecoId: 100, qtd: 12 }]));
   assert.equal(ok.saldos.get(100), 12);
   assert.deepEqual(await buscarSaldosSugeridos(sessao, "536", semRede), { ok: false });
+});
+
+// ---------- v84: armazenamento por DATA ----------
+test("v84: os cartões das datas e o que tem em cada uma (volumes e produtos soltos, um por produto e doca)", () => {
+  const c = (id, dia, produto, docaId, qtd, volume = null, armazenado = 0) => ({ id, dia, produto, docaId, qtd, volume, armazenado, cancelado: 0, notaId: 1 });
+  const cs = [
+    c(1, "2026-11-28", "176", 900, 40), c(2, "2026-11-28", "176", 901, 5), c(3, "2026-11-28", "536", 900, 3, "V1"),
+    c(4, "2026-11-28", "283", 900, 2, "V1"), c(5, "2026-12-01", "4084", 901, 30), c(6, "2026-12-01", "536", 900, 9, null, 9),
+  ];
+  assert.deepEqual(datasPendentes(cs), [{ dia: "2026-11-28", volumes: 1, soltos: 2 }, { dia: "2026-12-01", volumes: 0, soltos: 1 }]);
+  const d = pendentesDoDia(cs, "2026-11-28");
+  assert.deepEqual(d.volumes, [{ codigo: "V1", notaId: 1, docaId: 900, itens: [{ produto: "536", qtd: 3 }, { produto: "283", qtd: 2 }] }]);
+  assert.deepEqual(d.soltos, [{ produto: "176", docaId: 900, pendente: 40 }, { produto: "176", docaId: 901, pendente: 5 }]);
+  assert.equal(pendenteSoltoNoDia(cs, "176", 901, "2026-11-28"), 5);
+  assert.equal(pendenteSoltoNoDia(cs, "536", 900, "2026-11-28"), 0, "o que está no palete não conta como solto");
+
+  // bipou na data: acha o solto (com as docas), manda bipar o volume, ou diz em que data está
+  assert.deepEqual(acharProdutoNoDia(cs, "176", "2026-11-28"), { ok: true, docas: [900, 901] });
+  assert.deepEqual(acharProdutoNoDia(cs, "536", "2026-11-28"), { ok: false, msg: msgSoNoVolume("2026-11-28", ["V1"]) });
+  assert.match(msgSoNoVolume("2026-11-28", ["V1"]), /EM 28\/11 ESTÁ SÓ NO VOLUME V1/);
+  assert.deepEqual(acharProdutoNoDia(cs, "4084", "2026-11-28"), { ok: false, msg: msgSemPendenciaNoDia("2026-11-28", ["2026-12-01"]) });
+  assert.match(msgSemPendenciaNoDia("2026-11-28", ["2026-12-01"]), /SEM PENDÊNCIA EM 28\/11\. ESTÁ PENDENTE EM 01\/12\./);
+  assert.deepEqual(acharProdutoNoDia(cs, "999", "2026-11-28"), { ok: false, msg: MSG_SEM_PENDENCIA });
+});
+
+test("v84: armazenar pela data usa só o solto daquela data e daquela doca; o palete fica inteiro", async () => {
+  const palete = [rec(1, "536", 3, { volume: "VAAAA11-0001" }), rec(3, "536", 5), rec(4, "536", 7, { dia: "2026-12-01" })];
+  await baixarNotas(sessao, servidor(resposta(palete)));
+  assert.equal(armazenarNaFila(sessao, { produto: "536", docaId: 900, qtd: "6", destinoId: 101, dia: "2026-11-30" }).msg, MSG_ACIMA_DO_PENDENTE);
+  assert.ok(armazenarNaFila(sessao, { produto: "536", docaId: 900, qtd: "5", destinoId: 101, dia: "2026-11-30" }).ok);
+  const db = lerRecepcao();
+  assert.equal(pendenteSoltoNoDia(db.conferencias, "536", 900, "2026-11-30"), 0);
+  assert.equal(pendenteSoltoNoDia(db.conferencias, "536", 900, "2026-12-01"), 7, "a outra data não mudou");
+  assert.equal(volumesPendentesNaDoca(db.conferencias, 900)[0].itens[0].qtd, 3, "o palete continua inteiro");
+  assert.equal(acoesPendentes("estoquista")[0].dados.data, "2026-11-30");
 });

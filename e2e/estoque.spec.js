@@ -110,11 +110,14 @@ test("nota recebida e armazenada no picking: a separação baixa do saldo novo",
   db = await estoque(page);
   expect(saldo(db, db.enderecos.find((e) => e.id === +DOCA).codigo, "167")).toBe(50);
 
-  // armazenamento: doca → produto → quantidade → destino (o picking)
+  // armazenamento (v84): cartão da data → bipa o produto → doca → quantidade → destino (o picking)
   await entrar(page, "estoquista", "estoque.html");
   await page.locator('[data-ir="viewRecArm"]').click();
-  await lerNo(page, "#raInput", DOCA);
+  const hoje = await page.evaluate(() => new Date().toLocaleDateString("sv"));
+  await page.locator(`[data-radia="${hoje}"]`).click();
   await lerNo(page, "#raInput", "167");
+  await expect(page.locator("#raPasso")).toContainText("Leia o QR da doca"); // a doca só agora
+  await lerNo(page, "#raInput", DOCA);
   await expect(page.locator("#raQtd")).toBeFocused(); // o coletor seleciona a quantidade sozinho
   await page.locator("#raQtd").fill("50");
   await lerNo(page, "#raInput", PICK);

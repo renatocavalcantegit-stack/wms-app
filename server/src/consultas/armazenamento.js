@@ -119,13 +119,15 @@ async function mover(conexao, usuario, acao, { produto, origemId, destinoId, par
 
 // as linhas pendentes de um produto na doca (ou de um volume), travadas: dois coletores no mesmo produto, o segundo
 // espera o primeiro e vê o que ele armazenou
-async function pendentesTravados(conexao, { produto, docaId, volume = null }) {
+// v84: soltosDoDia = "AAAA-MM-DD" → só as linhas fora de volume daquela data (o cartão da data no coletor)
+async function pendentesTravados(conexao, { produto, docaId, volume = null, soltosDoDia = null }) {
   const { rows } = await conexao.query(
     `SELECT id, nota_id AS "notaId", produto, qtd, armazenado, cancelado, to_char(dia, 'YYYY-MM-DD') AS dia, volume_codigo AS volume
        FROM recebimentos
       WHERE doca_id = $1 AND armazenado + cancelado < qtd AND ($2::text IS NULL OR produto = $2) AND ($3::text IS NULL OR volume_codigo = $3)
+        AND ($4::date IS NULL OR (dia = $4::date AND volume_codigo IS NULL))
       ORDER BY id FOR UPDATE`,
-    [docaId, produto, volume],
+    [docaId, produto, volume, soltosDoDia],
   );
   return rows;
 }
@@ -145,10 +147,12 @@ export async function aplicarArmazenamento(conexao, usuario, acao) {
   return APLICADA;
 }
 
-// um produto: a quantidade sai das linhas pendentes da doca (as soltas primeiro, depois as mais antigas)
+// um produto: a quantidade sai das linhas pendentes da doca (as soltas primeiro, depois as mais antigas).
+// v84: com "data" (o cartão da data), só as linhas soltas daquela data
 async function armazenarProduto(conexao, usuario, acao, doca, destino) {
   const produto = String(acao.dados.produto ?? "");
-  const linhas = await pendentesTravados(conexao, { produto, docaId: doca.id });
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(acao.dados.data ?? "") ? acao.dados.data : null;
+  const linhas = await pendentesTravados(conexao, { produto, docaId: doca.id, soltosDoDia: data });
   const pendente = somarQtd(linhas, pendenteDaConferencia);
   const erro = validarArmazenamento({
     qtd: acao.dados.qtd, saldoOrigem: await saldoTravado(conexao, doca.id, produto), pendente, origemId: doca.id, destino,

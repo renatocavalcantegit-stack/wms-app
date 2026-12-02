@@ -64,6 +64,7 @@
 .rc-pend { font-size: 13px; color: var(--ink-2); }
 /* v83 · armazenamento: o que ainda não saiu do aparelho e o tipo do volume na lista da doca */
 .ra-envio { margin: 8px 2px 0; font-size: 12px; font-weight: 700; color: var(--warn); }
+.ra-seta { font-size: 22px; color: var(--ink-3); align-self: center; }
 .ra-tipo { font-size: 10px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; padding: 4px 7px; border-radius: 6px; background: #E8F0FE; color: #1A56DB; align-self: center; }
 .rc-st { font-size: 10px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; padding: 4px 7px; border-radius: 6px; white-space: nowrap; }
 .rc-st.g { background: #EDEDF0; color: var(--ink-2); }

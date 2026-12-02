@@ -88,16 +88,18 @@ export function finalizarNota(notaId) {
 
 // ---------- armazenamento ----------
 // leva o produto da doca para o endereço de destino. Efetiva na hora (o coletor chama ao ler o QR do destino).
-export function armazenar({ produto, docaId, qtd, destinoId }) {
+// v84: com dia (a data do cartão), só o pendente SOLTO daquela data sai (o palete não é desmontado sem querer)
+export function armazenar({ produto, docaId, qtd, destinoId, dia = null }) {
   const db = lerEstoque();
-  const pendente = pendenteNaDoca(db.conferencias, produto, docaId);
+  const daData = (c) => !dia || (c.dia === dia && !c.volume);
+  const pendente = pendenteNaDoca(db.conferencias.filter(daData), produto, docaId);
   const erro = validarArmazenamento({
     qtd, saldoOrigem: saldoNoEndereco(db, docaId, produto), pendente, origemId: docaId, destino: enderecoPorId(db, destinoId),
   });
   if (erro) return { ok: false, msg: erro };
   const quantidade = lerQuantidade(qtd);
   // abate das conferências pendentes desta doca, das mais antigas para as mais novas
-  const daDoca = db.conferencias.filter((c) => c.produto === produto && c.docaId === docaId);
+  const daDoca = db.conferencias.filter((c) => c.produto === produto && c.docaId === docaId && daData(c));
   for (const parte of distribuirArmazenamento(daDoca, quantidade)) {
     const c = db.conferencias.find((x) => x.id === parte.id);
     c.armazenado = arredondarQtd(c.armazenado + parte.qtd);
