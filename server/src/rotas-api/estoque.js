@@ -9,8 +9,13 @@
 //
 // GET  /api/recepcao/notas                         — (v78) o coletor do estoquista baixa as notas em aberto para
 //                                                     conferir sem rede. A conferência volta pela fila (/api/sincronizar).
+//                                                     (v83: e o que está pendente nas docas, para armazenar sem rede)
+// GET  /api/recepcao/enderecos                     — (v83) a lista enxuta de todos os endereços [[id, código, tipo, ativo]]
+// GET  /api/recepcao/sugeridos?produto=            — (v83) o saldo do produto nos endereços padrão dele (só com Wi-Fi)
+// A Consulta de recebimentos do coletor (v83) lê GET /api/estoque/notas e /:id, que o estoquista também pode ler.
 import { listarNotas, detalheDaNota, cancelarPendente, importarNotasDoErp, ErroDaNota, POR_PAGINA } from "../consultas/notas-entrada.js";
 import { notasParaOColetor } from "../consultas/recepcao.js";
+import { enderecosParaOColetor, saldosSugeridos } from "../consultas/armazenamento.js";
 
 const PERFIS_DO_ESTOQUE = ["gest"];
 const texto = { type: "string", maxLength: 60 };
@@ -23,6 +28,11 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
     }
   }
   const protegida = { preHandler: [exigirLogin, exigirGestorDeEstoque] };
+  // só leitura (a lista e o detalhe das notas): o gestor e o estoquista (Consulta de recebimentos do coletor, v83)
+  async function exigirQuemLe(request, reply) {
+    if (!["gest", "estq"].includes(request.usuario.perfil)) return reply.code(403).send({ erro: "Sem permissão para ver as notas de entrada." });
+  }
+  const leitura = { preHandler: [exigirLogin, exigirQuemLe] };
   // a regra recusou: a mensagem vai para a tela
   async function executar(reply, fn, avisar = false) {
     try {
@@ -36,7 +46,7 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
   }
 
   app.get("/api/estoque/notas", {
-    ...protegida,
+    ...leitura,
     schema: {
       querystring: {
         type: "object",
@@ -56,7 +66,7 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
   });
 
   const comId = { type: "object", required: ["id"], properties: { id: { type: "integer", minimum: 1 } } };
-  app.get("/api/estoque/notas/:id", { ...protegida, schema: { params: comId } },
+  app.get("/api/estoque/notas/:id", { ...leitura, schema: { params: comId } },
     (request, reply) => executar(reply, () => detalheDaNota(pool, request.params.id)));
 
   app.post("/api/estoque/notas/:id/cancelar-pendente", {
@@ -71,5 +81,11 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
   async function exigirEstoquista(request, reply) {
     if (request.usuario.perfil !== "estq") return reply.code(403).send({ erro: "Só o estoquista confere notas no coletor." });
   }
-  app.get("/api/recepcao/notas", { preHandler: [exigirLogin, exigirEstoquista] }, () => notasParaOColetor(pool));
+  const doColetor = { preHandler: [exigirLogin, exigirEstoquista] };
+  app.get("/api/recepcao/notas", doColetor, (request) => notasParaOColetor(pool, request.usuario.login));
+  app.get("/api/recepcao/enderecos", doColetor, () => enderecosParaOColetor(pool));
+  app.get("/api/recepcao/sugeridos", {
+    ...doColetor,
+    schema: { querystring: { type: "object", required: ["produto"], properties: { produto: { type: "string", minLength: 1, maxLength: 40 } } } },
+  }, (request) => saldosSugeridos(pool, request.query.produto));
 }

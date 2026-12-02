@@ -259,15 +259,17 @@ npm test
 | `POST /api/dispositivos/:id/desconectar` | coordenador | encerra a sessão do aparelho (coletor perdido ou quebrado) |
 | `GET /api/painel/separacao?setor=exp` | coordenador | `{ agora, pedidos, separadores, naoAplicadas }` para a aba Ao vivo |
 | `POST /api/painel/nao-aplicadas/:id/vista` | coordenador | marca a ação não aplicada como vista (sai da lista); 404 se não existe ou já foi vista |
-| `GET /api/estoque/notas` | gestor de estoque | `?nf=&fornecedor=&de=&ate=&conferencia=&divergencia=&armazenamento=&pagina=1&porPagina=20` → `{ notas, total, pagina, porPagina, contagens }`: a lista da aba Entrada, **filtrada e paginada no banco** (`porPagina` = 10, 20, 30 ou 50); `contagens` são os indicadores do topo |
-| `GET /api/estoque/notas/:id` | gestor de estoque | `{ nota, conferencias, volumes, produtos, docas, recusas }`: o detalhe da nota (para a tela e a reimpressão das etiquetas). Cada conferência traz `usuario` (quem conferiu); `recusas` = o que o coletor mandou e o servidor não aplicou (v78). **404** não existe |
+| `GET /api/estoque/notas` | gestor de estoque, estoquista (só lê: Consulta de recebimentos, v83) | `?nf=&fornecedor=&de=&ate=&conferencia=&divergencia=&armazenamento=&pagina=1&porPagina=20` → `{ notas, total, pagina, porPagina, contagens }`: a lista da aba Entrada, **filtrada e paginada no banco** (`porPagina` = 10, 20, 30 ou 50); `contagens` são os indicadores do topo |
+| `GET /api/estoque/notas/:id` | gestor de estoque, estoquista (só lê, v83) | `{ nota, conferencias, volumes, produtos, docas, recusas }`: o detalhe da nota (para a tela e a reimpressão das etiquetas). Cada conferência traz `usuario` (quem conferiu); `recusas` = o que o coletor mandou e o servidor não aplicou (v78). **404** não existe |
 | `POST /api/estoque/notas/:id/cancelar-pendente` | gestor de estoque | `{ produto }` → `{ status }`: o pendente de armazenar vira cancelado (o saldo continua na doca); grava quem e quando. **409** se não havia pendente |
 | `POST /api/estoque/notas/importar` | gestor de estoque | "Buscar notas do ERP" → `{ importadas, bloqueadas }`. **Simulado** até o Sankhya ser ligado (as notas de exemplo da demonstração); a nota repetida é bloqueada. Cada importada traz `produtosNovos` (cadastrados pela nota) e `avisos` |
 | `GET /api/impressoras` | estoquista, gestor de estoque | v81: o gestor recebe todas (com IP, porta, tamanho e se está ativa); o estoquista só as **ativas**, sem o IP (`[{ id, nome, setor }]`) |
 | `POST /api/impressoras` · `PUT /api/impressoras/:id` | gestor de estoque | `{ nome, setor, ip, porta, modelo, larguraMm, alturaMm, ativa }` → a impressora gravada. **400** dado inválido, **409** nome repetido |
 | `POST /api/impressoras/:id/teste` | gestor de estoque | imprime uma etiqueta de exemplo. **502** a impressora não respondeu |
 | `POST /api/imprimir` | estoquista, gestor de estoque | `{ impressora, etiquetas: [{ codigo, tipo, nota, fornecedor, dia }] }` (até 20) → `{ enviadas, impressora }`. O servidor monta as etiquetas em PPLA (Argox) e manda pela porta 9100 numa conexão só. **404** impressora desativada ou inexistente, **502** não respondeu (espera até 4 s e, se não conectou, tenta mais uma vez; o motivo vai para o registro do servidor) |
-| `GET /api/recepcao/notas` | estoquista | (v78) `{ notas, conferencias, produtos, embalagens, docas, volumes }` (v80: `volumes` = os volumes já endereçados, com `acaoId` e os produtos): o que o coletor baixa para conferir sem rede. Só as notas **em aberto** (até 300, as mais recentes), os produtos e as embalagens dos itens delas e as docas (de recebimento e de devolução). Cada conferência traz `acaoId` (a ação da fila que a criou) |
+| `GET /api/recepcao/notas` | estoquista | (v78) `{ notas, conferencias, produtos, embalagens, docas, volumes }` (v80: `volumes` = os volumes já endereçados, com `acaoId` e os produtos): o que o coletor baixa para conferir sem rede. Só as notas **em aberto** (até 300, as mais recentes), os produtos e as embalagens dos itens delas e as docas (de recebimento e de devolução). Cada conferência traz `acaoId` (a ação da fila que a criou). v83: mais `armazenar: { conferencias, volumes, notas, associacoes, aplicadas }` — o pendente das docas de **qualquer** nota (até 3.000 linhas), os volumes com pendente, o número das notas, os endereços padrão desses produtos e os armazenamentos deste estoquista que o servidor já aplicou (últimos 2 dias) |
+| `GET /api/recepcao/enderecos` | estoquista | (v83) a lista enxuta de **todos** os endereços: `[[id, código, tipo, ativo (1/0)], ...]` (uns 150 KB). O coletor baixa uma vez e de novo a cada 12 horas |
+| `GET /api/recepcao/sugeridos?produto=` | estoquista | (v83) `[{ enderecoId, qtd }]`: o saldo do produto nos endereços padrão dele (o coletor só mostra com Wi-Fi) |
 | `GET /modo.json` | não | `{ servidor: true }`: diz ao app que ele está sendo servido pelo servidor |
 | `GET /` e os arquivos do app | não | as telas (index.html, js/, compartilhado/, assets/, vendor/...) |
 
@@ -430,8 +432,34 @@ no servidor: na Gestão de Estoque, essas abas mostram o aviso "Ainda não está
   **inteira**. O coletor mostra o aviso ("descarte as etiquetas") e o detalhe da nota na Gestão mostra a recusa.
 - **Saldo e histórico**: o saldo da doca e o movimento `recebimento` são gravados na mesma transação;
   `saldosForaDoHistorico` continua devolvendo `[]` nos testes.
-- Com servidor, os outros menus do coletor do estoquista (Armazenamento, Consulta, Cadastro, Movimentação,
-  Inventário) mostram "Ainda não está no servidor". Armazenamento e consulta de saldo vêm na entrega C.
+- Com servidor, os outros menus do coletor do estoquista (Cadastro, Movimentação, Inventário) mostram "Ainda não
+  está no servidor". O Armazenamento e a Consulta de recebimentos entraram na entrega C (v83, abaixo).
+
+## Estoque no servidor · entrega C: armazenamento no coletor (v83)
+
+Plano aprovado em 02/12/2026. Sem migração: usa `recebimentos.armazenado`, `saldos`, `movimentos` (tipo
+`armazenamento`) e `associacoes` (endereço padrão), que já existiam.
+
+- **Sem esperar a rede**: o coletor baixa junto com as notas o que está **pendente nas docas** (de qualquer nota,
+  aberta ou finalizada) e, uma vez a cada 12 horas, a **lista enxuta de endereços** (`js/dados/enderecos-coletor.js`,
+  chave `wms-bb-enderecos-v1`). Cada armazenamento vira `recepcao.armazenar` (`{ produto, doca, destino, qtd, dia }`)
+  ou `recepcao.armazenarVolume` (`{ volume, doca, destino, itens, dia }`) na fila de sempre. Quem aplica é
+  `consultas/armazenamento.js`, com as regras de `compartilhado/regras/recebimento.js`.
+- **Cópia local**: o armazenamento feito no coletor já abate o pendente da tela (`armazenados`, em
+  `js/dados/recepcao.js`). Sai quando o servidor conta que aplicou (`armazenar.aplicadas`, lido de
+  `acoes_recebidas`) ou quando foi recusado (o pendente volta).
+- **Conflito** (decisão 1): se outro coletor armazenou antes e não sobrou pendente ou saldo na doca, a ação é
+  **recusada inteira** e o coletor avisa. Nada sai pela metade.
+- **Palete inteiro** (decisões 2 e 3): bipar a etiqueta do volume na doca leva **tudo o que falta armazenar dele**
+  para **qualquer endereço ativo**. O coletor manda o que viu (`itens`); se mudou, recusa (`MSG_VOLUME_MUDOU`).
+  Armazenar o produto solto tira primeiro das linhas sem volume, para não desmontar o palete à toa.
+- **Saldo dos sugeridos** (decisão 4): só com Wi-Fi (`GET /api/recepcao/sugeridos`); sem rede a tela mostra "—".
+  O coletor nunca baixa o estoque inteiro. Sem o saldo da doca, o coletor limita pelo pendente; o servidor confere
+  o saldo de verdade.
+- **Consulta de recebimentos** (decisão 5): lê `GET /api/estoque/notas` e `/:id` na hora (só com Wi-Fi), que o
+  estoquista passou a poder ler. Mexer na nota continua sendo só do gestor.
+- **Saldo e histórico**: doca, destino, `recebimentos.armazenado` e o movimento (um por nota envolvida) na mesma
+  transação; `saldosForaDoHistorico` continua devolvendo `[]` nos testes (`testes/armazenamento.test.js`).
 
 ## Observação do pedido (v76)
 

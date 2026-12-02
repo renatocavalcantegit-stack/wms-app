@@ -8,7 +8,7 @@ import { lerQuantidade, arredondarQtd } from "../../compartilhado/regras/quantid
 import {
   validarDoca, validarConferencia, validarArmazenamento, distribuirArmazenamento, pendenteNaDoca, pendenteDaConferencia,
   codigoDoVolume, separarNotasImportadas, TIPO_DEVOLUCAO, numeroDaDevolucao, cadastrosDasNotas, notaSemCadastro,
-  validarVolume, msgVolumeRepetido,
+  validarVolume, msgVolumeRepetido, volumesPendentesNaDoca, validarVolumeParaArmazenar,
 } from "../../compartilhado/regras/recebimento.js";
 
 // dia de hoje no formato AAAA-MM-DD (é a "data de armazenagem" da conferência)
@@ -105,6 +105,30 @@ export function armazenar({ produto, docaId, qtd, destinoId }) {
   somarSaldo(db, docaId, produto, -quantidade);
   somarSaldo(db, destinoId, produto, quantidade);
   registrarMovimento(db, { tipo: "armazenamento", produto, qtd: quantidade, origem: docaId, destino: destinoId });
+  gravarEstoque(db);
+  return { ok: true };
+}
+
+// v83: o volume inteiro (palete ou caixa) vai para um endereço só: tudo o que ainda está pendente dele.
+// itens = o que a tela mostrou; se mudou, recusa (as mesmas regras do servidor). Devolve { ok } ou { ok: false, msg }.
+export function armazenarVolume({ codigo, docaId, destinoId, itens }) {
+  const db = lerEstoque();
+  const agora = volumesPendentesNaDoca(db.conferencias, docaId).find((v) => v.codigo === codigo)?.itens || [];
+  const erroDoVolume = validarVolumeParaArmazenar(itens, agora);
+  if (erroDoVolume) return { ok: false, msg: erroDoVolume };
+  const destino = enderecoPorId(db, destinoId);
+  for (const i of agora) {
+    const erro = validarArmazenamento({ qtd: i.qtd, saldoOrigem: saldoNoEndereco(db, docaId, i.produto), pendente: i.qtd, origemId: docaId, destino });
+    if (erro) return { ok: false, msg: `${i.produto}: ${erro}` };
+  }
+  for (const i of agora) {
+    for (const c of db.conferencias.filter((x) => x.volume === codigo && x.produto === i.produto && x.docaId === docaId)) {
+      c.armazenado = arredondarQtd(c.armazenado + pendenteDaConferencia(c));
+    }
+    somarSaldo(db, docaId, i.produto, -i.qtd);
+    somarSaldo(db, destinoId, i.produto, i.qtd);
+    registrarMovimento(db, { tipo: "armazenamento", produto: i.produto, qtd: i.qtd, origem: docaId, destino: destinoId });
+  }
   gravarEstoque(db);
   return { ok: true };
 }

@@ -171,18 +171,53 @@ export function validarArmazenamento({ qtd, saldoOrigem, pendente, origemId, des
   return null;
 }
 
-// reparte a quantidade armazenada entre as conferências pendentes, das mais antigas para as mais novas.
+// reparte a quantidade armazenada entre as conferências pendentes: primeiro as que não estão em volume (palete ou
+// caixa), depois das mais antigas para as mais novas. Assim, armazenar um produto solto não desmonta um palete à toa.
 // Devolve [{ id, qtd }] — quanto abater de cada conferência.
+const compararIds = (a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b)));
 export function distribuirArmazenamento(conferencias, qtd) {
   const partes = [];
   let resta = lerQuantidade(qtd);
-  const ordem = [...conferencias].sort((a, b) => a.dia.localeCompare(b.dia) || a.id - b.id);
+  const ordem = [...conferencias].sort((a, b) => !!a.volume - !!b.volume || a.dia.localeCompare(b.dia) || compararIds(a.id, b.id));
   for (const c of ordem) {
     if (resta <= 0) break;
     const parte = Math.min(resta, pendenteDaConferencia(c));
     if (parte > 0) { partes.push({ id: c.id, qtd: parte }); resta = arredondarQtd(resta - parte); }
   }
   return partes;
+}
+
+// ---------- armazenamento do volume inteiro (v83, decisão de 02/12/2026) ----------
+// Na doca, bipar a etiqueta do volume (palete ou caixa) leva TUDO o que ainda falta armazenar dele para um endereço
+// só (qualquer endereço ativo). O coletor manda o que viu; se outro coletor já armazenou parte do volume, o servidor
+// recusa o volume inteiro (nada vai pela metade) e o estoquista lê o volume de novo.
+export const MSG_VOLUME_SEM_PENDENCIA = "ESTE VOLUME NÃO TEM NADA PENDENTE DE ARMAZENAR NESTA DOCA.";
+export const MSG_VOLUME_MUDOU = "O VOLUME MUDOU: OUTRO COLETOR JÁ ARMAZENOU PARTE DELE. LEIA O VOLUME DE NOVO.";
+
+// os volumes que têm algo pendente numa doca: [{ codigo, notaId, itens: [{ produto, qtd }] }] (qtd = o pendente)
+export function volumesPendentesNaDoca(conferencias, docaId) {
+  const porVolume = new Map();
+  for (const c of conferencias) {
+    if (!c.volume || c.docaId !== docaId) continue;
+    const p = pendenteDaConferencia(c);
+    if (p <= 0) continue;
+    const v = porVolume.get(c.volume) || { codigo: c.volume, notaId: c.notaId, itens: new Map() };
+    v.itens.set(c.produto, arredondarQtd((v.itens.get(c.produto) || 0) + p));
+    porVolume.set(c.volume, v);
+  }
+  return [...porVolume.values()].sort((a, b) => a.codigo.localeCompare(b.codigo))
+    .map((v) => ({ ...v, itens: [...v.itens.entries()].map(([produto, qtd]) => ({ produto, qtd })) }));
+}
+
+// o que o coletor viu do volume (itens) ainda é o que está pendente agora? (mesmos produtos, mesmas quantidades)
+export function validarVolumeParaArmazenar(itens, agora) {
+  if (!agora.length) return MSG_VOLUME_SEM_PENDENCIA;
+  if (!Array.isArray(itens) || itens.length !== agora.length) return MSG_VOLUME_MUDOU;
+  for (const a of agora) {
+    const visto = itens.find((i) => i?.produto === a.produto);
+    if (!visto || lerQuantidade(visto.qtd) !== a.qtd) return MSG_VOLUME_MUDOU;
+  }
+  return null;
 }
 
 // ---------- notas vindas do ERP ----------

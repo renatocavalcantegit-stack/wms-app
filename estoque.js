@@ -8,6 +8,7 @@ import { show, openSheet, closeSheets, toast, openCam } from "./js/ui-coletor.js
 import { num, tipoTag, msg, confirmar, cartaoProduto, escolherProduto, MSG_FORA_DO_SERVIDOR } from "./js/ui-estoque.js";
 import { abrirRecepcao, atualizarRecepcao, resumoDoMenu, ligarRecepcaoNoServidor, aoBaixarNotas } from "./estoque-recepcao.js";
 import { baixarNotas, descartarRecusadas, aoMudarRecepcao, BAIXAR_A_CADA_MS } from "./js/dados/recepcao.js";
+import { baixarEnderecosSePreciso } from "./js/dados/enderecos-coletor.js";
 import { totalPendente, lerEstadoDaSincronizacao, gravarEstadoDaSincronizacao, aoMudarFila } from "./js/dados/fila.js";
 import { iniciarSincronizacao } from "./js/sincronizacao.js";
 import { abrirMovimentacao, atualizarMovimentacao, resumoMovimentacao } from "./estoque-movimentacao.js";
@@ -26,7 +27,8 @@ import {
 
 const sess = session();
 let db = null; // lido ao abrir cada tela (com servidor, o Estoque da demonstração nem é lido)
-// com servidor (v78): a sessão tem o token. Só a Conferência da Recepção já está no servidor.
+// com servidor (v78): a sessão tem o token. Só a Recepção (conferência, armazenamento e consulta, v83) já está no servidor.
+const TELAS_NO_SERVIDOR = ["viewRecConf", "viewRecArm", "viewRecCons"];
 const comServidor = !!sess?.token;
 
 // =====================================================================
@@ -50,7 +52,7 @@ $$("[data-voltar]").forEach((b) => b.addEventListener("click", () => { closeShee
 document.addEventListener("voltar-menu", home);
 
 function abrir(tela) {
-  if (comServidor && tela !== "viewRecConf") return toast(`${MSG_FORA_DO_SERVIDOR}. Por enquanto, só a Conferência de notas.`);
+  if (comServidor && !TELAS_NO_SERVIDOR.includes(tela)) return toast(`${MSG_FORA_DO_SERVIDOR}. Por enquanto, só a Recepção.`);
   db = comServidor ? null : lerEstoque();
   if (tela === "viewConsulta") { $("#cInput").value = ""; $("#cRes").innerHTML = ""; msg($("#cMsg"), ""); }
   if (tela === "viewEmbalagem") { produtoEmb = null; $("#eInput").value = ""; $("#eRes").innerHTML = ""; msg($("#eMsg"), ""); }
@@ -290,7 +292,11 @@ let baixando = false;
 async function baixar() {
   if (baixando) return;
   baixando = true;
-  try { if ((await baixarNotas(sess)).ok) aoBaixarNotas(); } finally { baixando = false; }
+  try {
+    // v83: a lista enxuta de endereços (destino do armazenamento) vem uma vez e de novo a cada 12 horas
+    const enderecos = await baixarEnderecosSePreciso(sess);
+    if ((await baixarNotas(sess)).ok || enderecos.baixou) aoBaixarNotas();
+  } finally { baixando = false; }
 }
 function aposEnvio(r) {
   if (r.recusadas.length) {
@@ -315,7 +321,7 @@ function renderSinc() {
   $$(".sinc-estado").forEach((el) => { el.hidden = false; el.dataset.tipo = tipo; el.textContent = texto; });
   const rec = est.recusadas;
   $("#sincRecusas").hidden = !rec.length;
-  if (rec.length) $("#sincRecusasT").textContent = `${rec.length} conferência(s) não aplicada(s) no servidor. Última: ${rec.at(-1).nota || ""} · ${rec.at(-1).motivo}`;
+  if (rec.length) $("#sincRecusasT").textContent = `${rec.length} ação(ões) não aplicada(s) no servidor. Última: ${rec.at(-1).nota || ""} · ${rec.at(-1).motivo}`;
 }
 if (comServidor) {
   ligarRecepcaoNoServidor(sess, iniciarSincronizacao({ sessao: () => session(), aoMudar: aposEnvio }));

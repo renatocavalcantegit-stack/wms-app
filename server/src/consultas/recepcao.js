@@ -8,6 +8,7 @@
 //    INTEIRA (nada entra pela metade) e as etiquetas dela precisam ser descartadas.
 // 4) v80: conferência por VOLUME. O coletor monta o volume (palete ou caixa) e manda "recepcao.enderecarVolume" com
 //    o volume inteiro; se qualquer produto não passar, o volume é recusado INTEIRO (decisão de 28/11/2026).
+// 5) v83: o ARMAZENAMENTO (da doca para o endereço) também vem por aqui; as regras ficam em consultas/armazenamento.js.
 import {
   validarDoca, validarConferencia, validarCodigosDosVolumes, msgVolumeRepetido, ehDevolucao, validarVolume,
 } from "../../../compartilhado/regras/recebimento.js";
@@ -15,6 +16,7 @@ import { lerQuantidade } from "../../../compartilhado/regras/quantidade.js";
 import {
   COLUNAS_DA_NOTA, notaDaLinha, lerNota, lerConferencias, lerConferenciasDasNotas, lerVolumesDasNotas, recalcularStatus, MSG_NOTA_NAO_ENCONTRADA,
 } from "./notas-entrada.js";
+import { armazenamentoParaOColetor, aplicarArmazenamento } from "./armazenamento.js";
 
 const PERFIS_DA_RECEPCAO = ["estq"];
 // quantas notas em aberto o coletor baixa no máximo (as mais recentes). Em aberto costumam ser poucas dezenas.
@@ -23,7 +25,9 @@ export const LIMITE_DE_NOTAS_ABERTAS = 300;
 // ---------- o que o coletor baixa ----------
 // { notas, conferencias, produtos, embalagens, docas, volumes } — só o que a conferência das notas em aberto precisa:
 // os produtos e as embalagens (códigos de barras) dos itens dessas notas e as docas (de recebimento e de devolução).
-export async function notasParaOColetor(pool) {
+// v83: mais o que o armazenamento precisa — { armazenar: { conferencias, volumes, notas, associacoes, aplicadas } },
+// o que está pendente nas docas (de qualquer nota). Os produtos e as embalagens incluem os desses pendentes.
+export async function notasParaOColetor(pool, login = "") {
   const linhas = (await pool.query(
     `SELECT ${COLUNAS_DA_NOTA} FROM notas_entrada n WHERE NOT n.finalizada ORDER BY n.data DESC, n.id DESC LIMIT $1`,
     [LIMITE_DE_NOTAS_ABERTAS],
@@ -36,7 +40,8 @@ export async function notasParaOColetor(pool) {
     const { status, avisos, ...nota } = notaDaLinha(r, itens.filter((i) => i.nota_id === r.id).map(({ produto, qtd }) => ({ produto, qtd })));
     return nota;
   });
-  const codigos = [...new Set(itens.map((i) => i.produto))];
+  const { produtos: dosPendentes, ...armazenar } = await armazenamentoParaOColetor(pool, login);
+  const codigos = [...new Set([...itens.map((i) => i.produto), ...dosPendentes])];
   const produtos = (await pool.query(
     "SELECT codigo, descricao, un, checkout FROM produtos WHERE codigo = ANY($1) ORDER BY codigo", [codigos],
   )).rows;
@@ -50,7 +55,7 @@ export async function notasParaOColetor(pool) {
   const conferencias = (await lerConferenciasDasNotas(pool, ids)).map(({ usuario, ...c }) => c);
   // v80: os volumes já endereçados (com a ação da fila que criou cada um, para o coletor parar de somar a cópia local)
   const volumes = (await lerVolumesDasNotas(pool, ids)).map(({ usuario, feitoEm, ...v }) => v);
-  return { notas, conferencias, produtos, embalagens, docas, volumes };
+  return { notas, conferencias, produtos, embalagens, docas, volumes, armazenar };
 }
 
 // ---------- as ações que chegam da fila do coletor ----------
@@ -59,10 +64,14 @@ const APLICADA = { resultado: "aplicada", motivo: null };
 
 // conexao: a da transação do lote (consultas/acoes.js) · usuario: { login, perfil } · acao: { id, tipo, dados, feitaEm }
 export async function aplicarAcaoDaRecepcao(conexao, usuario, acao) {
-  if (!["recepcao.conferir", "recepcao.finalizar", "recepcao.enderecarVolume"].includes(acao.tipo)) {
+  const armazenando = ["recepcao.armazenar", "recepcao.armazenarVolume"].includes(acao.tipo);
+  if (!armazenando && !["recepcao.conferir", "recepcao.finalizar", "recepcao.enderecarVolume"].includes(acao.tipo)) {
     return { resultado: "desconhecida", motivo: `TIPO DE AÇÃO DESCONHECIDO: ${acao.tipo}` };
   }
-  if (!PERFIS_DA_RECEPCAO.includes(usuario.perfil)) return recusa("PERFIL SEM PERMISSÃO PARA CONFERIR NOTAS.");
+  if (!PERFIS_DA_RECEPCAO.includes(usuario.perfil)) {
+    return recusa(armazenando ? "PERFIL SEM PERMISSÃO PARA ARMAZENAR." : "PERFIL SEM PERMISSÃO PARA CONFERIR NOTAS.");
+  }
+  if (armazenando) return aplicarArmazenamento(conexao, usuario, acao); // v83: não é de uma nota só
   const notaId = Number(acao.dados?.nota);
   // FOR UPDATE: dois coletores na mesma nota ao mesmo tempo, o segundo espera o primeiro e vê o que ele conferiu
   const nota = Number.isInteger(notaId) && notaId > 0 ? await lerNota(conexao, notaId, { travar: true }) : null;

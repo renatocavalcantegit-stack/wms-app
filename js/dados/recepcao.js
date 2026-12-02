@@ -9,18 +9,33 @@
 //      Ela sai dessa lista quando o servidor já tem (aparece no que o coletor baixa) ou quando foi recusada.
 // A tela usa o mesmo formato de dados da demonstração ({ notas, conferencias, produtos, embalagens, enderecos }),
 // então as regras e o desenho da Conferência são os mesmos.
+//
+// v83 (entrega C): o ARMAZENAMENTO também. A baixada traz o que está pendente nas docas (de qualquer nota) e os
+// endereços padrão desses produtos; a lista enxuta de endereços fica em js/dados/enderecos-coletor.js. Cada
+// armazenamento entra na fila ("recepcao.armazenar" ou "recepcao.armazenarVolume") e já abate o pendente da tela;
+// sai da cópia local quando o servidor conta que aplicou (aplicadas) ou quando foi recusado.
 import { gravarNoAparelho, CHAVE_ESTOQUE } from "./armazenamento.js";
 import { enfileirar, acoesPendentes } from "./fila.js";
 import { proximosCodigosDeVolume, restaurarVolume } from "./recepcao-volumes.js";
-import { lerQuantidade } from "../../compartilhado/regras/quantidade.js";
-import { validarDoca, validarConferencia, validarVolume, rotuloDaNota } from "../../compartilhado/regras/recebimento.js";
+import { lerQuantidade, arredondarQtd } from "../../compartilhado/regras/quantidade.js";
+import {
+  validarDoca, validarConferencia, validarVolume, rotuloDaNota, validarDocaDeArmazenamento, validarArmazenamento, distribuirArmazenamento,
+  pendenteNaDoca, volumesPendentesNaDoca, validarVolumeParaArmazenar,
+} from "../../compartilhado/regras/recebimento.js";
+import { lerEnderecosDoColetor } from "./enderecos-coletor.js";
 
 const CHAVE = "wms-bb-recepcao-v1";
 export const BAIXAR_A_CADA_MS = 30_000;
 
 // locais: as confirmações feitas aqui que o servidor ainda não mostrou · finalizadas: as notas finalizadas aqui
 // volumes: os volumes (palete ou caixa) já endereçados, como o servidor mostra (v80)
-const VAZIO = { baixadoEm: null, notas: [], conferencias: [], produtos: [], embalagens: [], docas: [], volumes: [], locais: [], finalizadas: [] };
+// armazenar (v83): o pendente das docas, como o servidor mostra · armazenados: os armazenamentos feitos aqui que o
+// servidor ainda não contou que aplicou
+const VAZIO_ARMAZENAR = { conferencias: [], volumes: [], notas: [], associacoes: [] };
+const VAZIO = {
+  baixadoEm: null, notas: [], conferencias: [], produtos: [], embalagens: [], docas: [], volumes: [], locais: [], finalizadas: [],
+  armazenar: VAZIO_ARMAZENAR, armazenados: [],
+};
 function ler() {
   try { return { ...VAZIO, ...JSON.parse(localStorage.getItem(CHAVE)) }; } catch { return { ...VAZIO }; }
 }
@@ -29,15 +44,43 @@ const gravar = (d) => gravarNoAparelho(CHAVE, JSON.stringify(d), { descartaveis:
 
 // o que a tela usa (o mesmo formato da demonstração). A nota finalizada aqui aparece como finalizada.
 // volumesEntrada (v80): os volumes endereçados, os do servidor e os endereçados aqui que ainda estão a caminho
+// v83: conferencias inclui o pendente das docas de notas que o coletor não baixou (finalizadas), já com os
+// armazenamentos feitos aqui abatidos · enderecos = a lista enxuta (com as docas) · associacoes = os endereços padrão
+// dos produtos pendentes · volumesArmazenar = { codigo, tipo, notaId } dos volumes com pendente · notasArmazenar =
+// { id, numero, tipo } das notas desses pendentes (para mostrar "NF 48201")
 export function lerRecepcao() {
   const d = ler();
   const fechadas = new Set(d.finalizadas.map((f) => f.notaId));
+  const arm = { ...VAZIO_ARMAZENAR, ...d.armazenar };
+  const ja = new Set(d.conferencias.map((c) => c.id));
+  const conferencias = abaterArmazenados([...d.conferencias, ...arm.conferencias.filter((c) => !ja.has(c.id)), ...d.locais], d.armazenados);
   return {
     notas: d.notas.map((n) => (fechadas.has(n.id) ? { ...n, finalizada: true } : n)),
-    conferencias: [...d.conferencias, ...d.locais],
-    produtos: d.produtos, embalagens: d.embalagens, enderecos: d.docas, baixadoEm: d.baixadoEm,
+    conferencias,
+    produtos: d.produtos, embalagens: d.embalagens, enderecos: enderecosComDocas(d.docas), baixadoEm: d.baixadoEm,
     volumesEntrada: [...d.volumes, ...volumesDosLocais(d.locais)],
+    associacoes: arm.associacoes, volumesArmazenar: arm.volumes, notasArmazenar: [...d.notas, ...arm.notas],
   };
+}
+// a lista enxuta de endereços, com as docas baixadas junto com as notas (as docas valem mais: vêm a cada 30 s)
+function enderecosComDocas(docas) {
+  const lista = lerEnderecosDoColetor();
+  if (!lista.length) return docas;
+  const porId = new Set(docas.map((x) => x.id));
+  return [...docas, ...lista.filter((e) => !porId.has(e.id))];
+}
+// os armazenamentos feitos aqui (ainda não contados pelo servidor) abatem o pendente: a tela mostra o que sobrou
+function abaterArmazenados(conferencias, armazenados) {
+  if (!armazenados.length) return conferencias;
+  const copia = conferencias.map((c) => ({ ...c }));
+  const abater = (lista, qtd) => {
+    for (const p of distribuirArmazenamento(lista, qtd)) { const c = lista.find((x) => x.id === p.id); c.armazenado = arredondarQtd(c.armazenado + p.qtd); }
+  };
+  for (const a of armazenados) {
+    if (a.volume) for (const i of a.itens) abater(copia.filter((c) => c.volume === a.volume && c.produto === i.produto && c.docaId === a.docaId), i.qtd);
+    else abater(copia.filter((c) => c.produto === a.produto && c.docaId === a.docaId), a.qtd);
+  }
+  return copia;
 }
 // as confirmações locais de um volume (todas com a mesma ação) viram o volume a caminho
 function volumesDosLocais(locais) {
@@ -73,11 +116,22 @@ export async function baixarNotas(sessao, buscar = fetch) {
     const ausente = (x.ausente || 0) + 1;
     return ausente < 2 ? { ...x, ausente } : null;
   };
+  // v83: o armazenamento feito aqui sai quando o servidor conta que aplicou; fora da fila e ainda não contado,
+  // espera mais uma baixada (a mesma regra das confirmações)
+  const aplicadas = new Set(s.armazenar?.aplicadas || []);
+  const manterArmazenado = (x) => {
+    if (aplicadas.has(x.acaoId)) return null;
+    if (naFila.has(x.acaoId)) return { ...x, ausente: 0 };
+    const ausente = (x.ausente || 0) + 1;
+    return ausente < 2 ? { ...x, ausente } : null;
+  };
+  const { aplicadas: _, ...armazenar } = s.armazenar || VAZIO_ARMAZENAR;
   gravar({
     baixadoEm: new Date().toISOString(),
     notas: s.notas, conferencias: s.conferencias, produtos: s.produtos, embalagens: s.embalagens, docas: s.docas, volumes,
     locais: d.locais.map((l) => manter(l, noServidor.has(l.acaoId))).filter(Boolean),
     finalizadas: d.finalizadas.map((f) => manter(f, false)).filter(Boolean),
+    armazenar, armazenados: d.armazenados.map(manterArmazenado).filter(Boolean),
   });
   return { ok: true };
 }
@@ -138,14 +192,76 @@ export function finalizarNaFila(sessao, notaId) {
   return { ok: true };
 }
 
+// ---------- armazenar (v83, sem esperar a rede) ----------
+// as mesmas regras do servidor, com o que o coletor sabe: o saldo da doca não vem para o coletor, então aqui o
+// limite é o pendente (o servidor confere o saldo de verdade e recusa se não der)
+// Devolve { ok } ou { ok: false, msg }.
+export function armazenarNaFila(sessao, { produto, docaId, qtd, destinoId }) {
+  const db = lerRecepcao();
+  const doca = db.enderecos.find((e) => e.id === docaId) || null;
+  const erroDoca = validarDocaDeArmazenamento(doca);
+  if (erroDoca) return { ok: false, msg: erroDoca };
+  const pendente = pendenteNaDoca(db.conferencias, produto, docaId);
+  const destino = db.enderecos.find((e) => e.id === destinoId) || null;
+  const erro = validarArmazenamento({ qtd, saldoOrigem: Infinity, pendente, origemId: docaId, destino });
+  if (erro) return { ok: false, msg: erro };
+  const quantidade = lerQuantidade(qtd);
+  const acao = enfileirar(sessao.login, "recepcao.armazenar",
+    { rotulo: `ARM ${produto}`, produto, doca: docaId, destino: destinoId, qtd: quantidade, dia: hoje() });
+  const d = ler();
+  gravar({ ...d, armazenados: [...d.armazenados, { acaoId: acao.id, produto, docaId, qtd: quantidade, destinoId }] });
+  return { ok: true };
+}
+
+// o volume inteiro (palete ou caixa): tudo o que ainda está pendente dele vai para um endereço só.
+// itens = o que a tela mostrou ([{ produto, qtd }]); se não é mais o pendente, recusa (leia o volume de novo).
+export function armazenarVolumeNaFila(sessao, { codigo, docaId, destinoId, itens }) {
+  const db = lerRecepcao();
+  const doca = db.enderecos.find((e) => e.id === docaId) || null;
+  const erroDoca = validarDocaDeArmazenamento(doca);
+  if (erroDoca) return { ok: false, msg: erroDoca };
+  const agora = volumesPendentesNaDoca(db.conferencias, docaId).find((v) => v.codigo === codigo)?.itens || [];
+  const erroDoVolume = validarVolumeParaArmazenar(itens, agora);
+  if (erroDoVolume) return { ok: false, msg: erroDoVolume };
+  const destino = db.enderecos.find((e) => e.id === destinoId) || null;
+  for (const i of agora) {
+    const erro = validarArmazenamento({ qtd: i.qtd, saldoOrigem: Infinity, pendente: i.qtd, origemId: docaId, destino });
+    if (erro) return { ok: false, msg: erro };
+  }
+  const acao = enfileirar(sessao.login, "recepcao.armazenarVolume",
+    { rotulo: `ARM ${codigo}`, volume: codigo, doca: docaId, destino: destinoId, itens: agora, dia: hoje() });
+  const d = ler();
+  gravar({ ...d, armazenados: [...d.armazenados, { acaoId: acao.id, volume: codigo, docaId, itens: agora, destinoId }] });
+  return { ok: true };
+}
+
+// quantos armazenamentos deste estoquista ainda estão na fila (a tela mostra "aguardando envio")
+export const armazenamentosAEnviar = (login) => acoesPendentes(login).filter((a) => a.tipo.startsWith("recepcao.armazenar")).length;
+
+// o saldo do produto nos endereços padrão (só com Wi-Fi; sem resposta em 4 s, a tela mostra "—")
+// Devolve { ok: true, saldos: Map(enderecoId → qtd) } ou { ok: false }.
+export async function buscarSaldosSugeridos(sessao, produto, buscar = fetch) {
+  const parar = new AbortController();
+  const relogio = setTimeout(() => parar.abort(), 4000);
+  try {
+    const r = await buscar(`api/recepcao/sugeridos?produto=${encodeURIComponent(produto)}`,
+      { cache: "no-store", signal: parar.signal, headers: { authorization: `Bearer ${sessao.token}` } });
+    if (!r.ok) return { ok: false };
+    return { ok: true, saldos: new Map((await r.json()).map((s) => [s.enderecoId, s.qtd])) };
+  } catch { return { ok: false }; } finally { clearTimeout(relogio); }
+}
+
 // o servidor recusou estas ações: a confirmação (ou a finalização) sai da cópia local.
 // Um volume recusado (v80) volta a "montando" neste aparelho, com o mesmo código, para o conferente corrigir.
 export function descartarRecusadas(ids) {
   const fora = new Set(ids);
   const d = ler();
-  if (!d.locais.some((l) => fora.has(l.acaoId)) && !d.finalizadas.some((f) => fora.has(f.acaoId))) return;
+  if (!d.locais.some((l) => fora.has(l.acaoId)) && !d.finalizadas.some((f) => fora.has(f.acaoId)) && !d.armazenados.some((a) => fora.has(a.acaoId))) return;
   volumesDosLocais(d.locais.filter((l) => fora.has(l.acaoId))).forEach(restaurarVolume);
-  gravar({ ...d, locais: d.locais.filter((l) => !fora.has(l.acaoId)), finalizadas: d.finalizadas.filter((f) => !fora.has(f.acaoId)) });
+  gravar({
+    ...d, locais: d.locais.filter((l) => !fora.has(l.acaoId)), finalizadas: d.finalizadas.filter((f) => !fora.has(f.acaoId)),
+    armazenados: d.armazenados.filter((a) => !fora.has(a.acaoId)), // v83: o pendente volta para a tela
+  });
 }
 
 // outra aba mudou a cópia (ex.: a baixada de outra janela)

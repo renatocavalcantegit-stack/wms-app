@@ -3,13 +3,18 @@
 // Com servidor (v78), a Conferência usa a cópia das notas em aberto (js/dados/recepcao.js) e a fila de envio:
 // (v79: confere vários produtos e endereça na doca quando quiser, pela lista js/dados/recepcao-lista.js)
 // (v80: conferência por volume, palete ou caixa: js/dados/recepcao-volumes.js)
-// confere sem rede e nunca lê o Estoque inteiro. Armazenamento e Consulta ainda não estão no servidor (entrega C).
+// confere sem rede e nunca lê o Estoque inteiro.
+// (v83, entrega C: o Armazenamento também vai pela fila, sem esperar a rede; a Consulta lê o servidor com Wi-Fi)
 import { $, $$, esc } from "./js/util.js";
 import { closeSheets, openSheet, toast } from "./js/ui-coletor.js";
 import { num, tipoTag, diaCurto, msg, confirmar, cartaoProduto } from "./js/ui-estoque.js";
 import { lerEstoque, enderecoPorId, produtoPorCodigo, saldoNoEndereco, enderecosPadraoDoProduto } from "./js/dados/estoque.js";
-import { notaPorId, notaPorNumero, conferir, finalizarNota, armazenar, enderecarVolume } from "./js/dados/recebimento.js";
-import { lerRecepcao, conferirNaFila, finalizarNaFila, enderecarVolumeNaFila } from "./js/dados/recepcao.js";
+import {
+  notaPorId, notaPorNumero, conferir, finalizarNota, armazenar, armazenarVolume, enderecarVolume, buscarNotasNoServidor, buscarNotaNoServidor,
+} from "./js/dados/recebimento.js";
+import {
+  lerRecepcao, conferirNaFila, finalizarNaFila, enderecarVolumeNaFila, armazenarNaFila, armazenarVolumeNaFila, armazenamentosAEnviar, buscarSaldosSugeridos,
+} from "./js/dados/recepcao.js";
 import { lerListaDaDoca, porNaLista, tirarDaLista, esvaziarLista, listaComoConferencias } from "./js/dados/recepcao-lista.js";
 import {
   volumesMontando, volumeMontando, criarVolumes, vincular, tirarDoVolume, tirarVolumes, descartarVolumesDaNota, volumesComoConferencias,
@@ -17,12 +22,13 @@ import {
 import { etiquetaVolumeDaNotaHtml, dadosDaEtiquetaDoVolume } from "./js/etiqueta-recebimento.js";
 import { listarImpressoras, imprimirNaImpressora, ultimaImpressora, lembrarImpressora } from "./js/dados/impressoras.js";
 import { acharEndereco, compararEnderecos } from "./compartilhado/regras/enderecos.js";
-import { MSG_FORA_DO_SERVIDOR } from "./js/ui-estoque.js";
+import { lerQuantidade, arredondarQtd } from "./compartilhado/regras/quantidade.js";
 import { acharPorCodigoLido } from "./compartilhado/regras/embalagens.js";
 import {
   statusDaNota, resumoDaNota, validarDoca, validarDocaDeArmazenamento, validarConferencia, quantidadeEmUnidades, pendenteDeConferir, pendentesPorData, pendenteNaDoca, pendenteDaConferencia,
   STATUS_CONFERENCIA, STATUS_DIVERGENCIA, STATUS_ARMAZENAMENTO, MSG_NOTA_FINALIZADA, MSG_PRODUTO_FORA_DA_NOTA, rotuloDaNota,
   TIPOS_DE_VOLUME, MAXIMO_VOLUMES_DE_UMA_VEZ, MSG_VOLUME_VAZIO, MSG_VOLUME_NAO_ENCONTRADO, MSG_VOLUME_FECHADO, validarCriacaoDeVolumes,
+  volumesPendentesNaDoca, MSG_VOLUME_SEM_PENDENCIA, MSG_VOLUME_MUDOU,
 } from "./compartilhado/regras/recebimento.js";
 
 // com servidor: { sess, pedirEnvio } (ligarRecepcaoNoServidor). Sem servidor: a demonstração, no aparelho.
@@ -40,13 +46,16 @@ export function aoBaixarNotas() {
   db = lerDados();
   if (!$("#viewRecConf").hidden && !conf.produto && !conf.criando) desenharConferencia();
   if (!$("#viewEstHome").hidden) resumoDoMenu();
+  // v83: no passo 1 e 2 do armazenamento a lista se atualiza (no 3, o estoquista pode estar digitando a quantidade)
+  if (!$("#viewRecArm").hidden && !arm.produto && !arm.volume) desenharArmazenamento();
 }
 
 // ---------- pílulas de status (mesmas cores do documento) ----------
 const COR = { aguardando: "g", aberta: "y", conferida: "v", sem: "v", com: "y", pendente: "g", parcial: "y", armazenado: "b" };
 const pilula = (chave, texto) => `<span class="rc-st ${COR[chave]}">${texto}</span>`;
-function pilulasDaNota(nota) {
-  const s = statusDaNota(nota, db.conferencias);
+// com servidor (v83) a nota da consulta já vem com os status calculados no servidor
+function pilulasDaNota(nota, conferencias = db.conferencias) {
+  const s = nota.status || statusDaNota(nota, conferencias);
   return pilula(s.conferencia, STATUS_CONFERENCIA[s.conferencia])
     + (s.divergencia ? pilula(s.divergencia, STATUS_DIVERGENCIA[s.divergencia]) : "")
     + pilula(s.armazenamento, STATUS_ARMAZENAMENTO[s.armazenamento]);
@@ -60,7 +69,6 @@ export function resumoDoMenu() {
   db = lerDados();
   const st = db.notas.map((n) => statusDaNota(n, db.conferencias).conferencia);
   $("#mnConf").textContent = `${st.filter((s) => s === "aguardando").length} aguardando · ${st.filter((s) => s === "aberta").length} em aberto`;
-  if (servidor) { $("#mnArm").textContent = MSG_FORA_DO_SERVIDOR; return; }
   const naDoca = new Set(pendentesPorData(db.conferencias).flatMap((d) => d.produtos.map((p) => p.produto))).size;
   $("#mnArm").textContent = naDoca ? `${naDoca} produto(s) na doca para armazenar` : "Nada pendente na doca";
 }
@@ -85,8 +93,8 @@ $$("[data-rcvoltar]").forEach((b) => b.addEventListener("click", () => {
   closeSheets();
   const tela = b.closest(".view").id;
   if (tela === "viewRecConf" && conf.notaId) return voltarConferencia();
-  if (tela === "viewRecArm" && arm.docaId) return iniciarArmazenamento();
-  if (tela === "viewRecCons" && consulta.notaId) { consulta.notaId = null; return desenharConsulta(); }
+  if (tela === "viewRecArm" && arm.docaId) return voltarArmazenamento();
+  if (tela === "viewRecCons" && consulta.notaId) { consulta.notaId = null; consulta.detalhe = null; return desenharConsulta(); }
   document.dispatchEvent(new Event("voltar-menu"));
 }));
 
@@ -557,46 +565,109 @@ $("#rcFinalizar").addEventListener("click", () => {
 });
 
 // =====================================================================
-// ARMAZENAMENTO: QR da doca → bipa o produto → quantidade → QR do destino (efetiva na hora)
-// Doca, produto e destino entram só por leitura (bipe ou digitação), nunca tocando na lista:
+// ARMAZENAMENTO: QR da doca → bipa o volume ou o produto → (produto: quantidade) → QR do destino
+// Doca, volume, produto e destino entram só por leitura (bipe ou digitação), nunca tocando na lista:
 // assim o sistema confirma que o estoquista está com o produto certo, no lugar certo.
+// v83 (entrega C): bipar a etiqueta do volume (palete ou caixa) leva TUDO o que falta armazenar dele para um
+// endereço só. Com servidor, cada armazenamento entra na fila e a tela segue sem esperar a rede; o saldo dos
+// endereços sugeridos só aparece com Wi-Fi ("—" sem rede).
 // =====================================================================
-const arm = { docaId: null, produto: null };
+const arm = { docaId: null, produto: null, volume: null, itens: null, saldos: null };
 
 function iniciarArmazenamento() {
-  Object.assign(arm, { docaId: null, produto: null });
+  Object.assign(arm, { docaId: null, produto: null, volume: null, itens: null, saldos: null });
   msg($("#raMsg"), ""); $("#raInput").value = "";
   desenharArmazenamento();
+}
+// voltar um passo: volume ou produto → bipar de novo na mesma doca · doca → ler outra doca
+function voltarArmazenamento() {
+  msg($("#raMsg"), "");
+  if (arm.produto || arm.volume) { Object.assign(arm, { produto: null, volume: null, itens: null, saldos: null }); return desenharArmazenamento(); }
+  iniciarArmazenamento();
+}
+
+const volumesDaDoca = () => volumesPendentesNaDoca(db.conferencias, arm.docaId);
+const tipoDoVolumeArm = (codigo) => (db.volumesArmazenar || db.volumesEntrada || []).find((v) => v.codigo === codigo)?.tipo || "";
+function rotuloDaNotaArm(id) {
+  const n = (db.notasArmazenar || db.notas).find((x) => x.id === id);
+  return n ? rotuloDaNota(n) : "";
+}
+const docaTemPendencia = (docaId) => db.conferencias.some((c) => c.docaId === docaId && pendenteDaConferencia(c) > 0);
+// com servidor: quantos armazenamentos ainda não saíram do aparelho
+function linhaAguardandoEnvio() {
+  const n = servidor ? armazenamentosAEnviar(servidor.sess.login) : 0;
+  return n ? `<p class="ra-envio">${n} armazenamento(s) aguardando envio</p>` : "";
 }
 
 function desenharArmazenamento() {
   const doca = arm.docaId ? enderecoPorId(db, arm.docaId) : null;
   if (!doca) return desenharPendentes();
+  // o volume aberto sumiu (outro coletor armazenou, ou a baixada mudou): volta a bipar na doca
+  if (arm.volume && !volumesDaDoca().some((v) => v.codigo === arm.volume)) Object.assign(arm, { volume: null, itens: null });
+  if (arm.volume) return desenharVolumeArm(doca);
   const naDoca = arm.produto ? pendenteNaDoca(db.conferencias, arm.produto, doca.id) : 0;
   $("#raTopo").innerHTML = `<div class="rc-nota">${linhaDoca(doca)}${arm.produto ? `<span class="rc-pend">Pendente nesta doca: <b>${num(naDoca)}</b></span>` : ""}</div>`
     + (arm.produto ? cartaoProduto(produtoPorCodigo(db, arm.produto)) : "");
   if (!arm.produto) {
-    $("#raPasso").textContent = "2 · Bipe o produto";
-    $("#raInput").placeholder = "Bipe o produto ou digite o código";
-    // o que espera armazenamento nesta doca (só para conferir; o produto entra bipando)
-    const daDoca = pendentesPorData(db.conferencias.filter((c) => c.docaId === doca.id)).flatMap((d) => d.produtos);
-    const somados = [...daDoca.reduce((m, x) => m.set(x.produto, (m.get(x.produto) || 0) + x.pendente), new Map())];
-    $("#raRes").innerHTML = `<p class="es-h">Pendente nesta doca</p><div class="es-lista">${somados.map(([produto, q]) => {
-      const p = produtoPorCodigo(db, produto);
-      return `<div class="line"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)}</small></span><span class="line-q">${num(q)}</span></div>`;
-    }).join("")}</div>`;
+    $("#raPasso").textContent = "2 · Bipe o volume ou o produto";
+    $("#raInput").placeholder = "Bipe o volume ou o produto";
+    // o que espera armazenamento nesta doca (só para conferir; o volume e o produto entram bipando)
+    const volumes = volumesDaDoca();
+    const soltos = new Map();
+    for (const c of db.conferencias) {
+      if (c.docaId !== doca.id || c.volume || pendenteDaConferencia(c) <= 0) continue;
+      soltos.set(c.produto, arredondarQtd((soltos.get(c.produto) || 0) + pendenteDaConferencia(c)));
+    }
+    $("#raRes").innerHTML = (volumes.length ? `<p class="es-h">Volumes nesta doca</p><div class="es-lista">${volumes.map((v) => {
+      const tipo = tipoDoVolumeArm(v.codigo);
+      return `<div class="line"><span class="line-desc"><b>${esc(v.codigo)}</b><small>${esc(TIPOS_DE_VOLUME[tipo] || "Volume")} · ${esc(rotuloDaNotaArm(v.notaId))} · ${v.itens.length} produto(s)</small></span>${tipo ? `<span class="ra-tipo">${esc(TIPOS_DE_VOLUME[tipo].toLowerCase())}</span>` : ""}</div>`;
+    }).join("")}</div>` : "")
+      + (soltos.size ? `<p class="es-h">${volumes.length ? "Produtos avulsos" : "Pendente nesta doca"}</p><div class="es-lista">${[...soltos].map(([produto, q]) => {
+        const p = produtoPorCodigo(db, produto);
+        return `<div class="line"><span class="line-desc">${esc(p?.descricao || produto)}<small>${esc(produto)}</small></span><span class="line-q">${num(q)}</span></div>`;
+      }).join("")}</div>` : "")
+      + linhaAguardandoEnvio();
     return;
   }
   // passo 3: quantidade e destino. O sistema sugere o endereço padrão, mas qualquer endereço ativo serve.
   $("#raPasso").textContent = "3 · Quantidade e QR do destino";
   $("#raInput").placeholder = "Bipe o QR do destino ou digite o ID";
-  const sugeridos = enderecosPadraoDoProduto(db, arm.produto).filter((e) => e && e.ativo).sort((a, b) => compararEnderecos(a.codigo, b.codigo));
-  const padrao = Math.min(naDoca, saldoNoEndereco(db, doca.id, arm.produto));
+  // com servidor o coletor não sabe o saldo da doca: sugere o pendente (o servidor confere o saldo)
+  const padrao = servidor ? naDoca : Math.min(naDoca, saldoNoEndereco(db, doca.id, arm.produto));
   $("#raRes").innerHTML = `<label class="field"><span>Quantidade a armazenar</span><input id="raQtd" type="number" inputmode="decimal" min="0" step="any" value="${padrao}"></label>
     <p class="es-h">Sugerido (endereço padrão)</p>
-    <div class="es-lista">${sugeridos.map((e) => `<div class="line">${tipoTag(e.tipo)}<span class="line-addr">${e.codigo}</span><span class="line-desc"></span><span class="line-q">${num(saldoNoEndereco(db, e.id, arm.produto))}</span></div>`).join("")
-      || `<p class="empty">Sem endereço padrão. Leia o QR de qualquer endereço ativo.</p>`}</div>
-    <p class="muted">Ao ler o destino, o armazenamento é feito na hora.</p>`;
+    <div class="es-lista" id="raSug">${htmlDosSugeridos()}</div>
+    <p class="muted">${servidor ? "Ao ler o destino, o armazenamento é feito (e enviado assim que houver rede)." : "Ao ler o destino, o armazenamento é feito na hora."}</p>`;
+}
+
+// os endereços padrão do produto; o saldo: na demonstração, o do aparelho · com servidor, o que veio pelo Wi-Fi
+function htmlDosSugeridos() {
+  const sugeridos = enderecosPadraoDoProduto(db, arm.produto).filter((e) => e && e.ativo).sort((a, b) => compararEnderecos(a.codigo, b.codigo));
+  const semRede = servidor && arm.saldos === false;
+  const saldo = (e) => (!servidor ? num(saldoNoEndereco(db, e.id, arm.produto)) : arm.saldos instanceof Map ? num(arm.saldos.get(e.id) ?? 0) : "—");
+  return sugeridos.map((e) => `<div class="line">${tipoTag(e.tipo)}<span class="line-addr">${e.codigo}</span><span class="line-desc">${semRede ? "<small>sem Wi-Fi</small>" : ""}</span><span class="line-q">${saldo(e)}</span></div>`).join("")
+    || `<p class="empty">Sem endereço padrão. Leia o QR de qualquer endereço ativo.</p>`;
+}
+// com servidor: pede o saldo dos sugeridos e redesenha SÓ a lista (não apaga a quantidade que está sendo digitada)
+function buscarSugeridos() {
+  if (!servidor) return;
+  const produto = arm.produto;
+  arm.saldos = null;
+  buscarSaldosSugeridos(servidor.sess, produto).then((r) => {
+    if (arm.produto !== produto) return;
+    arm.saldos = r.ok ? r.saldos : false;
+    const el = $("#raSug"); if (el) el.innerHTML = htmlDosSugeridos();
+  });
+}
+
+// o volume bipado: vai inteiro (o que ainda falta armazenar dele) para o destino lido
+function desenharVolumeArm(doca) {
+  const tipo = tipoDoVolumeArm(arm.volume), nome = TIPOS_DE_VOLUME[tipo] || "Volume";
+  $("#raPasso").textContent = "3 · Leia o QR do destino";
+  $("#raInput").placeholder = "Bipe o QR do destino ou digite o ID";
+  $("#raTopo").innerHTML = `<div class="rc-nota rc-conferindo"><span>${esc(nome)} · ${esc(doca.codigo)}</span><b>${esc(arm.volume)}</b></div>`;
+  $("#raRes").innerHTML = `${htmlDosItens(`Vai inteiro`, arm.itens, null)}
+    <p class="muted rc-dica">Ao ler o destino, ${esc(nome.toLowerCase())} inteiro vai para lá (qualquer endereço ativo).</p>`;
 }
 
 // passo 1: ler a doca. Embaixo, o que está pendente por data de armazenagem (somando notas diferentes) e em qual doca está.
@@ -607,20 +678,34 @@ function desenharPendentes() {
   const datas = pendentesPorData(db.conferencias);
   const docasDo = (produto) => [...new Set(db.conferencias.filter((c) => c.produto === produto && pendenteDaConferencia(c) > 0)
     .map((c) => enderecoPorId(db, c.docaId)?.codigo))].join(", ");
-  $("#raRes").innerHTML = datas.map(({ dia, produtos }) => `<p class="es-h">${diaCurto(dia)}${dia === hoje() ? " · hoje" : ""}</p>
+  const vazio = servidor && !db.baixadoEm ? "O pendente ainda não foi baixado do servidor. Conecte ao Wi-Fi." : "Nada pendente na doca. Tudo armazenado.";
+  $("#raRes").innerHTML = (datas.map(({ dia, produtos }) => `<p class="es-h">${diaCurto(dia)}${dia === hoje() ? " · hoje" : ""}</p>
     <div class="es-lista">${produtos.map(({ produto, pendente }) => {
       const p = produtoPorCodigo(db, produto);
-      return `<div class="line"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)} · ${docasDo(produto)}</small></span><span class="line-q">${num(pendente)}</span></div>`;
-    }).join("")}</div>`).join("") || `<p class="empty">Nada pendente na doca. Tudo armazenado.</p>`;
+      return `<div class="line"><span class="line-desc">${esc(p?.descricao || produto)}<small>${esc(produto)} · ${docasDo(produto)}</small></span><span class="line-q">${num(pendente)}</span></div>`;
+    }).join("")}</div>`).join("") || `<p class="empty">${vazio}</p>`) + linhaAguardandoEnvio();
 }
 
 function usarDoca(endereco) {
   const erro = validarDocaDeArmazenamento(endereco);
   if (erro) return msg($("#raMsg"), erro, "err");
-  if (!db.conferencias.some((c) => c.docaId === endereco.id && pendenteDaConferencia(c) > 0)) return msg($("#raMsg"), "NADA PENDENTE DE ARMAZENAR NESTA DOCA.", "err");
+  if (!docaTemPendencia(endereco.id)) return msg($("#raMsg"), "NADA PENDENTE DE ARMAZENAR NESTA DOCA.", "err");
   arm.docaId = endereco.id;
   msg($("#raMsg"), "Doca validada", "ok");
   desenharArmazenamento();
+}
+
+// passo 2: o que foi bipado é um volume desta doca (etiqueta do palete ou da caixa) ou um produto
+function usarVolumeOuProduto(lido) {
+  const codigo = lido.toUpperCase();
+  const volume = volumesDaDoca().find((v) => v.codigo === codigo);
+  if (volume) {
+    Object.assign(arm, { volume: codigo, itens: volume.itens });
+    msg($("#raMsg"), "Volume validado", "ok");
+    return desenharArmazenamento();
+  }
+  if (db.conferencias.some((c) => c.volume === codigo)) return msg($("#raMsg"), MSG_VOLUME_SEM_PENDENCIA, "err");
+  usarProduto(acharPorCodigoLido(db.produtos, db.embalagens, lido));
 }
 
 function usarProduto(achado) {
@@ -628,23 +713,50 @@ function usarProduto(achado) {
   if (pendenteNaDoca(db.conferencias, achado.produto.codigo, arm.docaId) <= 0) return msg($("#raMsg"), "ESTE PRODUTO NÃO TEM PENDÊNCIA NESTA DOCA.", "err");
   arm.produto = achado.produto.codigo;
   msg($("#raMsg"), "Produto validado", "ok");
+  buscarSugeridos();
   desenharArmazenamento();
   setTimeout(() => $("#raQtd")?.select(), 50);
 }
 
+// depois de armazenar: sobrou nesta doca, continua nela; senão, volta a ler a doca
+function aposArmazenar() {
+  db = lerDados();
+  if (!docaTemPendencia(arm.docaId)) arm.docaId = null;
+  desenharArmazenamento();
+}
+
 function usarDestino(destino) {
   const qtd = $("#raQtd").value;
-  const r = armazenar({ produto: arm.produto, docaId: arm.docaId, qtd, destinoId: destino ? destino.id : null });
+  const dados = { produto: arm.produto, docaId: arm.docaId, qtd, destinoId: destino ? destino.id : null };
+  const r = servidor ? armazenarNaFila(servidor.sess, dados) : armazenar(dados);
   if (!r.ok) return msg($("#raMsg"), r.msg, "err");
+  servidor?.pedirEnvio();
   db = lerDados();
-  msg($("#raMsg"), `${num(qtd)} armazenado(s) em ${destino.codigo}`, "ok");
-  // sobrou deste produto nesta doca: continua nele; senão, volta a pedir o próximo produto da mesma doca
+  // o saldo dos sugeridos (que veio pelo Wi-Fi) já soma o que acabou de entrar
+  if (arm.saldos instanceof Map && arm.saldos.has(destino.id)) arm.saldos.set(destino.id, arredondarQtd(arm.saldos.get(destino.id) + lerQuantidade(qtd)));
+  msg($("#raMsg"), `${num(lerQuantidade(qtd))} armazenado(s) em ${destino.codigo}`, "ok");
+  // sobrou deste produto nesta doca: continua nele; senão, volta a pedir o próximo volume ou produto da mesma doca
   if (pendenteNaDoca(db.conferencias, arm.produto, arm.docaId) > 0) return desenharArmazenamento();
   toast(`${arm.produto} armazenado`);
-  arm.produto = null;
-  // doca vazia de pendências: volta ao início
-  if (!db.conferencias.some((c) => c.docaId === arm.docaId && pendenteDaConferencia(c) > 0)) arm.docaId = null;
-  desenharArmazenamento();
+  Object.assign(arm, { produto: null, saldos: null });
+  aposArmazenar();
+}
+
+function usarDestinoDoVolume(destino) {
+  const dados = { codigo: arm.volume, docaId: arm.docaId, destinoId: destino ? destino.id : null, itens: arm.itens };
+  const r = servidor ? armazenarVolumeNaFila(servidor.sess, dados) : armazenarVolume(dados);
+  if (!r.ok) {
+    // o volume mudou (outro coletor armazenou parte dele): volta a bipar, com o que sobrou
+    if (r.msg === MSG_VOLUME_MUDOU || r.msg === MSG_VOLUME_SEM_PENDENCIA) Object.assign(arm, { volume: null, itens: null });
+    msg($("#raMsg"), r.msg, "err");
+    return desenharArmazenamento();
+  }
+  servidor?.pedirEnvio();
+  const nome = (TIPOS_DE_VOLUME[tipoDoVolumeArm(arm.volume)] || "Volume").toLowerCase();
+  msg($("#raMsg"), `${arm.volume} (${nome}) inteiro em ${destino.codigo}`, "ok");
+  toast(`${arm.volume} armazenado`);
+  Object.assign(arm, { volume: null, itens: null });
+  aposArmazenar();
 }
 
 $("#raForm").addEventListener("submit", (e) => {
@@ -653,38 +765,83 @@ $("#raForm").addEventListener("submit", (e) => {
   const lido = $("#raInput").value.trim(); if (!lido) return;
   $("#raInput").value = "";
   if (!arm.docaId) return usarDoca(acharEndereco(db.enderecos, lido));
-  if (!arm.produto) return usarProduto(acharPorCodigoLido(db.produtos, db.embalagens, lido));
+  if (arm.volume) return usarDestinoDoVolume(acharEndereco(db.enderecos, lido));
+  if (!arm.produto) return usarVolumeOuProduto(lido);
   usarDestino(acharEndereco(db.enderecos, lido));
 });
 
 // =====================================================================
 // CONSULTA DE RECEBIMENTOS (só leitura)
+// v83: com servidor, lê as notas no servidor na hora (precisa do Wi-Fi; o coletor não guarda as notas antigas).
 // =====================================================================
-const consulta = { busca: "", notaId: null };
+const consulta = { busca: "", notaId: null, lista: null, detalhe: null, erro: "", pedido: 0 };
+const MSG_CONSULTA_SEM_REDE = "Sem Wi-Fi: a consulta de recebimentos precisa da rede. Tente de novo quando conectar.";
+const POR_PAGINA_DA_CONSULTA = 30;
 
 function iniciarConsulta() {
-  consulta.busca = ""; consulta.notaId = null; $("#rqInput").value = "";
+  Object.assign(consulta, { busca: "", notaId: null, lista: null, detalhe: null, erro: "" });
+  $("#rqInput").value = "";
+  if (servidor) buscarConsulta();
   desenharConsulta();
+}
+
+// com servidor: só números = número da nota; texto = fornecedor (as 30 mais recentes)
+function buscarConsulta() {
+  const t = consulta.busca.trim();
+  const filtros = /^\d+$/.test(t) ? { nf: t } : { fornecedor: t };
+  const pedido = ++consulta.pedido;
+  consulta.lista = null; consulta.erro = "";
+  buscarNotasNoServidor(servidor.sess, filtros, 1, POR_PAGINA_DA_CONSULTA).then((r) => {
+    if (pedido !== consulta.pedido) return; // chegou depois de outra busca
+    consulta.lista = r.ok ? r.notas : [];
+    consulta.erro = r.ok ? "" : r.semRede ? MSG_CONSULTA_SEM_REDE : r.erro;
+    if (!consulta.notaId) desenharConsulta();
+  });
+}
+function abrirNotaDaConsulta(id) {
+  consulta.notaId = id;
+  if (!servidor) return desenharConsulta();
+  consulta.detalhe = null; consulta.erro = "";
+  desenharConsulta();
+  buscarNotaNoServidor(servidor.sess, id).then((r) => {
+    if (consulta.notaId !== id) return;
+    if (!r.ok) { consulta.notaId = null; consulta.erro = r.semRede ? MSG_CONSULTA_SEM_REDE : r.erro; return desenharConsulta(); }
+    consulta.detalhe = r;
+    desenharConsulta();
+  });
 }
 
 function desenharConsulta() {
   $("#rqForm").hidden = !!consulta.notaId;
-  if (consulta.notaId) return desenharDetalheDaNota(notaPorId(db, consulta.notaId));
+  if (consulta.notaId) {
+    if (!servidor) return desenharDetalheDaNota(notaPorId(db, consulta.notaId), db.conferencias, (c) => produtoPorCodigo(db, c));
+    if (!consulta.detalhe) { $("#rqPasso").textContent = "Carregando…"; $("#rqRes").innerHTML = `<p class="empty">Carregando a nota…</p>`; return; }
+    const { nota, conferencias, produtos } = consulta.detalhe;
+    return desenharDetalheDaNota(nota, conferencias, (c) => produtos.find((p) => p.codigo === c));
+  }
   $("#rqPasso").textContent = "Recepção";
-  const t = consulta.busca.trim().toLowerCase();
-  const notas = db.notas
-    .filter((n) => !t || n.numero.includes(t) || n.fornecedor.nome.toLowerCase().includes(t))
-    .sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
+  let notas;
+  if (servidor) {
+    if (consulta.erro) { $("#rqRes").innerHTML = `<p class="empty">${esc(consulta.erro)}</p>`; return; }
+    if (!consulta.lista) { $("#rqRes").innerHTML = `<p class="empty">Buscando no servidor…</p>`; return; }
+    notas = consulta.lista;
+  } else {
+    const t = consulta.busca.trim().toLowerCase();
+    notas = db.notas
+      .filter((n) => !t || n.numero.includes(t) || n.fornecedor.nome.toLowerCase().includes(t))
+      .sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
+  }
   $("#rqRes").innerHTML = `<div class="es-lista">${notas.map((n) => `<button class="line rc-linha" data-rqnota="${n.id}">
     <span class="line-desc"><b>${esc(rotuloDaNota(n))}</b> · ${esc(n.fornecedor.nome)}<small>${diaCurto(n.data)} · ${esc(n.tipo)}</small><span class="rc-pills">${pilulasDaNota(n)}</span></span>
   </button>`).join("") || `<p class="empty">Nenhuma nota encontrada.</p>`}</div>`;
 }
 
-function desenharDetalheDaNota(nota) {
+// produto(codigo) → { codigo, descricao, un } (da cópia da demonstração ou do que veio com a nota do servidor)
+function desenharDetalheDaNota(nota, conferencias, produto) {
   $("#rqPasso").textContent = rotuloDaNota(nota);
-  $("#rqRes").innerHTML = cartaoNota(nota, `<span class="rc-pills">${pilulasDaNota(nota)}</span>`)
-    + resumoDaNota(nota, db.conferencias).map((i) => {
-      const p = produtoPorCodigo(db, i.produto);
+  $("#rqRes").innerHTML = cartaoNota(nota, `<span class="rc-pills">${pilulasDaNota(nota, conferencias)}</span>`)
+    + resumoDaNota(nota, conferencias).map((i) => {
+      const p = produto(i.produto) || { codigo: i.produto, descricao: i.produto, un: "" };
       return `<div class="rc-cons"><p class="product-desc">${esc(p.descricao)}</p><p class="product-meta">${esc(p.codigo)} · ${esc(p.un)}</p>
         <div class="rc-nums seis">
           <div><small>Nota</small><b>${num(i.qtdNota)}</b></div><div><small>Conferido</small><b>${num(i.conferido)}</b></div>
@@ -694,13 +851,27 @@ function desenharDetalheDaNota(nota) {
     }).join("");
 }
 
-$("#rqInput").addEventListener("input", () => { consulta.busca = $("#rqInput").value; desenharConsulta(); });
+// digitando: na demonstração filtra na hora; com servidor, espera parar de digitar e pergunta ao servidor
+let esperaDaBusca = null;
+$("#rqInput").addEventListener("input", () => {
+  consulta.busca = $("#rqInput").value;
+  if (!servidor) return desenharConsulta();
+  clearTimeout(esperaDaBusca);
+  esperaDaBusca = setTimeout(buscarConsulta, 400);
+});
 $("#rqForm").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (servidor) {
+    // bipou o número: abre direto se a lista já tem exatamente essa nota; senão, busca
+    const n = (consulta.lista || []).find((x) => x.numero === $("#rqInput").value.trim());
+    if (n) return abrirNotaDaConsulta(n.id);
+    clearTimeout(esperaDaBusca); consulta.busca = $("#rqInput").value; return buscarConsulta();
+  }
   const n = notaPorNumero(db, $("#rqInput").value);
-  if (n) { consulta.notaId = n.id; desenharConsulta(); }
+  if (n) abrirNotaDaConsulta(n.id);
 });
 $("#rqRes").addEventListener("click", (e) => {
   const b = e.target.closest("[data-rqnota]"); if (!b) return;
-  db = lerDados(); consulta.notaId = +b.dataset.rqnota; desenharConsulta();
+  if (!servidor) db = lerDados();
+  abrirNotaDaConsulta(+b.dataset.rqnota);
 });
