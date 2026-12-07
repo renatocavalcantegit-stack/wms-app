@@ -92,6 +92,7 @@
 .mv-tarefa .line-desc small + small { margin-top: 0; }
 .mv-pills { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .mv-envio { margin: 8px 2px 0; font-size: 12px; font-weight: 700; color: var(--warn); } /* v85: transferências aguardando envio */
+.mv-botoes { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; } /* v86: volume inteiro ou parcial */
 .mv-pk { margin: 6px 0 0; font-size: 12.5px; color: var(--ink-2); }
 .mv-resumo { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 4px 14px; }
 .mv-resumo div { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }

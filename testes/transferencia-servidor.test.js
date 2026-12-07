@@ -60,3 +60,29 @@ test("as mesmas regras da demonstração antes de entrar na fila", () => {
   assert.equal(transferirNaFila(sessao, { ...base, destino: INATIVO }).msg, MSG_ENDERECO_INATIVO);
   assert.equal(transferenciasAEnviar("estoquista"), 0, "nada recusado entra na fila");
 });
+
+// ---------- v86: o volume armazenado ----------
+import { transferirVolumeNaFila, transferirDoVolumeNaFila, TIPO_TRANSFERIR_VOLUME } from "../js/dados/transferencia.js";
+import { MSG_ACIMA_DO_VOLUME, MSG_VOLUME_FORA_DA_ORIGEM } from "../compartilhado/regras/movimentacao.js";
+
+const VOL = { codigo: "VAAAA11-0001", tipo: "palete", enderecoId: 100, conteudo: [{ produto: "536", qtd: 20 }, { produto: "167", qtd: 5 }] };
+const COM_VOLUME = { ...ORIGEM, itens: [{ produto: "536", saldo: 30, transferivel: 10 }, { produto: "167", saldo: 5, transferivel: 0 }], volumes: [VOL] };
+
+test("v86: a origem traz os volumes; o que está na fila já sai do volume (parcial) ou tira o volume (inteiro)", async () => {
+  assert.deepEqual((await buscarOrigem(sessao, 100, servidor(COM_VOLUME))).volumes, [VOL]);
+  assert.deepEqual(transferirDoVolumeNaFila(sessao, { origem: PICK, destino: AEREO, volume: VOL, produto: "536", qtd: 8, saldoOrigem: 30 }), { ok: true });
+  const [parcial] = acoesPendentes("estoquista");
+  assert.deepEqual([parcial.tipo, parcial.dados], [TIPO_TRANSFERIR, { rotulo: "TRF VAAAA11-0001", origem: 100, destino: 101, volume: "VAAAA11-0001", produto: "536", qtd: 8 }]);
+  let o = await buscarOrigem(sessao, 100, servidor(COM_VOLUME));
+  assert.deepEqual(o.volumes[0].conteudo, [{ produto: "536", qtd: 12 }, { produto: "167", qtd: 5 }]);
+  assert.equal(o.itens[0].transferivel, 10, "o parcial não mexe no solto");
+  assert.equal(transferirDoVolumeNaFila(sessao, { origem: PICK, destino: AEREO, volume: o.volumes[0], produto: "536", qtd: 13, saldoOrigem: 30 }).msg, MSG_ACIMA_DO_VOLUME);
+  // o inteiro manda o que o coletor vê agora
+  assert.deepEqual(transferirVolumeNaFila(sessao, { origem: PICK, destino: AEREO, volume: o.volumes[0], saldoDe: () => 30 }), { ok: true });
+  const inteiro = acoesPendentes("estoquista").at(-1);
+  assert.deepEqual([inteiro.tipo, inteiro.dados.itens], [TIPO_TRANSFERIR_VOLUME, [{ produto: "536", qtd: 12 }, { produto: "167", qtd: 5 }]]);
+  o = await buscarOrigem(sessao, 100, servidor(COM_VOLUME));
+  assert.deepEqual(o.volumes, [], "o volume na fila não aparece mais na origem");
+  assert.equal(transferenciasAEnviar("estoquista"), 2);
+  assert.equal(transferirVolumeNaFila(sessao, { origem: AEREO, destino: PICK, volume: VOL, saldoDe: () => 30 }).msg, MSG_VOLUME_FORA_DA_ORIGEM);
+});

@@ -129,8 +129,11 @@ export function armazenarVolume({ codigo, docaId, destinoId, itens }) {
     }
     somarSaldo(db, docaId, i.produto, -i.qtd);
     somarSaldo(db, destinoId, i.produto, i.qtd);
-    registrarMovimento(db, { tipo: "armazenamento", produto: i.produto, qtd: i.qtd, origem: docaId, destino: destinoId });
+    registrarMovimento(db, { tipo: "armazenamento", produto: i.produto, qtd: i.qtd, origem: docaId, destino: destinoId, volume: codigo });
   }
+  // v86: o volume continua existindo no destino, com o que foi armazenado dele (a Transferência leva inteiro ou parte)
+  const volume = (db.volumesEntrada || []).find((v) => v.codigo === codigo);
+  if (volume) Object.assign(volume, { enderecoId: destinoId, conteudo: agora.map((i) => ({ produto: i.produto, qtd: i.qtd })) });
   gravarEstoque(db);
   return { ok: true };
 }

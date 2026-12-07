@@ -114,6 +114,55 @@ export function validarTransferencia({ origem, destino, saldoOrigem, qtd }) {
   return null;
 }
 
+// ---------- volume armazenado (v86) ----------
+// Depois de armazenado, o volume (palete ou caixa) continua existindo no endereço: { codigo, tipo, enderecoId,
+// conteudo: [{ produto, qtd }] }. O saldo do endereço continua sendo o total; o que está em volume não sai pela
+// transferência do produto solto — sai bipando o volume (inteiro ou parcial).
+export const MSG_VOLUME_FORA_DA_ORIGEM = "ESTE VOLUME NÃO ESTÁ NESTE ENDEREÇO.";
+export const MSG_VOLUME_TRANSFERENCIA_MUDOU = "O VOLUME MUDOU: OUTRO COLETOR JÁ MEXEU NELE. LEIA A ORIGEM DE NOVO.";
+export const MSG_FORA_DO_VOLUME = "ESTE PRODUTO NÃO ESTÁ NESTE VOLUME.";
+export const MSG_ACIMA_DO_VOLUME = "QUANTIDADE MAIOR QUE A DO PRODUTO NESTE VOLUME.";
+export const msgProdutoNoVolume = (codigos) =>
+  `ESTE PRODUTO ESTÁ ${codigos.length > 1 ? "NOS VOLUMES" : "NO VOLUME"} ${codigos.join(", ")}. BIPE O VOLUME.`;
+
+// os volumes que estão num endereço (só os que ainda têm algo dentro)
+export const volumesNoEndereco = (volumes, enderecoId) =>
+  (volumes || []).filter((v) => v.enderecoId === enderecoId && v.conteudo?.length);
+// quanto do produto está dentro de volumes neste endereço
+export const qtdEmVolumes = (volumes, enderecoId, produto) =>
+  somarQtd(volumesNoEndereco(volumes, enderecoId).flatMap((v) => v.conteudo.filter((c) => c.produto === produto)), (c) => c.qtd);
+// o produto solto: o saldo menos o que está em volumes (nunca negativo)
+export const soltoNoEndereco = (saldo, emVolumes) => Math.max(0, arredondarQtd(saldo - emVolumes));
+export const totalDoVolume = (v) => somarQtd(v.conteudo, (c) => c.qtd);
+
+// o volume inteiro: estava na origem, o coletor viu o mesmo conteúdo, o destino serve e o saldo cobre tudo.
+// saldoDe(produto) = o saldo do produto na origem. Devolve a mensagem de erro ou null.
+export function validarVolumeInteiro({ volume, origem, destino, vistos, saldoDe }) {
+  if (!volume || !origem || volume.enderecoId !== origem.id || !volume.conteudo?.length) return MSG_VOLUME_FORA_DA_ORIGEM;
+  if (!Array.isArray(vistos) || vistos.length !== volume.conteudo.length) return MSG_VOLUME_TRANSFERENCIA_MUDOU;
+  for (const c of volume.conteudo) {
+    const visto = vistos.find((i) => i?.produto === c.produto);
+    if (!visto || lerQuantidade(visto.qtd) !== c.qtd) return MSG_VOLUME_TRANSFERENCIA_MUDOU;
+    const erro = validarTransferencia({ origem, destino, saldoOrigem: saldoDe(c.produto), qtd: c.qtd });
+    if (erro) return erro;
+  }
+  return null;
+}
+
+// parte de um produto do volume: o produto tem que estar nele e a quantidade não passa do que ele tem.
+export function validarParcialDoVolume({ volume, origem, destino, produto, qtd, saldoOrigem }) {
+  if (!volume || !origem || volume.enderecoId !== origem.id || !volume.conteudo?.length) return MSG_VOLUME_FORA_DA_ORIGEM;
+  const item = volume.conteudo.find((c) => c.produto === produto);
+  if (!item) return MSG_FORA_DO_VOLUME;
+  if (lerQuantidade(qtd) > item.qtd) return MSG_ACIMA_DO_VOLUME;
+  return validarTransferencia({ origem, destino, saldoOrigem: Math.min(saldoOrigem, item.qtd), qtd });
+}
+
+// o conteúdo do volume depois de tirar parte de um produto (o produto que zerou sai da lista)
+export const tirarDoVolume = (conteudo, produto, qtd) => conteudo
+  .map((c) => (c.produto === produto ? { ...c, qtd: arredondarQtd(c.qtd - lerQuantidade(qtd)) } : c))
+  .filter((c) => c.qtd > 0);
+
 // ---------- estorno da separação ----------
 // Quanto a separação de um pedido tirou de cada endereço e ainda não voltou (baixas menos estornos).
 // Serve para "separar novamente": o que foi baixado volta para o mesmo endereço antes da nova separação.

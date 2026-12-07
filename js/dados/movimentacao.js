@@ -9,6 +9,7 @@ import { lerQuantidade, arredondarQtd } from "../../compartilhado/regras/quantid
 import {
   validarLimite, necessidade, precisaAbastecer, escolherOrigens, tarefaDuplicada, tarefaPendente, ordenarTarefas,
   validarAbastecimento, statusDepoisDoPasso, abastecidoDaTarefa, validarTransferencia, baixadoPorPedido,
+  volumesNoEndereco, qtdEmVolumes, soltoNoEndereco, validarVolumeInteiro, validarParcialDoVolume, tirarDoVolume,
   MSG_TAREFA_JA_ABERTA, MSG_SEM_MAXIMO, MSG_PICKING_CHEIO, MSG_SEM_AEREO, MSG_NAO_E_PICKING,
 } from "../../compartilhado/regras/movimentacao.js";
 
@@ -135,11 +136,45 @@ export function salvarLimite(produto, enderecoId, { minimo, maximo }) {
 // ---------- transferência ----------
 // quanto dá para transferir: na doca, o que ainda espera armazenamento fica reservado para o Armazenamento
 // (só a sobra — por exemplo, o que o gestor cancelou do pendente — pode sair por transferência)
+// v86: o que está dentro de um volume armazenado também não sai por aqui (sai bipando o volume)
 export function saldoTransferivel(db, enderecoId, produto) {
   const saldo = saldoNoEndereco(db, enderecoId, produto);
   const e = enderecoPorId(db, enderecoId);
-  if (!e || e.tipo !== "doca") return saldo;
-  return Math.max(0, saldo - pendenteNaDoca(db.conferencias, produto, enderecoId));
+  const emVolume = qtdEmVolumes(db.volumesEntrada, enderecoId, produto);
+  if (!e || e.tipo !== "doca") return soltoNoEndereco(saldo, emVolume);
+  return soltoNoEndereco(saldo, arredondarQtd(pendenteNaDoca(db.conferencias, produto, enderecoId) + emVolume));
+}
+
+// v86: os volumes armazenados num endereço ({ codigo, tipo, enderecoId, conteudo })
+export const volumesDaOrigem = (db, enderecoId) => volumesNoEndereco(db.volumesEntrada, enderecoId);
+
+// v86: o volume inteiro vai para o destino e continua sendo volume lá
+export function transferirVolume({ origemId, codigo, destinoId, usuario }) {
+  const db = lerEstoque();
+  const origem = enderecoPorId(db, origemId), destino = enderecoPorId(db, destinoId);
+  const volume = volumesDaOrigem(db, origemId).find((v) => v.codigo === codigo) || null;
+  const erro = validarVolumeInteiro({ volume, origem, destino, vistos: volume?.conteudo, saldoDe: (p) => saldoNoEndereco(db, origemId, p) });
+  if (erro) return { ok: false, msg: erro };
+  for (const c of volume.conteudo) mover(db, { tipo: "transferencia", produto: c.produto, qtd: c.qtd, origemId, destinoId, usuario, volume: codigo });
+  volume.enderecoId = destinoId;
+  if (origem.tipo === "picking") volume.conteudo.forEach((c) => verificarAutomatico(db, c.produto, origemId));
+  gravarEstoque(db);
+  return { ok: true };
+}
+
+// v86: parte de um produto do volume sai e entra no destino como produto solto
+export function transferirDoVolume({ origemId, codigo, produto, qtd, destinoId, usuario }) {
+  const db = lerEstoque();
+  const origem = enderecoPorId(db, origemId), destino = enderecoPorId(db, destinoId);
+  const volume = volumesDaOrigem(db, origemId).find((v) => v.codigo === codigo) || null;
+  const erro = validarParcialDoVolume({ volume, origem, destino, produto, qtd, saldoOrigem: saldoNoEndereco(db, origemId, produto) });
+  if (erro) return { ok: false, msg: erro };
+  mover(db, { tipo: "transferencia", produto, qtd: lerQuantidade(qtd), origemId, destinoId, usuario, volume: codigo });
+  volume.conteudo = tirarDoVolume(volume.conteudo, produto, qtd);
+  if (!volume.conteudo.length) volume.enderecoId = null; // o volume vazio deixa de estar no endereço
+  if (origem.tipo === "picking") verificarAutomatico(db, produto, origemId);
+  gravarEstoque(db);
+  return { ok: true };
 }
 
 // move do endereço de origem para o de destino; se a origem for picking e ficar no mínimo, nasce a tarefa automática
@@ -214,10 +249,10 @@ export function registrarDevolucao({ pedido, itens, docaId, usuario }) {
 }
 
 // tira da origem, põe no destino e registra o movimento com os saldos de antes e depois (base dos relatórios)
-function mover(db, { tipo, produto, qtd, origemId, destinoId, usuario, tarefa }) {
+function mover(db, { tipo, produto, qtd, origemId, destinoId, usuario, tarefa, volume }) {
   const oAntes = saldoNoEndereco(db, origemId, produto), dAntes = saldoNoEndereco(db, destinoId, produto);
   somarSaldo(db, origemId, produto, -qtd);
   somarSaldo(db, destinoId, produto, qtd);
-  registrarMovimento(db, { tipo, produto, qtd, origem: origemId, destino: destinoId, usuario, tarefa,
+  registrarMovimento(db, { tipo, produto, qtd, origem: origemId, destino: destinoId, usuario, tarefa, ...(volume ? { volume } : {}),
     saldoOrigemAntes: oAntes, saldoOrigemDepois: arredondarQtd(oAntes - qtd), saldoDestinoAntes: dAntes, saldoDestinoDepois: arredondarQtd(dAntes + qtd) });
 }

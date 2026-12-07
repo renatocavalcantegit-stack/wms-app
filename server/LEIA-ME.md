@@ -36,6 +36,7 @@ db/migracoes/002_...sql     mudanças depois da 001: 002 quantidade quebrada · 
                             · 014 conferência por volume (volumes_entrada; de qual volume veio cada recebimento)
                             · 015 impressoras de etiqueta da rede (não é apagada pelo semear)
                             · 016 transferência (o movimento do tipo transferencia)
+                            · 017 o volume continua no endereço depois de armazenado (volumes_conteudo)
 db/migrar.js                cria o banco e aplica os .sql de db/migracoes/ que ainda não rodaram
 db/semear.js                apaga e carrega a demonstração (os mesmos js/demo-*.js do app). Pelo terminal, sem pedidos
                             na conferência (o teste operacional começa na Separação); os testes carregam também os já separados
@@ -271,7 +272,7 @@ npm test
 | `GET /api/recepcao/notas` | estoquista | (v78) `{ notas, conferencias, produtos, embalagens, docas, volumes }` (v80: `volumes` = os volumes já endereçados, com `acaoId` e os produtos): o que o coletor baixa para conferir sem rede. Só as notas **em aberto** (até 300, as mais recentes), os produtos e as embalagens dos itens delas e as docas (de recebimento e de devolução). Cada conferência traz `acaoId` (a ação da fila que a criou). v83: mais `armazenar: { conferencias, volumes, notas, associacoes, aplicadas }` — o pendente das docas de **qualquer** nota (até 3.000 linhas), os volumes com pendente, o número das notas, os endereços padrão desses produtos e os armazenamentos deste estoquista que o servidor já aplicou (últimos 2 dias) |
 | `GET /api/recepcao/enderecos` | estoquista | (v83) a lista enxuta de **todos** os endereços: `[[id, código, tipo, ativo (1/0)], ...]` (uns 150 KB). O coletor baixa uma vez e de novo a cada 12 horas |
 | `GET /api/recepcao/sugeridos?produto=` | estoquista | (v83) `[{ enderecoId, qtd }]`: o saldo do produto nos endereços padrão dele (o coletor só mostra com Wi-Fi) |
-| `GET /api/movimentacao/origem?endereco=` | estoquista | (v85) a Transferência: `{ endereco, itens: [{ produto, saldo, transferivel }], produtos, embalagens }` — o que há na origem (só com Wi-Fi). Na doca, `transferivel` = saldo − o que espera armazenamento. **404** endereço não existe |
+| `GET /api/movimentacao/origem?endereco=` | estoquista | (v85) a Transferência: `{ endereco, itens: [{ produto, saldo, transferivel }], produtos, embalagens }` — o que há na origem (só com Wi-Fi). `transferivel` = o produto **solto** (saldo − o que está em volume; na doca, também − o que espera armazenamento). v86: `volumes: [{ codigo, tipo, enderecoId, conteudo: [{ produto, qtd }] }]` = os volumes armazenados nele. **404** endereço não existe |
 | `GET /modo.json` | não | `{ servidor: true }`: diz ao app que ele está sendo servido pelo servidor |
 | `GET /` e os arquivos do app | não | as telas (index.html, js/, compartilhado/, assets/, vendor/...) |
 
@@ -299,7 +300,8 @@ As ações são aplicadas na ordem em que foram **feitas** no aparelho (`feitaEm
 | `conferencia.reabrir` | `{ pedido }` | "Conferir novamente": volta para `andamento` com as contagens zeradas |
 | `recepcao.conferir` | `{ nota, rotulo, produto, qtd, doca, volumes, dia }` | (v78) uma confirmação da conferência da nota no coletor do estoquista. `volumes` = os códigos que o coletor já imprimiu; **vazio** na conferência por produto (v79). Soma ao conferido, grava o recebimento e os volumes, **põe o saldo na doca e grava o movimento `recebimento`** na mesma transação e recalcula os status da nota. **Recusada** (inteira) se a nota não existe ou foi finalizada, o produto não é da nota, o endereço não é doca, a quantidade passa do pendente (outro coletor conferiu antes) ou um código de volume já existe |
 | `recepcao.enderecarVolume` | `{ nota, rotulo, volume, tipo, doca, itens: [{ produto, qtd }], dia }` | (v80) o volume inteiro (palete ou caixa) da conferência por volume entra na doca: grava o volume (`volumes_entrada`) e **um recebimento por produto** ligado a ele, com o saldo na doca e o movimento, na mesma transação. **Recusada inteira** se algum produto passar do pendente ou não for da nota, se o código já existir, se o tipo for inválido, se o volume estiver vazio ou se o endereço não for doca |
-| `estoque.transferir` | `{ origem, destino, produto, qtd, rotulo }` | (v85) a Transferência do coletor: tira da origem, põe no destino e grava o movimento `transferencia`, na mesma transação. **Recusada inteira** se o saldo transferível da origem não der (outro coletor tirou antes; na doca, o que espera armazenamento não sai), se o destino for a origem ou estiver inativo, ou se o perfil não for estoquista |
+| `estoque.transferirVolume` | `{ origem, destino, volume, itens, rotulo }` | (v86) o volume inteiro vai para o destino e continua sendo volume lá; `itens` = o conteúdo que o coletor viu. **Recusada inteira** se o volume não está na origem ou mudou (`MSG_VOLUME_TRANSFERENCIA_MUDOU`), ou se o destino não serve |
+| `estoque.transferir` | `{ origem, destino, produto, qtd, rotulo, volume? }` | (v85) a Transferência do coletor: tira da origem, põe no destino e grava o movimento `transferencia`, na mesma transação. v86: com `volume`, a quantidade sai **de dentro do volume** e entra no destino como produto solto (o volume que esvazia deixa o endereço); sem `volume`, só o produto solto sai. **Recusada inteira** se o saldo transferível da origem não der (outro coletor tirou antes; na doca, o que espera armazenamento não sai), se o destino for a origem ou estiver inativo, ou se o perfil não for estoquista |
 | `recepcao.finalizar` | `{ nota, rotulo }` | (v78) "Finalizar nota": não recebe mais conferências e não reabre; grava quem e quando. Repetida, não muda nada. Nota de devolução: a devolução passa a `recebida` |
 | `observacao.ciente` | `{ pedido, momento, resposta }` | (v76) quem leu a observação do pedido: `momento` = `inicio` (resposta `li`) ou `fim` (`apliquei` ou `nao_era`). O papel vem do perfil (separador, conferente, embarque). Grava em `observacao_ciencias` no pedido original (a parte do dividido fica na coluna `parte`); respondeu de novo, vale a última. **Recusada** se o pedido não tem observação ou a resposta não combina com o momento |
 
@@ -483,6 +485,14 @@ Plano aprovado em 07/12/2026. Migração 016: o movimento ganha o tipo `transfer
   separação ainda não baixa o saldo do picking no servidor (entrega própria, a seguir).
 - **Saldo e histórico**: origem, destino e movimento na mesma transação; `saldosForaDoHistorico` continua `[]`
   (`testes/transferencia.test.js`).
+- **v86, o volume no endereço** (plano aprovado em 07/12/2026, migração 017): ao armazenar o volume, ele continua
+  existindo no destino (`volumes_entrada.endereco_id` + `volumes_conteudo`). O saldo do endereço continua sendo o total;
+  o conteúdo do volume é a parte "dentro do volume". Na Transferência, bipar (ou tocar) o volume abre o conteúdo:
+  **Volume inteiro** (`estoque.transferirVolume`, continua volume no destino) ou **Parcial** (`estoque.transferir` com
+  `volume`, entra no destino como produto solto). O produto que está em volume não sai pela transferência do produto
+  solto: o coletor pede "BIPE O VOLUME". Os movimentos guardam `volume_codigo`. Decisões: os volumes armazenados antes
+  da v86 continuam como saldo solto; o que fazer quando a separação tirar de um endereço com volume fica para a
+  entrega da baixa da separação no servidor.
 
 ## Observação do pedido (v76)
 

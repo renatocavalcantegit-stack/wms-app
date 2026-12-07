@@ -202,3 +202,49 @@ test("transferência no coletor: origem → produto → quantidade (limitada ao 
   expect(saldo(db, PICK, "4084")).toBe(0);
   expect(saldo(db, destino.codigo, "4084")).toBe(saldo(inicio, destino.codigo, "4084") + 6);
 });
+
+test("transferência do volume (v86): parcial sai do volume como produto solto e o inteiro leva o volume", async ({ page }) => {
+  await entrar(page, "estoquista", "estoque.html");
+  // um palete armazenado num aéreo vazio (como o Armazenamento deixa depois da v86)
+  const { origem, destino, codigo } = await page.evaluate(async () => {
+    const m = await import("/js/dados/estoque.js");
+    const db = m.lerEstoque();
+    const [a, b] = db.enderecos.filter((e) => e.tipo === "aereo" && e.ativo && !db.saldos.some((s) => s.enderecoId === e.id));
+    const codigo = "VE2E86-0001";
+    db.volumesEntrada ||= [];
+    db.volumesEntrada.push({ codigo, tipo: "palete", notaId: db.notas[0].id, docaId: a.id, dia: "2026-12-07", itens: [], enderecoId: a.id,
+      conteudo: [{ produto: "167", qtd: 30 }, { produto: "536", qtd: 20 }] });
+    m.somarSaldo(db, a.id, "167", 30); m.somarSaldo(db, a.id, "536", 20);
+    m.gravarEstoque(db);
+    return { origem: a, destino: b, codigo };
+  });
+  await page.locator('[data-ir="viewTransf"]').click();
+  await lerNo(page, "#trInput", origem.id);
+  await expect(page.locator("#trRes")).toContainText("Volumes neste endereço");
+  // o produto que está só no volume pede o volume
+  await lerNo(page, "#trInput", "536");
+  await expect(page.locator("#trMsg")).toContainText(`ESTÁ NO VOLUME ${codigo}`);
+  // parcial: 10 do 167
+  await lerNo(page, "#trInput", codigo);
+  await expect(page.locator("#trPasso")).toContainText("Inteiro ou parcial");
+  await page.locator("[data-trparcial]").click();
+  await lerNo(page, "#trInput", "167");
+  await page.locator("#trQtdForm input[name=qtd]").fill("10");
+  await page.locator("#trQtdForm input[name=qtd]").press("Enter");
+  await lerNo(page, "#trInput", destino.id);
+  await expect(page.locator(".mv-resumo")).toContainText("Fica no volume");
+  await page.locator("[data-conftransf]").click();
+  await expect(page.locator("#trMsg")).toContainText("Transferência confirmada");
+  // inteiro: tocando no volume
+  await lerNo(page, "#trInput", origem.id);
+  await page.locator(`[data-trvol="${codigo}"]`).click();
+  await page.locator("[data-trinteiro]").click();
+  await lerNo(page, "#trInput", destino.id);
+  await expect(page.locator(".mv-resumo")).toContainText("inteiro · 40");
+  await page.locator("[data-conftransf]").click();
+  await expect(page.locator("#trMsg")).toContainText("Transferência confirmada");
+  const db = await estoque(page);
+  expect(saldo(db, origem.codigo, "167")).toBe(0);
+  expect(saldo(db, destino.codigo, "167")).toBe(30);
+  expect(db.volumesEntrada.find((v) => v.codigo === codigo)).toMatchObject({ enderecoId: destino.id, conteudo: [{ produto: "167", qtd: 20 }, { produto: "536", qtd: 20 }] });
+});

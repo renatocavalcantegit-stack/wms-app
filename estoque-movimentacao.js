@@ -6,15 +6,20 @@ import { session } from "./js/sessao.js";
 import { closeSheets, toast } from "./js/ui-coletor.js";
 import { num, tipoTag, msg, confirmar, cartaoProduto } from "./js/ui-estoque.js";
 import { lerEstoque, enderecoPorId, produtoPorCodigo, saldoNoEndereco, enderecosPadraoDoProduto } from "./js/dados/estoque.js";
-import { tarefaPorId, tarefasPendentes, criarTarefa, abastecer, finalizarParcial, cancelarTarefa, transferir, saldoTransferivel } from "./js/dados/movimentacao.js";
+import {
+  tarefaPorId, tarefasPendentes, criarTarefa, abastecer, finalizarParcial, cancelarTarefa, transferir, saldoTransferivel,
+  volumesDaOrigem, transferirVolume, transferirDoVolume,
+} from "./js/dados/movimentacao.js";
 import { acharEndereco, compararEnderecos } from "./compartilhado/regras/enderecos.js";
 import { acharPorCodigoLido } from "./compartilhado/regras/embalagens.js";
 import {
   PRIORIDADES, STATUS_TAREFA, tarefaPendente, planejadoDaTarefa, abastecidoDaTarefa, quantidadePermitida, validarTransferencia,
   MSG_ORIGEM_FORA_DA_TAREFA, MSG_PRODUTO_DA_TAREFA, MSG_DESTINO_DA_TAREFA, MSG_ACIMA_DO_PLANEJADO, MSG_SALDO_ORIGEM, MSG_SEM_SALDO_NA_ORIGEM,
+  validarVolumeInteiro, validarParcialDoVolume, totalDoVolume, msgProdutoNoVolume, MSG_VOLUME_FORA_DA_ORIGEM, MSG_FORA_DO_VOLUME,
 } from "./compartilhado/regras/movimentacao.js";
 import { MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "./compartilhado/regras/enderecos.js";
-import { buscarOrigem, transferirNaFila, transferenciasAEnviar } from "./js/dados/transferencia.js";
+import { buscarOrigem, transferirNaFila, transferirDoVolumeNaFila, transferirVolumeNaFila, transferenciasAEnviar } from "./js/dados/transferencia.js";
+import { TIPOS_DE_VOLUME } from "./compartilhado/regras/recebimento.js";
 import { lerEnderecosDoColetor } from "./js/dados/enderecos-coletor.js";
 import { aoMudarFila } from "./js/dados/fila.js";
 
@@ -282,23 +287,28 @@ $("#abCancelar").addEventListener("click", () => {
 // O destino é livre: não sugere endereço padrão.
 // v85, com servidor: ao ler a origem, o coletor pergunta ao servidor o que há nela (precisa de Wi-Fi); o destino é
 // conferido na lista enxuta de endereços e a confirmação vai para a fila (js/dados/transferencia.js).
+// v86, VOLUME: na origem aparecem os volumes armazenados nela. Bipar (ou tocar) o volume abre o conteúdo:
+//   Volume inteiro → destino → confirmar (continua sendo volume no destino);
+//   Parcial → produto do volume → quantidade → destino → confirmar (entra no destino como produto solto).
+// O que está dentro de volume não sai pela transferência do produto solto ("BIPE O VOLUME").
 // =====================================================================
-const tr = { origemId: null, produto: null, qtd: null, destinoId: null, origem: null, lendo: false };
+const tr = { origemId: null, volume: null, modo: null, produto: null, qtd: null, destinoId: null, origem: null, lendo: false };
 
 // de onde vêm os dados: com servidor, a origem lida no servidor (tr.origem) e a lista enxuta de endereços;
 // na demonstração, o Estoque do aparelho
 const enderecoT = (id) => (comServidor() ? lerEnderecosDoColetor().find((e) => e.id === id) || null : enderecoPorId(db, id));
-const saldoT = (produto) => (comServidor()
-  ? tr.origem?.itens.find((i) => i.produto === produto)?.transferivel || 0
-  : saldoTransferivel(db, tr.origemId, produto));
-const temSaldoT = (produto) => (comServidor()
-  ? (tr.origem?.itens.find((i) => i.produto === produto)?.saldo || 0) > 0
-  : saldoNoEndereco(db, tr.origemId, produto) > 0);
+const itemT = (produto) => tr.origem?.itens.find((i) => i.produto === produto);
+// o produto SOLTO que pode sair da origem
+const saldoT = (produto) => (comServidor() ? itemT(produto)?.transferivel || 0 : saldoTransferivel(db, tr.origemId, produto));
+// o saldo inteiro do produto na origem (solto + em volume + pendente da doca)
+const saldoBrutoT = (produto) => (comServidor() ? itemT(produto)?.saldo || 0 : saldoNoEndereco(db, tr.origemId, produto));
+const volumesT = () => (comServidor() ? tr.origem?.volumes || [] : volumesDaOrigem(db, tr.origemId));
+const volumeT = () => volumesT().find((v) => v.codigo === tr.volume) || null;
+const noVolumeT = (produto) => volumeT()?.conteudo.find((c) => c.produto === produto)?.qtd || 0;
+// quanto do produto pode sair agora: do volume (parcial) ou o solto
+const limiteT = (produto) => (tr.volume ? Math.min(noVolumeT(produto), saldoBrutoT(produto)) : saldoT(produto));
 const produtoT = (codigo) => (comServidor() ? tr.origem?.produtos.find((p) => p.codigo === codigo) : produtoPorCodigo(db, codigo))
   || { codigo, descricao: codigo, un: "" };
-const itensDaOrigem = () => (comServidor()
-  ? tr.origem.itens.filter((i) => i.saldo > 0).map((i) => i.produto)
-  : db.saldos.filter((s) => s.enderecoId === tr.origemId && s.qtd > 0).map((s) => s.produto));
 const acharProdutoT = (lido) => (comServidor()
   ? acharPorCodigoLido(tr.origem.produtos, tr.origem.embalagens, lido)
   : acharPorCodigoLido(db.produtos, db.embalagens, lido));
@@ -307,9 +317,14 @@ const aEnviar = () => {
   const n = comServidor() ? transferenciasAEnviar(usuario()) : 0;
   return n ? `<p class="mv-envio">${n} transferência(s) aguardando envio</p>` : "";
 };
+const nomeDoVolume = (v) => `${TIPOS_DE_VOLUME[v.tipo] || "Volume"} ${v.codigo}`;
+const linhaProduto = (codigo, qtd, extra = "") => {
+  const p = produtoT(codigo);
+  return `<div class="line"${extra}><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)}</small></span><span class="line-q">${num(qtd)}</span></div>`;
+};
 
 function iniciarTransferencia() {
-  Object.assign(tr, { origemId: null, produto: null, qtd: null, destinoId: null, origem: null, lendo: false });
+  Object.assign(tr, { origemId: null, volume: null, modo: null, produto: null, qtd: null, destinoId: null, origem: null, lendo: false });
   msg($("#trMsg"), ""); $("#trInput").value = "";
   desenharTransferencia();
 }
@@ -318,12 +333,14 @@ function voltarTransferencia() {
   if (tr.destinoId) tr.destinoId = null;
   else if (tr.qtd) tr.qtd = null;
   else if (tr.produto) tr.produto = null;
+  else if (tr.modo) tr.modo = null;
+  else if (tr.volume) tr.volume = null;
   else Object.assign(tr, { origemId: null, origem: null });
   desenharTransferencia();
 }
 
 function desenharTransferencia() {
-  $("#trForm").hidden = !!(tr.produto && !tr.qtd) || !!tr.destinoId;
+  $("#trForm").hidden = !!(tr.volume && !tr.modo) || !!(tr.produto && !tr.qtd) || !!tr.destinoId;
   const origem = tr.origemId ? enderecoT(tr.origemId) : null;
   if (!origem) {
     $("#trPasso").textContent = "1 · Leia o QR da origem";
@@ -332,33 +349,59 @@ function desenharTransferencia() {
     $("#trRes").innerHTML = `<p class="muted rc-dica">Vale entre picking e aéreo nos dois sentidos, e também para tirar saldo da doca.</p>${aEnviar()}`;
     return;
   }
-  const saldo = tr.produto ? saldoT(tr.produto) : 0;
-  $("#trTopo").innerHTML = `<div class="rc-nota">${linhaEndereco(origem, tr.produto ? `<span class="rc-pend">Saldo: <b>${num(saldo)}</b></span>` : "")}</div>`
+  const volume = volumeT();
+  const limite = tr.produto ? limiteT(tr.produto) : 0;
+  $("#trTopo").innerHTML = `<div class="rc-nota">${linhaEndereco(origem, tr.produto ? `<span class="rc-pend">${tr.volume ? "No volume" : "Saldo"}: <b>${num(limite)}</b></span>` : "")}</div>`
+    + (volume ? `<div class="rc-nota"><div class="rc-doca"><span class="ra-tipo">${esc((TIPOS_DE_VOLUME[volume.tipo] || "Volume").toLowerCase())}</span><span class="line-addr">${esc(volume.codigo)}</span>${tr.modo ? `<span class="rc-pend">${tr.modo === "inteiro" ? "Inteiro" : "Parcial"}</span>` : ""}</div></div>` : "")
     + (tr.produto ? cartaoProduto(produtoT(tr.produto)) : "");
-  if (!tr.produto) {
-    $("#trPasso").textContent = "2 · Bipe o produto";
-    $("#trInput").placeholder = "Bipe o produto ou digite o código";
-    const aqui = itensDaOrigem();
-    $("#trRes").innerHTML = `<p class="es-h">Produtos neste endereço${origem.tipo === "doca" ? " · disponível para transferir" : ""}</p><div class="es-lista">${aqui.map((codigo) => {
-      const p = produtoT(codigo);
-      return `<div class="line"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)}</small></span><span class="line-q">${num(saldoT(codigo))}</span></div>`;
-    }).join("") || `<p class="empty">Endereço vazio.</p>`}</div>`;
+
+  // passo 2: o que há na origem (volumes e produtos soltos)
+  if (!tr.volume && !tr.produto) {
+    $("#trPasso").textContent = "2 · Bipe o volume ou o produto";
+    $("#trInput").placeholder = "Bipe o volume, o produto ou digite o código";
+    const volumes = volumesT();
+    const codigos = comServidor()
+      ? tr.origem.itens.filter((i) => i.saldo > 0).map((i) => i.produto)
+      : db.saldos.filter((s) => s.enderecoId === tr.origemId && s.qtd > 0).map((s) => s.produto);
+    // produto todo dentro de volume não aparece como solto (na doca, o pendente aparece com 0, como antes)
+    const soltos = codigos.filter((c) => saldoT(c) > 0 || origem.tipo === "doca");
+    $("#trRes").innerHTML = (volumes.length ? `<p class="es-h">Volumes neste endereço</p><div class="es-lista">${volumes.map((v) =>
+      `<button class="line" data-trvol="${esc(v.codigo)}"><span class="line-desc"><b>${esc(nomeDoVolume(v))}</b>
+        <small>${v.conteudo.length} produto(s)</small></span><span class="line-q">${num(totalDoVolume(v))}</span></button>`).join("")}</div>` : "")
+      + `<p class="es-h">${volumes.length ? "Produtos soltos" : "Produtos neste endereço"}${origem.tipo === "doca" ? " · disponível para transferir" : ""}</p>`
+      + `<div class="es-lista">${soltos.map((c) => linhaProduto(c, saldoT(c))).join("") || `<p class="empty">${volumes.length ? "Nenhum produto solto." : "Endereço vazio."}</p>`}</div>`;
     return;
   }
-  if (!tr.qtd) {
+  // o volume aberto: inteiro ou parcial
+  if (tr.volume && !tr.modo) {
+    $("#trPasso").textContent = "3 · Inteiro ou parcial";
+    $("#trRes").innerHTML = `<p class="es-h">Neste volume</p><div class="es-lista">${volume.conteudo.map((c) => linhaProduto(c.produto, c.qtd)).join("")}</div>
+      <div class="mv-botoes"><button class="btn primary block" data-trinteiro>Volume inteiro</button>
+      <button class="btn ghost block" data-trparcial>Parcial</button></div>`;
+    return;
+  }
+  if (tr.modo === "parcial" && !tr.produto) {
+    $("#trPasso").textContent = "3 · Bipe o produto do volume";
+    $("#trInput").placeholder = "Bipe o produto ou digite o código";
+    $("#trRes").innerHTML = `<p class="es-h">Neste volume</p><div class="es-lista">${volume.conteudo.map((c) => linhaProduto(c.produto, c.qtd)).join("")}</div>`;
+    setTimeout(() => $("#trInput").focus(), 50);
+    return;
+  }
+  if (tr.produto && !tr.qtd) {
     $("#trPasso").textContent = "3 · Quantidade";
     $("#trRes").innerHTML = `<form id="trQtdForm" class="es-form">
-        <label class="field"><span>Quantidade a transferir (saldo ${num(saldo)})</span>
+        <label class="field"><span>Quantidade a transferir (${tr.volume ? "no volume" : "saldo"} ${num(limite)})</span>
           <input name="qtd" type="number" inputmode="decimal" min="0" step="any" required></label>
         <button class="btn primary">Continuar</button>
       </form>`;
     setTimeout(() => $("#trQtdForm")?.qtd.focus(), 50);
     return;
   }
+  const leva = tr.modo === "inteiro" ? totalDoVolume(volume) : tr.qtd;
   if (!tr.destinoId) {
     $("#trPasso").textContent = "4 · Leia o QR do destino";
     $("#trInput").placeholder = "Bipe o QR do destino ou digite o ID";
-    $("#trRes").innerHTML = `<div class="rc-nota rc-conferindo"><span>Transferindo</span><b>${num(tr.qtd)} un</b></div>`;
+    $("#trRes").innerHTML = `<div class="rc-nota rc-conferindo"><span>${tr.modo === "inteiro" ? "Levando o volume inteiro" : "Transferindo"}</span><b>${num(leva)} un</b></div>`;
     setTimeout(() => $("#trInput").focus(), 50);
     return;
   }
@@ -366,11 +409,12 @@ function desenharTransferencia() {
   const destino = enderecoT(tr.destinoId);
   $("#trPasso").textContent = "5 · Confirmar";
   $("#trRes").innerHTML = `<div class="mv-resumo">
-      <div><span>Produto</span><b>${esc(tr.produto)}</b></div>
+      ${tr.volume ? `<div><span>Volume</span><b>${esc(tr.volume)}</b></div>` : ""}
+      ${tr.produto ? `<div><span>Produto</span><b>${esc(tr.produto)}</b></div>` : ""}
       <div><span>Origem</span><b>${origem.codigo}</b></div>
       <div><span>Destino</span><b>${destino.codigo}</b></div>
-      <div><span>Quantidade</span><b>${num(tr.qtd)}</b></div>
-      <div><span>Fica na origem</span><b>${num(saldo - tr.qtd)}</b></div>
+      <div><span>${tr.modo === "inteiro" ? "Leva" : "Quantidade"}</span><b>${tr.modo === "inteiro" ? `inteiro · ${num(leva)}` : num(tr.qtd)}</b></div>
+      ${tr.modo === "inteiro" ? "" : `<div><span>${tr.volume ? "Fica no volume" : "Fica na origem"}</span><b>${num(limite - tr.qtd)}</b></div>`}
     </div>
     <button class="btn primary block" data-conftransf>Confirmar transferência</button>`;
 }
@@ -395,6 +439,15 @@ async function lerOrigemNoServidor(e) {
   desenharTransferencia();
 }
 
+function abrirVolumeT(codigo) {
+  Object.assign(tr, { volume: codigo, modo: null, produto: null, qtd: null, destinoId: null });
+  msg($("#trMsg"), "Volume identificado", "ok");
+  desenharTransferencia();
+}
+
+// o código lido parece a etiqueta de um volume (V + 6 caracteres do aparelho + sequência)
+const pareceVolume = (lido) => /^V[0-9A-Z]{1,6}-\d+$/i.test(lido);
+
 $("#trForm").addEventListener("submit", (e) => {
   e.preventDefault();
   if (tr.lendo) return;
@@ -407,20 +460,41 @@ $("#trForm").addEventListener("submit", (e) => {
     tr.origemId = r.e.id; msg($("#trMsg"), "Origem validada", "ok");
     return desenharTransferencia();
   }
-  if (!tr.produto) {
+  // parcial: o produto tem que estar no volume
+  if (tr.modo === "parcial" && !tr.produto) {
     const achado = acharProdutoT(lido);
-    // com servidor, a lista é só a dos produtos desta origem: o que não está nela não tem saldo aqui
-    if (!achado) return msg($("#trMsg"), comServidor() ? MSG_SEM_SALDO_NA_ORIGEM : "Produto não encontrado.", "err");
-    if (saldoT(achado.produto.codigo) <= 0) {
-      // na doca, o saldo que espera armazenamento não sai por transferência
-      return msg($("#trMsg"), temSaldoT(achado.produto.codigo) && enderecoT(tr.origemId)?.tipo === "doca"
-        ? "ESTE SALDO DA DOCA AGUARDA ARMAZENAMENTO. USE RECEPÇÃO › ARMAZENAMENTO." : MSG_SEM_SALDO_NA_ORIGEM, "err");
-    }
+    if (!achado || !noVolumeT(achado.produto.codigo)) return msg($("#trMsg"), MSG_FORA_DO_VOLUME, "err");
     tr.produto = achado.produto.codigo; msg($("#trMsg"), "Produto identificado", "ok");
     return desenharTransferencia();
   }
+  if (!tr.volume && !tr.produto) {
+    const vol = volumesT().find((v) => v.codigo.toUpperCase() === lido.toUpperCase());
+    if (vol) return abrirVolumeT(vol.codigo);
+    const achado = acharProdutoT(lido);
+    if (!achado) {
+      if (pareceVolume(lido)) return msg($("#trMsg"), MSG_VOLUME_FORA_DA_ORIGEM, "err");
+      // com servidor, a lista é só a dos produtos desta origem: o que não está nela não tem saldo aqui
+      return msg($("#trMsg"), comServidor() ? MSG_SEM_SALDO_NA_ORIGEM : "Produto não encontrado.", "err");
+    }
+    const codigo = achado.produto.codigo;
+    if (saldoT(codigo) <= 0) {
+      const emVolumes = volumesT().filter((v) => v.conteudo.some((c) => c.produto === codigo)).map((v) => v.codigo);
+      if (emVolumes.length) return msg($("#trMsg"), msgProdutoNoVolume(emVolumes), "err");
+      // na doca, o saldo que espera armazenamento não sai por transferência
+      return msg($("#trMsg"), saldoBrutoT(codigo) > 0 && enderecoT(tr.origemId)?.tipo === "doca"
+        ? "ESTE SALDO DA DOCA AGUARDA ARMAZENAMENTO. USE RECEPÇÃO › ARMAZENAMENTO." : MSG_SEM_SALDO_NA_ORIGEM, "err");
+    }
+    tr.produto = codigo; msg($("#trMsg"), "Produto identificado", "ok");
+    return desenharTransferencia();
+  }
+  // destino
   const r = enderecoLidoT(lido); if (r.msg) return msg($("#trMsg"), r.msg, "err");
-  const erro = validarTransferencia({ origem: enderecoT(tr.origemId), destino: r.e, saldoOrigem: saldoT(tr.produto), qtd: tr.qtd });
+  const origem = enderecoT(tr.origemId);
+  const erro = tr.modo === "inteiro"
+    ? validarVolumeInteiro({ volume: volumeT(), origem, destino: r.e, vistos: volumeT()?.conteudo, saldoDe: saldoBrutoT })
+    : tr.volume
+      ? validarParcialDoVolume({ volume: volumeT(), origem, destino: r.e, produto: tr.produto, qtd: tr.qtd, saldoOrigem: saldoBrutoT(tr.produto) })
+      : validarTransferencia({ origem, destino: r.e, saldoOrigem: saldoT(tr.produto), qtd: tr.qtd });
   if (erro) return msg($("#trMsg"), erro, "err");
   tr.destinoId = r.e.id; msg($("#trMsg"), "Destino validado", "ok");
   desenharTransferencia();
@@ -431,22 +505,33 @@ $("#trRes").addEventListener("submit", (e) => {
   lerDadosT();
   const pedida = Number(e.target.qtd.value);
   if (!(pedida > 0)) return msg($("#trMsg"), "Informe a quantidade (maior que zero).", "err");
-  const saldo = saldoT(tr.produto);
-  tr.qtd = quantidadePermitida(pedida, saldo);
-  // pediu mais do que tem: transfere só o saldo disponível (avisando)
-  if (tr.qtd < pedida) msg($("#trMsg"), `SÓ HÁ ${num(saldo)} NA ORIGEM. A QUANTIDADE FOI AJUSTADA PARA ${num(saldo)}.`, "warn");
+  const limite = limiteT(tr.produto);
+  tr.qtd = quantidadePermitida(pedida, limite);
+  // pediu mais do que tem: transfere só o disponível (avisando)
+  if (tr.qtd < pedida) msg($("#trMsg"), `SÓ HÁ ${num(limite)} ${tr.volume ? "NO VOLUME" : "NA ORIGEM"}. A QUANTIDADE FOI AJUSTADA PARA ${num(limite)}.`, "warn");
   else msg($("#trMsg"), "");
   desenharTransferencia();
 });
 $("#trRes").addEventListener("click", (e) => {
+  const vol = e.target.closest("[data-trvol]");
+  if (vol) { lerDadosT(); return abrirVolumeT(vol.dataset.trvol); }
+  if (e.target.closest("[data-trinteiro]")) { tr.modo = "inteiro"; msg($("#trMsg"), ""); return desenharTransferencia(); }
+  if (e.target.closest("[data-trparcial]")) { tr.modo = "parcial"; msg($("#trMsg"), ""); return desenharTransferencia(); }
   if (!e.target.closest("[data-conftransf]")) return;
   lerDadosT();
-  const destino = enderecoT(tr.destinoId);
-  const r = comServidor()
-    ? transferirNaFila(session(), { origem: enderecoT(tr.origemId), destino, produto: tr.produto, qtd: tr.qtd, saldoOrigem: saldoT(tr.produto) })
-    : transferir({ ...tr, usuario: usuario() });
+  const origem = enderecoT(tr.origemId), destino = enderecoT(tr.destinoId), volume = volumeT();
+  const leva = tr.modo === "inteiro" ? totalDoVolume(volume) : tr.qtd;
+  let r;
+  if (comServidor()) {
+    const sessao = session();
+    if (tr.modo === "inteiro") r = transferirVolumeNaFila(sessao, { origem, destino, volume, saldoDe: saldoBrutoT });
+    else if (tr.volume) r = transferirDoVolumeNaFila(sessao, { origem, destino, volume, produto: tr.produto, qtd: tr.qtd, saldoOrigem: saldoBrutoT(tr.produto) });
+    else r = transferirNaFila(sessao, { origem, destino, produto: tr.produto, qtd: tr.qtd, saldoOrigem: saldoT(tr.produto) });
+  } else if (tr.modo === "inteiro") r = transferirVolume({ origemId: tr.origemId, codigo: tr.volume, destinoId: tr.destinoId, usuario: usuario() });
+  else if (tr.volume) r = transferirDoVolume({ origemId: tr.origemId, codigo: tr.volume, produto: tr.produto, qtd: tr.qtd, destinoId: tr.destinoId, usuario: usuario() });
+  else r = transferir({ ...tr, usuario: usuario() });
   if (!r.ok) return msg($("#trMsg"), r.msg, "err");
-  toast(`${num(tr.qtd)} ${comServidor() ? "na fila para" : "transferido(s) para"} ${destino.codigo}`);
+  toast(`${tr.modo === "inteiro" ? `${tr.volume} inteiro` : num(leva)} ${comServidor() ? "na fila para" : "transferido(s) para"} ${destino.codigo}`);
   iniciarTransferencia();
   msg($("#trMsg"), "Transferência confirmada. Leia a próxima origem.", "ok");
   $("#trInput").focus();

@@ -111,3 +111,69 @@ test("recusa inteira: outro coletor tirou o saldo antes, destino igual, destino 
   assert.equal(await saldo(origem, produto), qtdNaOrigem);
   assert.deepEqual(await saldosForaDoHistorico(pool), []);
 });
+
+// ---------- v86: o volume armazenado ----------
+import { codigoDoVolumeDoAparelho } from "../../compartilhado/regras/recebimento.js";
+import { MSG_ACIMA_DO_VOLUME, MSG_FORA_DO_VOLUME, MSG_VOLUME_FORA_DA_ORIGEM, MSG_VOLUME_TRANSFERENCIA_MUDOU } from "../../compartilhado/regras/movimentacao.js";
+
+const acao = (tipo, dados) => ({ id: randomUUID(), tipo, dados, feitaEm: new Date((relogio += 1000)).toISOString() });
+let seqVolume = 0;
+// um palete (167 × 4 e 536 × 1) conferido na doca e armazenado no aéreo vazio "para"
+async function paleteArmazenado(para) {
+  const nota = (await pool.query("SELECT id FROM notas_entrada WHERE numero = '48213'")).rows[0].id;
+  const [doca] = await enderecos("doca");
+  const volume = codigoDoVolumeDoAparelho("ttrf86", ++seqVolume);
+  const itens = [{ produto: "167", qtd: 4 }, { produto: "536", qtd: 1 }];
+  assert.deepEqual((await sincronizar("estoquista", [
+    acao("recepcao.enderecarVolume", { nota, rotulo: "NF", volume, tipo: "palete", doca, itens, dia: "2026-12-07" }),
+    acao("recepcao.armazenarVolume", { rotulo: `ARM ${volume}`, volume, doca, destino: para, itens, dia: "2026-12-07" }),
+  ])).recusadas, []);
+  return { volume, itens };
+}
+const aereosVazios = async (n) => (await pool.query(
+  `SELECT e.id FROM enderecos e WHERE e.ativo AND e.tipo = 'aereo' AND NOT EXISTS (SELECT 1 FROM saldos x WHERE x.endereco_id = e.id)
+    ORDER BY e.id DESC LIMIT $1`, [n])).rows.map((r) => r.id);
+const transferirVolume = (origem, destino, volume, itens) => acao("estoque.transferirVolume", { rotulo: `TRF ${volume}`, origem, destino, volume, itens });
+const doVolume = (origem, destino, volume, produto, qtd) => acao("estoque.transferir", { rotulo: `TRF ${volume}`, origem, destino, volume, produto, qtd });
+
+test("v86: o volume armazenado continua no endereço; a origem mostra o volume e o solto não inclui o que está nele", async () => {
+  const [a] = await aereosVazios(1);
+  const { volume, itens } = await paleteArmazenado(a);
+  const o = (await chamar("estoquista", `/api/movimentacao/origem?endereco=${a}`)).json();
+  assert.deepEqual(o.volumes, [{ codigo: volume, tipo: "palete", enderecoId: a, conteudo: itens }]);
+  assert.deepEqual(o.itens.map((i) => [i.produto, i.saldo, i.transferivel]), [["167", 4, 0], ["536", 1, 0]]);
+  assert.ok(o.produtos.some((p) => p.codigo === "536"));
+  // o produto solto não leva o que está no volume
+  assert.equal((await sincronizar("estoquista", [transferir(a, destino, "167", 1)])).recusadas[0].motivo, MSG_SEM_SALDO_NA_ORIGEM);
+  const m = (await pool.query("SELECT count(*)::int AS n FROM movimentos WHERE tipo = 'armazenamento' AND volume_codigo = $1", [volume])).rows[0].n;
+  assert.equal(m, 2, "o armazenamento do volume grava de qual volume foi");
+});
+
+test("v86: parcial sai do volume como produto solto; inteiro leva o volume, que continua volume no destino", async () => {
+  const [a, b] = await aereosVazios(2);
+  const { volume } = await paleteArmazenado(a);
+  // parcial: 3 do 167 vão soltos para b
+  assert.deepEqual((await sincronizar("estoquista", [doVolume(a, b, volume, "167", 3)])).recusadas, []);
+  let o = (await chamar("estoquista", `/api/movimentacao/origem?endereco=${a}`)).json();
+  assert.deepEqual(o.volumes[0].conteudo, [{ produto: "167", qtd: 1 }, { produto: "536", qtd: 1 }]);
+  const emB = (await chamar("estoquista", `/api/movimentacao/origem?endereco=${b}`)).json();
+  assert.deepEqual([emB.volumes, emB.itens.map((i) => [i.produto, i.transferivel])], [[], [["167", 3]]]);
+  // recusas do parcial
+  assert.equal((await sincronizar("estoquista", [doVolume(a, b, volume, "167", 2)])).recusadas[0].motivo, MSG_ACIMA_DO_VOLUME);
+  assert.equal((await sincronizar("estoquista", [doVolume(a, b, volume, "1797", 1)])).recusadas[0].motivo, MSG_FORA_DO_VOLUME);
+  assert.equal((await sincronizar("estoquista", [doVolume(b, a, volume, "167", 1)])).recusadas[0].motivo, MSG_VOLUME_FORA_DA_ORIGEM);
+  // inteiro com o conteúdo velho (antes do parcial): recusado, nada se move
+  assert.equal((await sincronizar("estoquista", [transferirVolume(a, b, volume, [{ produto: "167", qtd: 4 }, { produto: "536", qtd: 1 }])])).recusadas[0].motivo,
+    MSG_VOLUME_TRANSFERENCIA_MUDOU);
+  // inteiro com o que o coletor viu agora
+  assert.deepEqual((await sincronizar("estoquista", [transferirVolume(a, b, volume, o.volumes[0].conteudo)])).recusadas, []);
+  o = (await chamar("estoquista", `/api/movimentacao/origem?endereco=${b}`)).json();
+  assert.deepEqual(o.volumes.map((v) => [v.codigo, v.conteudo]), [[volume, [{ produto: "167", qtd: 1 }, { produto: "536", qtd: 1 }]]]);
+  assert.deepEqual(o.itens.map((i) => [i.produto, i.saldo, i.transferivel]), [["167", 4, 3], ["536", 1, 0]]);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM saldos WHERE endereco_id = $1", [a])).rows[0].n, 0);
+  // o volume que esvazia deixa de estar no endereço
+  assert.deepEqual((await sincronizar("estoquista", [doVolume(b, a, volume, "167", 1), doVolume(b, a, volume, "536", 1)])).recusadas, []);
+  assert.equal((await pool.query("SELECT endereco_id FROM volumes_entrada WHERE codigo = $1", [volume])).rows[0].endereco_id, null);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM movimentos WHERE tipo = 'transferencia' AND volume_codigo = $1", [volume])).rows[0].n, 5);
+  assert.deepEqual(await saldosForaDoHistorico(pool), []);
+});

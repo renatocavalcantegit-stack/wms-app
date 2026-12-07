@@ -91,7 +91,8 @@ async function saldoTravado(conexao, enderecoId, produto) {
 
 // tira da origem e põe no destino (saldo zerado sai da tabela) e grava o movimento de cada nota envolvida
 // partes = [{ id, notaId, qtd }] (de distribuirArmazenamento, com a nota de cada recebimento)
-async function mover(conexao, usuario, acao, { produto, origemId, destinoId, partes }) {
+// v86: volume = o código do volume (o movimento guarda de qual volume foi)
+async function mover(conexao, usuario, acao, { produto, origemId, destinoId, partes, volume = null }) {
   const qtd = somarQtd(partes, (p) => p.qtd);
   for (const p of partes) {
     await conexao.query("UPDATE recebimentos SET armazenado = armazenado + $2 WHERE id = $1", [p.id, p.qtd]);
@@ -109,9 +110,9 @@ async function mover(conexao, usuario, acao, { produto, origemId, destinoId, par
   for (const p of partes) porNota.set(p.notaId, arredondarQtd((porNota.get(p.notaId) || 0) + p.qtd));
   for (const [notaId, q] of porNota) {
     await conexao.query(
-      `INSERT INTO movimentos (tipo, produto, qtd, origem_id, destino_id, usuario, feito_em, nota_id)
-       VALUES ('armazenamento', $1, $2, $3, $4, $5, $6, $7)`,
-      [produto, q, origemId, destinoId, usuario.login, acao.feitaEm, notaId],
+      `INSERT INTO movimentos (tipo, produto, qtd, origem_id, destino_id, usuario, feito_em, nota_id, volume_codigo)
+       VALUES ('armazenamento', $1, $2, $3, $4, $5, $6, $7, $8)`,
+      [produto, q, origemId, destinoId, usuario.login, acao.feitaEm, notaId, volume],
     );
   }
   return [...porNota.keys()];
@@ -182,7 +183,13 @@ async function armazenarVolume(conexao, usuario, acao, doca, destino) {
   for (const a of agora) {
     const daqui = linhas.filter((l) => l.produto === a.produto);
     const partes = daqui.map((l) => ({ id: l.id, notaId: l.notaId, qtd: pendenteDaConferencia(l) }));
-    (await mover(conexao, usuario, acao, { produto: a.produto, origemId: doca.id, destinoId: destino.id, partes })).forEach((n) => notas.add(n));
+    (await mover(conexao, usuario, acao, { produto: a.produto, origemId: doca.id, destinoId: destino.id, partes, volume })).forEach((n) => notas.add(n));
+  }
+  // v86: o volume continua existindo no destino, com o que foi armazenado dele (a Transferência leva inteiro ou parte)
+  await conexao.query("UPDATE volumes_entrada SET endereco_id = $2 WHERE codigo = $1", [volume, destino.id]);
+  await conexao.query("DELETE FROM volumes_conteudo WHERE volume_codigo = $1", [volume]);
+  for (const a of agora) {
+    await conexao.query("INSERT INTO volumes_conteudo (volume_codigo, produto, qtd) VALUES ($1, $2, $3)", [volume, a.produto, a.qtd]);
   }
   return [...notas];
 }
