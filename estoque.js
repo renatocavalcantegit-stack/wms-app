@@ -11,7 +11,7 @@ import { baixarNotas, descartarRecusadas, aoMudarRecepcao, BAIXAR_A_CADA_MS } fr
 import { baixarEnderecosSePreciso } from "./js/dados/enderecos-coletor.js";
 import { totalPendente, lerEstadoDaSincronizacao, gravarEstadoDaSincronizacao, aoMudarFila } from "./js/dados/fila.js";
 import { iniciarSincronizacao } from "./js/sincronizacao.js";
-import { abrirMovimentacao, atualizarMovimentacao, resumoMovimentacao } from "./estoque-movimentacao.js";
+import { abrirMovimentacao, atualizarMovimentacao, resumoMovimentacao, aposEnviarTransferencias } from "./estoque-movimentacao.js";
 import { abrirInventario, atualizarInventario, resumoInventario } from "./estoque-inventario.js";
 import { etiquetaHtml, rolosHtml } from "./js/etiqueta-produto.js";
 import { linhasDoRolo } from "./compartilhado/regras/etiqueta-produto.js";
@@ -28,7 +28,7 @@ import {
 const sess = session();
 let db = null; // lido ao abrir cada tela (com servidor, o Estoque da demonstração nem é lido)
 // com servidor (v78): a sessão tem o token. Só a Recepção (conferência, armazenamento e consulta, v83) já está no servidor.
-const TELAS_NO_SERVIDOR = ["viewRecConf", "viewRecArm", "viewRecCons"];
+const TELAS_NO_SERVIDOR = ["viewRecConf", "viewRecArm", "viewRecCons", "viewTransf"]; // v85: e a Transferência
 const comServidor = !!sess?.token;
 
 // =====================================================================
@@ -52,7 +52,7 @@ $$("[data-voltar]").forEach((b) => b.addEventListener("click", () => { closeShee
 document.addEventListener("voltar-menu", home);
 
 function abrir(tela) {
-  if (comServidor && !TELAS_NO_SERVIDOR.includes(tela)) return toast(`${MSG_FORA_DO_SERVIDOR}. Por enquanto, só a Recepção.`);
+  if (comServidor && !TELAS_NO_SERVIDOR.includes(tela)) return toast(`${MSG_FORA_DO_SERVIDOR}. Por enquanto, só a Recepção e a Transferência.`);
   db = comServidor ? null : lerEstoque();
   if (tela === "viewConsulta") { $("#cInput").value = ""; $("#cRes").innerHTML = ""; msg($("#cMsg"), ""); }
   if (tela === "viewEmbalagem") { produtoEmb = null; $("#eInput").value = ""; $("#eRes").innerHTML = ""; msg($("#eMsg"), ""); }
@@ -305,6 +305,7 @@ function aposEnvio(r) {
     aoBaixarNotas();
   }
   renderSinc();
+  aposEnviarTransferencias(); // v85: o "aguardando envio" da Transferência
   if (r.enviadas) baixar();
 }
 // a linha de estado do menu: tudo enviado, enviando, sem rede há X min, sessão vencida

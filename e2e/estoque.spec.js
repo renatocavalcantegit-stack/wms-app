@@ -179,3 +179,26 @@ test("inventário: contagem no coletor, aprovação na web e a separação baixa
   await separarPedido(page, "PV-10422", "R9002-P1-A100-AP101");
   expect(saldo(await estoque(page), END, "1797")).toBe(150);
 });
+
+test("transferência no coletor: origem → produto → quantidade (limitada ao saldo) → destino → confirmar", async ({ page }) => {
+  // tira 4 un. do 4084 do picking R620-P1-A1-AP101 para um aéreo qualquer (v85: o mesmo fluxo vale com o servidor)
+  const PICK = "R620-P1-A1-AP101";
+  await entrar(page, "estoquista", "estoque.html");
+  await prepararSaldo(page, PICK, "4084", 6);
+  const inicio = await estoque(page);
+  const destino = inicio.enderecos.find((e) => e.tipo === "aereo" && e.ativo);
+  await page.locator('[data-ir="viewTransf"]').click();
+  await lerNo(page, "#trInput", idDo(inicio, PICK));
+  await expect(page.locator("#trMsg")).toContainText("Origem validada");
+  await lerNo(page, "#trInput", "4084");
+  await page.locator("#trQtdForm input[name=qtd]").fill("9");
+  await page.locator("#trQtdForm input[name=qtd]").press("Enter");
+  await expect(page.locator("#trMsg")).toContainText("AJUSTADA PARA 6"); // pediu mais do que tem
+  await lerNo(page, "#trInput", destino.id);
+  await expect(page.locator("#trPasso")).toContainText("Confirmar");
+  await page.locator("[data-conftransf]").click();
+  await expect(page.locator("#trMsg")).toContainText("Transferência confirmada");
+  const db = await estoque(page);
+  expect(saldo(db, PICK, "4084")).toBe(0);
+  expect(saldo(db, destino.codigo, "4084")).toBe(saldo(inicio, destino.codigo, "4084") + 6);
+});

@@ -14,9 +14,14 @@ import {
   MSG_ORIGEM_FORA_DA_TAREFA, MSG_PRODUTO_DA_TAREFA, MSG_DESTINO_DA_TAREFA, MSG_ACIMA_DO_PLANEJADO, MSG_SALDO_ORIGEM, MSG_SEM_SALDO_NA_ORIGEM,
 } from "./compartilhado/regras/movimentacao.js";
 import { MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "./compartilhado/regras/enderecos.js";
+import { buscarOrigem, transferirNaFila, transferenciasAEnviar } from "./js/dados/transferencia.js";
+import { lerEnderecosDoColetor } from "./js/dados/enderecos-coletor.js";
+import { aoMudarFila } from "./js/dados/fila.js";
 
 let db = null; // lido ao abrir (com servidor, o Estoque da demonstração nem é lido)
 const usuario = () => session()?.login || "";
+// com servidor (v85): só a Transferência; o Abastecimento ainda é só da demonstração
+const comServidor = () => !!session()?.token;
 const linhaEndereco = (e, extra = "") => `<div class="rc-doca">${tipoTag(e.tipo)}<span class="line-addr">${e.codigo}</span>${extra}</div>`;
 const pilulaPrioridade = (t) => `<span class="rc-st ${t.prioridade === "urgente" ? "r" : "g"}">${PRIORIDADES[t.prioridade]}</span>`;
 const pilulaStatus = (t) => `<span class="rc-st ${t.status === "andamento" ? "y" : "g"}">${STATUS_TAREFA[t.status]}</span>`;
@@ -37,7 +42,7 @@ export function resumoMovimentacao() {
 }
 
 export function abrirMovimentacao(tela) {
-  db = lerEstoque();
+  db = comServidor() ? null : lerEstoque(); // com servidor, o Estoque da demonstração nem é lido
   if (tela === "viewAbast") iniciarAbastecimento();
   if (tela === "viewTransf") iniciarTransferencia();
 }
@@ -275,11 +280,36 @@ $("#abCancelar").addEventListener("click", () => {
 // =====================================================================
 // TRANSFERÊNCIA: QR da origem → produto → quantidade → QR do destino → resumo → CONFIRMAR TRANSFERÊNCIA
 // O destino é livre: não sugere endereço padrão.
+// v85, com servidor: ao ler a origem, o coletor pergunta ao servidor o que há nela (precisa de Wi-Fi); o destino é
+// conferido na lista enxuta de endereços e a confirmação vai para a fila (js/dados/transferencia.js).
 // =====================================================================
-const tr = { origemId: null, produto: null, qtd: null, destinoId: null };
+const tr = { origemId: null, produto: null, qtd: null, destinoId: null, origem: null, lendo: false };
+
+// de onde vêm os dados: com servidor, a origem lida no servidor (tr.origem) e a lista enxuta de endereços;
+// na demonstração, o Estoque do aparelho
+const enderecoT = (id) => (comServidor() ? lerEnderecosDoColetor().find((e) => e.id === id) || null : enderecoPorId(db, id));
+const saldoT = (produto) => (comServidor()
+  ? tr.origem?.itens.find((i) => i.produto === produto)?.transferivel || 0
+  : saldoTransferivel(db, tr.origemId, produto));
+const temSaldoT = (produto) => (comServidor()
+  ? (tr.origem?.itens.find((i) => i.produto === produto)?.saldo || 0) > 0
+  : saldoNoEndereco(db, tr.origemId, produto) > 0);
+const produtoT = (codigo) => (comServidor() ? tr.origem?.produtos.find((p) => p.codigo === codigo) : produtoPorCodigo(db, codigo))
+  || { codigo, descricao: codigo, un: "" };
+const itensDaOrigem = () => (comServidor()
+  ? tr.origem.itens.filter((i) => i.saldo > 0).map((i) => i.produto)
+  : db.saldos.filter((s) => s.enderecoId === tr.origemId && s.qtd > 0).map((s) => s.produto));
+const acharProdutoT = (lido) => (comServidor()
+  ? acharPorCodigoLido(tr.origem.produtos, tr.origem.embalagens, lido)
+  : acharPorCodigoLido(db.produtos, db.embalagens, lido));
+const lerDadosT = () => { if (!comServidor()) db = lerEstoque(); };
+const aEnviar = () => {
+  const n = comServidor() ? transferenciasAEnviar(usuario()) : 0;
+  return n ? `<p class="mv-envio">${n} transferência(s) aguardando envio</p>` : "";
+};
 
 function iniciarTransferencia() {
-  Object.assign(tr, { origemId: null, produto: null, qtd: null, destinoId: null });
+  Object.assign(tr, { origemId: null, produto: null, qtd: null, destinoId: null, origem: null, lendo: false });
   msg($("#trMsg"), ""); $("#trInput").value = "";
   desenharTransferencia();
 }
@@ -288,30 +318,30 @@ function voltarTransferencia() {
   if (tr.destinoId) tr.destinoId = null;
   else if (tr.qtd) tr.qtd = null;
   else if (tr.produto) tr.produto = null;
-  else tr.origemId = null;
+  else Object.assign(tr, { origemId: null, origem: null });
   desenharTransferencia();
 }
 
 function desenharTransferencia() {
   $("#trForm").hidden = !!(tr.produto && !tr.qtd) || !!tr.destinoId;
-  const origem = tr.origemId ? enderecoPorId(db, tr.origemId) : null;
+  const origem = tr.origemId ? enderecoT(tr.origemId) : null;
   if (!origem) {
     $("#trPasso").textContent = "1 · Leia o QR da origem";
     $("#trInput").placeholder = "Bipe o QR do endereço ou digite o ID";
     $("#trTopo").innerHTML = "";
-    $("#trRes").innerHTML = `<p class="muted rc-dica">Vale entre picking e aéreo nos dois sentidos, e também para tirar saldo da doca.</p>`;
+    $("#trRes").innerHTML = `<p class="muted rc-dica">Vale entre picking e aéreo nos dois sentidos, e também para tirar saldo da doca.</p>${aEnviar()}`;
     return;
   }
-  const saldo = tr.produto ? saldoTransferivel(db, origem.id, tr.produto) : 0;
+  const saldo = tr.produto ? saldoT(tr.produto) : 0;
   $("#trTopo").innerHTML = `<div class="rc-nota">${linhaEndereco(origem, tr.produto ? `<span class="rc-pend">Saldo: <b>${num(saldo)}</b></span>` : "")}</div>`
-    + (tr.produto ? cartaoProduto(produtoPorCodigo(db, tr.produto)) : "");
+    + (tr.produto ? cartaoProduto(produtoT(tr.produto)) : "");
   if (!tr.produto) {
     $("#trPasso").textContent = "2 · Bipe o produto";
     $("#trInput").placeholder = "Bipe o produto ou digite o código";
-    const aqui = db.saldos.filter((s) => s.enderecoId === origem.id && s.qtd > 0);
-    $("#trRes").innerHTML = `<p class="es-h">Produtos neste endereço${origem.tipo === "doca" ? " · disponível para transferir" : ""}</p><div class="es-lista">${aqui.map((s) => {
-      const p = produtoPorCodigo(db, s.produto);
-      return `<div class="line"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)}</small></span><span class="line-q">${num(saldoTransferivel(db, origem.id, s.produto))}</span></div>`;
+    const aqui = itensDaOrigem();
+    $("#trRes").innerHTML = `<p class="es-h">Produtos neste endereço${origem.tipo === "doca" ? " · disponível para transferir" : ""}</p><div class="es-lista">${aqui.map((codigo) => {
+      const p = produtoT(codigo);
+      return `<div class="line"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)}</small></span><span class="line-q">${num(saldoT(codigo))}</span></div>`;
     }).join("") || `<p class="empty">Endereço vazio.</p>`}</div>`;
     return;
   }
@@ -333,7 +363,7 @@ function desenharTransferencia() {
     return;
   }
   // resumo antes de efetivar (pedido do documento)
-  const destino = enderecoPorId(db, tr.destinoId);
+  const destino = enderecoT(tr.destinoId);
   $("#trPasso").textContent = "5 · Confirmar";
   $("#trRes").innerHTML = `<div class="mv-resumo">
       <div><span>Produto</span><b>${esc(tr.produto)}</b></div>
@@ -345,29 +375,52 @@ function desenharTransferencia() {
     <button class="btn primary block" data-conftransf>Confirmar transferência</button>`;
 }
 
+// endereço lido na transferência: precisa existir e estar ativo
+function enderecoLidoT(lido) {
+  const e = comServidor() ? acharEndereco(lerEnderecosDoColetor(), lido) : acharEndereco(db.enderecos, lido);
+  if (!e) return { msg: MSG_ENDERECO_NAO_ENCONTRADO };
+  if (!e.ativo) return { msg: MSG_ENDERECO_INATIVO };
+  return { e };
+}
+
+// com servidor: lê a origem no servidor (com Wi-Fi). Sem rede, fica no passo 1 e pede para ler de novo.
+async function lerOrigemNoServidor(e) {
+  tr.lendo = true;
+  msg($("#trMsg"), "Lendo a origem…");
+  const r = await buscarOrigem(session(), e.id);
+  tr.lendo = false;
+  if (!r.ok) return msg($("#trMsg"), r.msg, "err");
+  Object.assign(tr, { origemId: e.id, origem: r });
+  msg($("#trMsg"), "Origem validada", "ok");
+  desenharTransferencia();
+}
+
 $("#trForm").addEventListener("submit", (e) => {
   e.preventDefault();
-  db = lerEstoque();
+  if (tr.lendo) return;
+  lerDadosT();
   const lido = $("#trInput").value.trim(); if (!lido) return;
   $("#trInput").value = "";
   if (!tr.origemId) {
-    const r = enderecoLido(lido); if (r.msg) return msg($("#trMsg"), r.msg, "err");
+    const r = enderecoLidoT(lido); if (r.msg) return msg($("#trMsg"), r.msg, "err");
+    if (comServidor()) return lerOrigemNoServidor(r.e);
     tr.origemId = r.e.id; msg($("#trMsg"), "Origem validada", "ok");
     return desenharTransferencia();
   }
   if (!tr.produto) {
-    const achado = acharPorCodigoLido(db.produtos, db.embalagens, lido);
-    if (!achado) return msg($("#trMsg"), "Produto não encontrado.", "err");
-    if (saldoTransferivel(db, tr.origemId, achado.produto.codigo) <= 0) {
+    const achado = acharProdutoT(lido);
+    // com servidor, a lista é só a dos produtos desta origem: o que não está nela não tem saldo aqui
+    if (!achado) return msg($("#trMsg"), comServidor() ? MSG_SEM_SALDO_NA_ORIGEM : "Produto não encontrado.", "err");
+    if (saldoT(achado.produto.codigo) <= 0) {
       // na doca, o saldo que espera armazenamento não sai por transferência
-      const naDoca = saldoNoEndereco(db, tr.origemId, achado.produto.codigo) > 0;
-      return msg($("#trMsg"), naDoca ? "ESTE SALDO DA DOCA AGUARDA ARMAZENAMENTO. USE RECEPÇÃO › ARMAZENAMENTO." : MSG_SEM_SALDO_NA_ORIGEM, "err");
+      return msg($("#trMsg"), temSaldoT(achado.produto.codigo) && enderecoT(tr.origemId)?.tipo === "doca"
+        ? "ESTE SALDO DA DOCA AGUARDA ARMAZENAMENTO. USE RECEPÇÃO › ARMAZENAMENTO." : MSG_SEM_SALDO_NA_ORIGEM, "err");
     }
     tr.produto = achado.produto.codigo; msg($("#trMsg"), "Produto identificado", "ok");
     return desenharTransferencia();
   }
-  const r = enderecoLido(lido); if (r.msg) return msg($("#trMsg"), r.msg, "err");
-  const erro = validarTransferencia({ origem: enderecoPorId(db, tr.origemId), destino: r.e, saldoOrigem: saldoTransferivel(db, tr.origemId, tr.produto), qtd: tr.qtd });
+  const r = enderecoLidoT(lido); if (r.msg) return msg($("#trMsg"), r.msg, "err");
+  const erro = validarTransferencia({ origem: enderecoT(tr.origemId), destino: r.e, saldoOrigem: saldoT(tr.produto), qtd: tr.qtd });
   if (erro) return msg($("#trMsg"), erro, "err");
   tr.destinoId = r.e.id; msg($("#trMsg"), "Destino validado", "ok");
   desenharTransferencia();
@@ -375,10 +428,10 @@ $("#trForm").addEventListener("submit", (e) => {
 
 $("#trRes").addEventListener("submit", (e) => {
   e.preventDefault();
-  db = lerEstoque();
+  lerDadosT();
   const pedida = Number(e.target.qtd.value);
   if (!(pedida > 0)) return msg($("#trMsg"), "Informe a quantidade (maior que zero).", "err");
-  const saldo = saldoTransferivel(db, tr.origemId, tr.produto);
+  const saldo = saldoT(tr.produto);
   tr.qtd = quantidadePermitida(pedida, saldo);
   // pediu mais do que tem: transfere só o saldo disponível (avisando)
   if (tr.qtd < pedida) msg($("#trMsg"), `SÓ HÁ ${num(saldo)} NA ORIGEM. A QUANTIDADE FOI AJUSTADA PARA ${num(saldo)}.`, "warn");
@@ -387,11 +440,20 @@ $("#trRes").addEventListener("submit", (e) => {
 });
 $("#trRes").addEventListener("click", (e) => {
   if (!e.target.closest("[data-conftransf]")) return;
-  const r = transferir({ ...tr, usuario: usuario() });
+  lerDadosT();
+  const destino = enderecoT(tr.destinoId);
+  const r = comServidor()
+    ? transferirNaFila(session(), { origem: enderecoT(tr.origemId), destino, produto: tr.produto, qtd: tr.qtd, saldoOrigem: saldoT(tr.produto) })
+    : transferir({ ...tr, usuario: usuario() });
   if (!r.ok) return msg($("#trMsg"), r.msg, "err");
-  db = lerEstoque();
-  toast(`${num(tr.qtd)} transferido(s) para ${enderecoPorId(db, tr.destinoId).codigo}`);
+  toast(`${num(tr.qtd)} ${comServidor() ? "na fila para" : "transferido(s) para"} ${destino.codigo}`);
   iniciarTransferencia();
   msg($("#trMsg"), "Transferência confirmada. Leia a próxima origem.", "ok");
   $("#trInput").focus();
 });
+
+// com servidor: a fila mudou (enviou ou recusou) → o "aguardando envio" do passo 1 se atualiza
+export function aposEnviarTransferencias() {
+  if (comServidor() && !$("#viewTransf").hidden && !tr.origemId) desenharTransferencia();
+}
+aoMudarFila(aposEnviarTransferencias); // outra aba

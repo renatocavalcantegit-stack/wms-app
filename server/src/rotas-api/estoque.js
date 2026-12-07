@@ -12,10 +12,12 @@
 //                                                     (v83: e o que está pendente nas docas, para armazenar sem rede)
 // GET  /api/recepcao/enderecos                     — (v83) a lista enxuta de todos os endereços [[id, código, tipo, ativo]]
 // GET  /api/recepcao/sugeridos?produto=            — (v83) o saldo do produto nos endereços padrão dele (só com Wi-Fi)
+// GET  /api/movimentacao/origem?endereco=          — (v85) a Transferência: o que há na origem (só com Wi-Fi). 404 não existe
 // A Consulta de recebimentos do coletor (v83) lê GET /api/estoque/notas e /:id, que o estoquista também pode ler.
 import { listarNotas, detalheDaNota, cancelarPendente, importarNotasDoErp, ErroDaNota, POR_PAGINA } from "../consultas/notas-entrada.js";
 import { notasParaOColetor } from "../consultas/recepcao.js";
 import { enderecosParaOColetor, saldosSugeridos } from "../consultas/armazenamento.js";
+import { origemParaOColetor } from "../consultas/transferencia.js";
 
 const PERFIS_DO_ESTOQUE = ["gest"];
 const texto = { type: "string", maxLength: 60 };
@@ -88,4 +90,8 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
     ...doColetor,
     schema: { querystring: { type: "object", required: ["produto"], properties: { produto: { type: "string", minLength: 1, maxLength: 40 } } } },
   }, (request) => saldosSugeridos(pool, request.query.produto));
+  app.get("/api/movimentacao/origem", {
+    ...doColetor,
+    schema: { querystring: { type: "object", required: ["endereco"], properties: { endereco: { type: "integer", minimum: 1 } } } },
+  }, async (request, reply) => (await origemParaOColetor(pool, request.query.endereco)) ?? reply.code(404).send({ erro: "ENDEREÇO NÃO ENCONTRADO." }));
 }
