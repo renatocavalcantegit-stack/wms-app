@@ -15,7 +15,7 @@
 // GET  /api/recepcao/enderecos                     — (v83) a lista enxuta de todos os endereços [[id, código, tipo, ativo]]
 // GET  /api/recepcao/sugeridos?produto=            — (v83) o saldo do produto nos endereços padrão dele (só com Wi-Fi)
 // GET  /api/movimentacao/origem?endereco=          — (v85) a Transferência: o que há na origem (só com Wi-Fi). 404 não existe
-// A Consulta de recebimentos do coletor (v83) lê GET /api/estoque/notas e /:id, que o estoquista também pode ler.
+// (v89: a Consulta de recebimentos saiu do coletor; ler as notas voltou a ser só do gestor de estoque.)
 import {
   listarNotas, detalheDaNota, cancelarPendente, importarNotasDoErp, montarCarga, desfazerCarga, ErroDaNota, POR_PAGINA,
 } from "../consultas/notas-entrada.js";
@@ -34,11 +34,6 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
     }
   }
   const protegida = { preHandler: [exigirLogin, exigirGestorDeEstoque] };
-  // só leitura (a lista e o detalhe das notas): o gestor e o estoquista (Consulta de recebimentos do coletor, v83)
-  async function exigirQuemLe(request, reply) {
-    if (!["gest", "estq"].includes(request.usuario.perfil)) return reply.code(403).send({ erro: "Sem permissão para ver as notas de entrada." });
-  }
-  const leitura = { preHandler: [exigirLogin, exigirQuemLe] };
   // a regra recusou: a mensagem vai para a tela
   async function executar(reply, fn, avisar = false) {
     try {
@@ -52,7 +47,7 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
   }
 
   app.get("/api/estoque/notas", {
-    ...leitura,
+    ...protegida,
     schema: {
       querystring: {
         type: "object",
@@ -72,7 +67,7 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
   });
 
   const comId = { type: "object", required: ["id"], properties: { id: { type: "integer", minimum: 1 } } };
-  app.get("/api/estoque/notas/:id", { ...leitura, schema: { params: comId } },
+  app.get("/api/estoque/notas/:id", { ...protegida, schema: { params: comId } },
     (request, reply) => executar(reply, () => detalheDaNota(pool, request.params.id)));
 
   app.post("/api/estoque/notas/:id/cancelar-pendente", {

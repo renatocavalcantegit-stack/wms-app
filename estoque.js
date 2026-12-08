@@ -28,7 +28,7 @@ import {
 const sess = session();
 let db = null; // lido ao abrir cada tela (com servidor, o Estoque da demonstração nem é lido)
 // com servidor (v78): a sessão tem o token. Só a Recepção (conferência, armazenamento e consulta, v83) já está no servidor.
-const TELAS_NO_SERVIDOR = ["viewRecConf", "viewRecArm", "viewRecCons", "viewTransf"]; // v85: e a Transferência
+const TELAS_NO_SERVIDOR = ["viewRecConf", "viewRecArm", "viewTransf"]; // v85: e a Transferência
 const comServidor = !!sess?.token;
 
 // =====================================================================
@@ -57,7 +57,7 @@ function abrir(tela) {
   if (tela === "viewConsulta") { $("#cInput").value = ""; $("#cRes").innerHTML = ""; msg($("#cMsg"), ""); }
   if (tela === "viewEmbalagem") { produtoEmb = null; $("#eInput").value = ""; $("#eRes").innerHTML = ""; msg($("#eMsg"), ""); }
   if (tela === "viewEnderecar") iniciarEnderecar();
-  if (["viewRecConf", "viewRecArm", "viewRecCons"].includes(tela)) abrirRecepcao(tela);
+  if (["viewRecConf", "viewRecArm"].includes(tela)) abrirRecepcao(tela);
   if (["viewAbast", "viewTransf"].includes(tela)) abrirMovimentacao(tela);
   if (tela === "viewInv") abrirInventario();
   show(tela);

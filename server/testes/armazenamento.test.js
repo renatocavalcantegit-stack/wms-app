@@ -195,16 +195,11 @@ test("v84: com a data do cartão, sai só o solto daquela data; o palete e as ou
   assert.deepEqual(await saldosForaDoHistorico(pool), []);
 });
 
-test("a Consulta de recebimentos do coletor lê a lista e o detalhe das notas; quem não é do estoque, não", async () => {
-  const lista = await chamar("estoquista", "/api/estoque/notas?nf=48201");
+test("as notas de entrada são só do gestor de estoque (v89: a Consulta saiu do coletor)", async () => {
+  const lista = await chamar("gestorestoque", "/api/estoque/notas?nf=48201");
   assert.equal(lista.statusCode, 200);
   assert.equal(lista.json().notas[0].numero, "48201");
-  const det = await chamar("estoquista", `/api/estoque/notas/${lista.json().notas[0].id}`);
-  assert.equal(det.statusCode, 200);
-  assert.ok(det.json().conferencias.length);
+  assert.equal((await chamar("estoquista", "/api/estoque/notas")).statusCode, 403);
+  assert.equal((await chamar("estoquista", `/api/estoque/notas/${lista.json().notas[0].id}`)).statusCode, 403);
   assert.equal((await chamar("separador", "/api/estoque/notas")).statusCode, 403);
-  // o estoquista só lê: mexer na nota continua sendo do gestor
-  const cancelar = await app.inject({ method: "POST", url: `/api/estoque/notas/${lista.json().notas[0].id}/cancelar-pendente`,
-    headers: { authorization: `Bearer ${await entrar("estoquista")}` }, payload: { produto: "536" } });
-  assert.equal(cancelar.statusCode, 403);
 });

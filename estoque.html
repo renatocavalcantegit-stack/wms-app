@@ -17,9 +17,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=88">
-  <link rel="stylesheet" href="estoque.css?v=88">
-  <link rel="stylesheet" href="etiqueta-recebimento.css?v=88">
+  <link rel="stylesheet" href="styles.css?v=89">
+  <link rel="stylesheet" href="estoque.css?v=89">
+  <link rel="stylesheet" href="etiqueta-recebimento.css?v=89">
 </head>
 <body class="es">
 
@@ -68,10 +68,6 @@
         <button class="es-op" data-ir="viewRecArm">
           <span class="es-ico"><svg viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12"/><path d="M8 21v-6h8v6M12 9v4M10 11l2 2 2-2"/></svg></span>
           <span class="es-t"><b>Armazenamento</b><small id="mnArm">Da doca para o endereço</small></span>
-        </button>
-        <button class="es-op" data-ir="viewRecCons">
-          <span class="es-ico"><svg viewBox="0 0 24 24"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><circle cx="11.5" cy="13.5" r="2.5"/><path d="M13.5 15.5L16 18"/></svg></span>
-          <span class="es-t"><b>Consulta de recebimentos</b><small>Notas, conferido e pendente</small></span>
         </button>
       </div>
       <p class="es-grupo">Movimentação</p>
@@ -201,23 +197,6 @@
       </form>
       <p id="raMsg" class="scan-msg"></p>
       <div id="raRes" class="rc-res"></div>
-    </main>
-  </section>
-
-  <!-- ===== RECEPÇÃO · CONSULTA DE RECEBIMENTOS (só leitura; o coletor não reimprime etiquetas) ===== -->
-  <section id="viewRecCons" class="view pick" hidden>
-    <header class="pick-bar">
-      <button class="icon-btn" data-rcvoltar aria-label="Voltar"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <div class="pick-head"><p class="pick-order">Consulta de recebimentos</p><p class="pick-client" id="rqPasso">Recepção</p></div>
-      <span class="icon-btn"></span>
-    </header>
-    <main class="pick-main">
-      <form id="rqForm" class="scan">
-        <svg class="scan-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input enterkeyhint="go" id="rqInput" data-leitura type="text" autocomplete="off" placeholder="Número da nota ou fornecedor">
-        <button type="submit" class="scan-ok">OK</button>
-      </form>
-      <div id="rqRes" class="rc-res"></div>
     </main>
   </section>
 
@@ -353,7 +332,7 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="vendor/qrcode.js?v=88"></script>
-  <script type="module" src="estoque.js?v=88"></script>
+  <script src="vendor/qrcode.js?v=89"></script>
+  <script type="module" src="estoque.js?v=89"></script>
 </body>
 </html>

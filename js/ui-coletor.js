@@ -40,7 +40,7 @@ export { somDePedidoNovo } from "./som.js";
 const ACCESS = {
   sep: ["viewSetor", "viewHome", "viewPick", "viewDoca", "viewDone"],
   emb: ["viewEmbHome", "viewLoad", "viewLoadDone"],
-  estq: ["viewEstHome", "viewConsulta", "viewEmbalagem", "viewEnderecar", "viewRecConf", "viewRecArm", "viewRecCons", "viewAbast", "viewTransf", "viewInv"],
+  estq: ["viewEstHome", "viewConsulta", "viewEmbalagem", "viewEnderecar", "viewRecConf", "viewRecArm", "viewAbast", "viewTransf", "viewInv"],
 };
 export function show(id) {
   const sess = session();

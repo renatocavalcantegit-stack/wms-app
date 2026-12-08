@@ -1,16 +1,17 @@
-// WMS Beach Bike — coletor do Estoquista, menu RECEPÇÃO: conferência, armazenamento e consulta de recebimentos.
+// WMS Beach Bike — coletor do Estoquista, menu RECEPÇÃO: conferência e armazenamento.
+// (v89: a Consulta de recebimentos saiu do coletor; o estoquista consulta as notas na Gestão)
 // As regras ficam em compartilhado/regras/recebimento.js e os dados passam por js/dados/recebimento.js.
 // Com servidor (v78), a Conferência usa a cópia das notas em aberto (js/dados/recepcao.js) e a fila de envio:
 // (v79: confere vários produtos e endereça na doca quando quiser, pela lista js/dados/recepcao-lista.js)
 // (v80: conferência por volume, palete ou caixa: js/dados/recepcao-volumes.js)
 // confere sem rede e nunca lê o Estoque inteiro.
-// (v83, entrega C: o Armazenamento também vai pela fila, sem esperar a rede; a Consulta lê o servidor com Wi-Fi)
+// (v83, entrega C: o Armazenamento também vai pela fila, sem esperar a rede)
 import { $, $$, esc } from "./js/util.js";
 import { closeSheets, openSheet, toast } from "./js/ui-coletor.js";
 import { num, tipoTag, diaCurto, msg, confirmar, cartaoProduto } from "./js/ui-estoque.js";
 import { lerEstoque, enderecoPorId, produtoPorCodigo, saldoNoEndereco, enderecosPadraoDoProduto } from "./js/dados/estoque.js";
 import {
-  notaPorId, notaPorNumero, conferir, finalizarNota, armazenar, armazenarVolume, enderecarVolume, buscarNotasNoServidor, buscarNotaNoServidor,
+  notaPorId, notaPorNumero, conferir, finalizarNota, armazenar, armazenarVolume, enderecarVolume,
 } from "./js/dados/recebimento.js";
 import {
   lerRecepcao, conferirNaFila, finalizarNaFila, enderecarVolumeNaFila, armazenarNaFila, armazenarVolumeNaFila, armazenamentosAEnviar, buscarSaldosSugeridos,
@@ -26,7 +27,7 @@ import { lerQuantidade, arredondarQtd } from "./compartilhado/regras/quantidade.
 import { acharPorCodigoLido } from "./compartilhado/regras/embalagens.js";
 import {
   statusDaNota, resumoDaNota, validarDoca, validarDocaDeArmazenamento, validarConferencia, quantidadeEmUnidades, pendenteDeConferir, pendentesPorData, pendenteNaDoca, pendenteDaConferencia,
-  STATUS_CONFERENCIA, STATUS_DIVERGENCIA, STATUS_ARMAZENAMENTO, MSG_NOTA_FINALIZADA, MSG_PRODUTO_FORA_DA_NOTA, rotuloDaNota,
+  STATUS_CONFERENCIA, MSG_NOTA_FINALIZADA, MSG_PRODUTO_FORA_DA_NOTA, rotuloDaNota,
   TIPOS_DE_VOLUME, MAXIMO_VOLUMES_DE_UMA_VEZ, MSG_VOLUME_VAZIO, MSG_VOLUME_NAO_ENCONTRADO, MSG_VOLUME_FECHADO, validarCriacaoDeVolumes,
   MSG_VOLUME_SEM_PENDENCIA, MSG_VOLUME_MUDOU, datasPendentes, pendentesDoDia, pendenteSoltoNoDia, acharProdutoNoDia,
   msgForaDaDoca, msgVolumeEmOutraDoca, notasComCargas, ehCarga, MSG_PRODUTO_FORA_DA_CARGA,
@@ -65,13 +66,6 @@ export function aoBaixarNotas() {
 // ---------- pílulas de status (mesmas cores do documento) ----------
 const COR = { aguardando: "g", aberta: "y", conferida: "v", sem: "v", com: "y", pendente: "g", parcial: "y", armazenado: "b" };
 const pilula = (chave, texto) => `<span class="rc-st ${COR[chave]}">${texto}</span>`;
-// com servidor (v83) a nota da consulta já vem com os status calculados no servidor
-function pilulasDaNota(nota, conferencias = db.conferencias) {
-  const s = nota.status || statusDaNota(nota, conferencias);
-  return pilula(s.conferencia, STATUS_CONFERENCIA[s.conferencia])
-    + (s.divergencia ? pilula(s.divergencia, STATUS_DIVERGENCIA[s.divergencia]) : "")
-    + pilula(s.armazenamento, STATUS_ARMAZENAMENTO[s.armazenamento]);
-}
 const cartaoNota = (nota, extra = "") => `<div class="rc-nota">
   <div><b>${esc(rotuloDaNota(nota))}</b><span>${esc(nota.fornecedor.nome)}</span><small>${diaCurto(nota.data)} · ${esc(nota.tipo)}</small></div>${extra}</div>`;
 const linhaDoca = (doca) => `<div class="rc-doca">${tipoTag("doca")}<span class="line-addr">${doca.codigo}</span></div>`;
@@ -90,7 +84,6 @@ export function abrirRecepcao(tela) {
   db = lerDados();
   if (tela === "viewRecConf") iniciarConferencia();
   if (tela === "viewRecArm") iniciarArmazenamento();
-  if (tela === "viewRecCons") iniciarConsulta();
 }
 
 // outro coletor (ou o WEB) mudou algo: a tela aberta se redesenha com o dado novo
@@ -98,7 +91,6 @@ export function atualizarRecepcao() {
   db = lerDados();
   if (!$("#viewRecConf").hidden) desenharConferencia();
   if (!$("#viewRecArm").hidden) desenharArmazenamento();
-  if (!$("#viewRecCons").hidden) desenharConsulta();
 }
 
 // voltar: passo anterior; no primeiro passo, volta ao menu
@@ -107,7 +99,6 @@ $$("[data-rcvoltar]").forEach((b) => b.addEventListener("click", () => {
   const tela = b.closest(".view").id;
   if (tela === "viewRecConf" && conf.notaId) return voltarConferencia();
   if (tela === "viewRecArm" && arm.dia) return voltarArmazenamento();
-  if (tela === "viewRecCons" && consulta.notaId) { consulta.notaId = null; consulta.detalhe = null; return desenharConsulta(); }
   document.dispatchEvent(new Event("voltar-menu"));
 }));
 
@@ -821,111 +812,4 @@ $("#raRes").addEventListener("click", (e) => {
   if (b.dataset.radia) { arm.dia = b.dataset.radia; limparItem(); msg($("#raMsg"), ""); desenharArmazenamento(); return $("#raInput").focus(); }
   if (b.dataset.ravol) { escolherVolumeArm(b.dataset.ravol); return $("#raInput").focus(); }
   if (b.dataset.raprod) { escolherProdutoArm(b.dataset.raprod, [+b.dataset.radoca]); $("#raInput").focus(); }
-});
-
-// =====================================================================
-// CONSULTA DE RECEBIMENTOS (só leitura)
-// v83: com servidor, lê as notas no servidor na hora (precisa do Wi-Fi; o coletor não guarda as notas antigas).
-// =====================================================================
-const consulta = { busca: "", notaId: null, lista: null, detalhe: null, erro: "", pedido: 0 };
-const MSG_CONSULTA_SEM_REDE = "Sem Wi-Fi: a consulta de recebimentos precisa da rede. Tente de novo quando conectar.";
-const POR_PAGINA_DA_CONSULTA = 30;
-
-function iniciarConsulta() {
-  Object.assign(consulta, { busca: "", notaId: null, lista: null, detalhe: null, erro: "" });
-  $("#rqInput").value = "";
-  if (servidor) buscarConsulta();
-  desenharConsulta();
-}
-
-// com servidor: só números = número da nota; texto = fornecedor (as 30 mais recentes)
-function buscarConsulta() {
-  const t = consulta.busca.trim();
-  const filtros = /^\d+$/.test(t) ? { nf: t } : { fornecedor: t };
-  const pedido = ++consulta.pedido;
-  consulta.lista = null; consulta.erro = "";
-  buscarNotasNoServidor(servidor.sess, filtros, 1, POR_PAGINA_DA_CONSULTA).then((r) => {
-    if (pedido !== consulta.pedido) return; // chegou depois de outra busca
-    consulta.lista = r.ok ? r.notas : [];
-    consulta.erro = r.ok ? "" : r.semRede ? MSG_CONSULTA_SEM_REDE : r.erro;
-    if (!consulta.notaId) desenharConsulta();
-  });
-}
-function abrirNotaDaConsulta(id) {
-  consulta.notaId = id;
-  if (!servidor) return desenharConsulta();
-  consulta.detalhe = null; consulta.erro = "";
-  desenharConsulta();
-  buscarNotaNoServidor(servidor.sess, id).then((r) => {
-    if (consulta.notaId !== id) return;
-    if (!r.ok) { consulta.notaId = null; consulta.erro = r.semRede ? MSG_CONSULTA_SEM_REDE : r.erro; return desenharConsulta(); }
-    consulta.detalhe = r;
-    desenharConsulta();
-  });
-}
-
-function desenharConsulta() {
-  $("#rqForm").hidden = !!consulta.notaId;
-  if (consulta.notaId) {
-    if (!servidor) return desenharDetalheDaNota(notaPorId(db, consulta.notaId), db.conferencias, (c) => produtoPorCodigo(db, c));
-    if (!consulta.detalhe) { $("#rqPasso").textContent = "Carregando…"; $("#rqRes").innerHTML = `<p class="empty">Carregando a nota…</p>`; return; }
-    const { nota, conferencias, produtos } = consulta.detalhe;
-    return desenharDetalheDaNota(nota, conferencias, (c) => produtos.find((p) => p.codigo === c));
-  }
-  $("#rqPasso").textContent = "Recepção";
-  let notas;
-  if (servidor) {
-    if (consulta.erro) { $("#rqRes").innerHTML = `<p class="empty">${esc(consulta.erro)}</p>`; return; }
-    if (!consulta.lista) { $("#rqRes").innerHTML = `<p class="empty">Buscando no servidor…</p>`; return; }
-    notas = consulta.lista;
-  } else {
-    const t = consulta.busca.trim().toLowerCase();
-    notas = db.notas
-      .filter((n) => !ehCarga(n)) // a consulta é por nota (a carga é só da conferência)
-      .filter((n) => !t || n.numero.includes(t) || n.fornecedor.nome.toLowerCase().includes(t))
-      .sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
-  }
-  $("#rqRes").innerHTML = `<div class="es-lista">${notas.map((n) => `<button class="line rc-linha" data-rqnota="${n.id}">
-    <span class="line-desc"><b>${esc(rotuloDaNota(n))}</b> · ${esc(n.fornecedor.nome)}<small>${diaCurto(n.data)} · ${esc(n.tipo)}</small><span class="rc-pills">${pilulasDaNota(n)}</span></span>
-  </button>`).join("") || `<p class="empty">Nenhuma nota encontrada.</p>`}</div>`;
-}
-
-// produto(codigo) → { codigo, descricao, un } (da cópia da demonstração ou do que veio com a nota do servidor)
-function desenharDetalheDaNota(nota, conferencias, produto) {
-  $("#rqPasso").textContent = rotuloDaNota(nota);
-  $("#rqRes").innerHTML = cartaoNota(nota, `<span class="rc-pills">${pilulasDaNota(nota, conferencias)}</span>`)
-    + resumoDaNota(nota, conferencias).map((i) => {
-      const p = produto(i.produto) || { codigo: i.produto, descricao: i.produto, un: "" };
-      return `<div class="rc-cons"><p class="product-desc">${esc(p.descricao)}</p><p class="product-meta">${esc(p.codigo)} · ${esc(p.un)}</p>
-        <div class="rc-nums seis">
-          <div><small>Nota</small><b>${num(i.qtdNota)}</b></div><div><small>Conferido</small><b>${num(i.conferido)}</b></div>
-          <div><small>Diverg.</small><b class="${nota.finalizada && i.divergencia ? "neg" : ""}">${nota.finalizada ? num(i.divergencia) : "—"}</b></div>
-          <div><small>Armazenado</small><b>${num(i.armazenado)}</b></div><div><small>Pendente</small><b>${num(i.pendenteArmazenar)}</b></div><div><small>Volumes</small><b>${num(i.volumes)}</b></div>
-        </div></div>`;
-    }).join("");
-}
-
-// digitando: na demonstração filtra na hora; com servidor, espera parar de digitar e pergunta ao servidor
-let esperaDaBusca = null;
-$("#rqInput").addEventListener("input", () => {
-  consulta.busca = $("#rqInput").value;
-  if (!servidor) return desenharConsulta();
-  clearTimeout(esperaDaBusca);
-  esperaDaBusca = setTimeout(buscarConsulta, 400);
-});
-$("#rqForm").addEventListener("submit", (e) => {
-  e.preventDefault();
-  if (servidor) {
-    // bipou o número: abre direto se a lista já tem exatamente essa nota; senão, busca
-    const n = (consulta.lista || []).find((x) => x.numero === $("#rqInput").value.trim());
-    if (n) return abrirNotaDaConsulta(n.id);
-    clearTimeout(esperaDaBusca); consulta.busca = $("#rqInput").value; return buscarConsulta();
-  }
-  const n = notaPorNumero(db, $("#rqInput").value);
-  if (n) abrirNotaDaConsulta(n.id);
-});
-$("#rqRes").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-rqnota]"); if (!b) return;
-  if (!servidor) db = lerDados();
-  abrirNotaDaConsulta(+b.dataset.rqnota);
 });

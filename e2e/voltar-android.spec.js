@@ -16,8 +16,8 @@ test("voltar do Android: volta uma tela sem recarregar; na tela inicial sai", as
   expect(page.url()).toContain("estoque.html");
 
   // de novo, para conferir que a entrada extra foi recolocada
-  await page.locator('[data-ir="viewRecCons"]').click();
-  await expect(page.locator("#viewRecCons")).toBeVisible();
+  await page.locator('[data-ir="viewTransf"]').click();
+  await expect(page.locator("#viewTransf")).toBeVisible();
   await page.goBack();
   await expect(page.locator("#viewEstHome")).toBeVisible();
   expect(await page.evaluate(() => window.semRecarregar)).toBe(true);
