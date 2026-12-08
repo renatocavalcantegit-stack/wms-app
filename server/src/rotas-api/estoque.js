@@ -22,6 +22,7 @@ import {
 import { notasParaOColetor } from "../consultas/recepcao.js";
 import { enderecosParaOColetor, saldosSugeridos } from "../consultas/armazenamento.js";
 import { origemParaOColetor } from "../consultas/transferencia.js";
+import { lerOrdem, ruasComPicking, gravarOrdem } from "../consultas/ordem-separacao.js";
 
 const PERFIS_DO_ESTOQUE = ["gest"];
 const texto = { type: "string", maxLength: 60 };
@@ -106,4 +107,25 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
     ...doColetor,
     schema: { querystring: { type: "object", required: ["endereco"], properties: { endereco: { type: "integer", minimum: 1 } } } },
   }, async (request, reply) => (await origemParaOColetor(pool, request.query.endereco)) ?? reply.code(404).send({ erro: "ENDEREÇO NÃO ENCONTRADO." }));
+  // ORDEM DA SEPARAÇÃO (v90): qualquer pessoa logada lê (a Gestão mostra as paradas do lote na ordem da caminhada);
+  // só o gestor de estoque grava. O coletor recebe a ordem junto com a lista (GET /api/separacao).
+  app.get("/api/estoque/ordem-separacao", { preHandler: exigirLogin }, async () => ({
+    ordem: await lerOrdem(pool), ruasComPicking: await ruasComPicking(pool),
+  }));
+  app.put("/api/estoque/ordem-separacao", {
+    ...protegida,
+    schema: { body: { type: "object", required: ["ordem"], properties: { ordem: { type: "array", maxItems: 2000, items: {
+      type: "object", required: ["rua", "decrescente"], additionalProperties: false,
+      properties: { rua: { type: "integer", minimum: 0 }, decrescente: { type: "boolean" } },
+    } } } } },
+  }, async (request, reply) => {
+    try {
+      const ordem = await gravarOrdem(pool, request.body.ordem, request.usuario.login);
+      tempoReal.avisar("estoque", { ordemSeparacao: true });
+      return { ordem };
+    } catch (erro) {
+      if (erro.regra) return reply.code(422).send({ erro: erro.message });
+      throw erro;
+    }
+  });
 }

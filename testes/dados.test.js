@@ -129,6 +129,10 @@ test("baixar do servidor: com o token; sem rede e sessão vencida não quebram",
   assert.equal(chamada.url, "api/separacao?setor=exp");
   assert.equal(chamada.op.headers.authorization, "Bearer t1");
   assert.equal(ok.pedidos[0].id, "PV-1");
+  assert.deepEqual(ok.ordem, []); // v90: servidor antigo, sem a ordem: a ordem dos números
+  const comOrdem = await baixarDoServidor({ token: "t1" }, "exp", async () =>
+    ({ ok: true, status: 200, json: async () => ({ agora: "x", pedidos: [], ordem: [{ rua: 5002, decrescente: true }] }) }));
+  assert.deepEqual(comOrdem.ordem, [{ rua: 5002, decrescente: true }]);
   assert.deepEqual(await baixarDoServidor({ token: "t" }, "exp", async () => { throw new TypeError("rede"); }), { ok: false, erro: "sem-rede" });
   assert.deepEqual(await baixarDoServidor({ token: "t" }, "exp", async () => ({ ok: false, status: 401 })), { ok: false, erro: "sessao-vencida" });
 });

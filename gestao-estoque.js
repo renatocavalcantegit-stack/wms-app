@@ -19,6 +19,7 @@ import { FILTROS_ENTRADA, iniciarEntrada, telaEntrada, cliqueEntrada, cliqueModa
 import {
   FILTROS_MOVIMENTACAO, iniciarMovimentacao, telaMovimentacao, cliqueMovimentacao, cliqueModalMovimentacao, enviarModalMovimentacao,
 } from "./gestao-movimentacao.js";
+import { iniciarOrdem, telaOrdem, cliqueOrdem, mudancaOrdem, ligarOrdemNoServidor, sairDaOrdem } from "./gestao-ordem.js";
 import { iniciarImpressoras, telaImpressoras, cliqueImpressoras, cliqueModalImpressoras, enviarModalImpressoras, ligarImpressorasNoServidor, escolherImpressora } from "./gestao-impressoras.js";
 import { FILTROS_INVENTARIO, iniciarInventario, telaInventario, cliqueInventario, cliqueModalInventario, enviarModalInventario } from "./gestao-inventario.js";
 
@@ -407,7 +408,7 @@ function telaEnderecamento() {
 // =====================================================================
 const TELAS = { enderecos: telaEnderecos, produtos: telaProdutos, enderecamento: telaEnderecamento, entrada: () => telaEntrada(db, filtros.entrada),
   movimentacao: () => telaMovimentacao(db, filtros.movimentacao), inventario: () => telaInventario(db, filtros.inventario),
-  impressoras: telaImpressoras };
+  impressoras: telaImpressoras, ordem: telaOrdem };
 iniciarEntrada({
   paginar, rodape, render, abrirModal, fecharModal, toast,
   paginaDe: (chave) => ({ pagina: pagina[chave], porPagina }),
@@ -415,11 +416,12 @@ iniciarEntrada({
   escolherImpressora,
 });
 iniciarImpressoras({ render, abrirModal, fecharModal, toast });
+iniciarOrdem({ render, toast });
 
 // Com servidor (v77): a aba Entrada usa as notas do banco. As outras abas ainda não estão no servidor
 // (decisão de 25/11/2026: o Estoque vai para o servidor por etapas) e mostram o aviso abaixo.
 let comServidor = false;
-const ABAS_NO_SERVIDOR = ["entrada", "impressoras"];
+const ABAS_NO_SERVIDOR = ["entrada", "impressoras", "ordem"]; // v90: e a Ordem da separação
 const avisoForaDoServidor = () => (comServidor && !ABAS_NO_SERVIDOR.includes(aba)
   ? `<p class="ge-fora-servidor"><b>Ainda não está no servidor.</b> Esta aba mostra a demonstração guardada neste computador; o que mudar aqui não vale para os coletores.</p>`
   : "");
@@ -442,7 +444,7 @@ $("#tabs").addEventListener("click", (ev) => {
   const b = ev.target.closest(".gx-tab"); if (!b) return;
   if (b.dataset.soon) return toast(`Em breve: ${b.dataset.soon}`);
   aba = b.dataset.aba; sessionStorage.setItem("ge-aba", aba);
-  fecharProduto(); sairDaEntrada(); render();
+  fecharProduto(); sairDaEntrada(); sairDaOrdem(); render();
 });
 
 // filtros: aplicados na hora, enquanto digita ou ao escolher
@@ -454,6 +456,7 @@ $("#tela").addEventListener("input", (ev) => {
 });
 $("#tela").addEventListener("change", (ev) => {
   const t = ev.target;
+  if (aba === "ordem" && mudancaOrdem(t)) return;
   if (t.matches("[data-porpagina]")) { porPagina = +t.value; pagina[aba] = 1; return render(); }
   if (t.matches("[data-sel]")) { const id = +t.dataset.sel; t.checked ? selecionados.add(id) : selecionados.delete(id); return render(); }
   if (t.matches("[data-selpag]")) {
@@ -477,6 +480,7 @@ $("#tela").addEventListener("click", (ev) => {
   if (aba === "movimentacao" && cliqueMovimentacao(t, db, filtros.movimentacao)) return;
   if (aba === "inventario" && cliqueInventario(t, db, filtros.inventario)) return;
   if (aba === "impressoras" && cliqueImpressoras(t)) return;
+  if (aba === "ordem" && cliqueOrdem(t)) return;
   if (t.id === "btNovo") return abrirNovoEndereco();
   if (t.id === "btLote") return abrirLote();
   if (t.id === "btQr") return imprimirQr();
@@ -592,5 +596,6 @@ if (sess?.token) temServidor().then((ligou) => {
   comServidor = true;
   ligarEntradaNoServidor(sess);
   ligarImpressorasNoServidor(sess);
+  ligarOrdemNoServidor(sess);
   render();
 });

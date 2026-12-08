@@ -13,6 +13,8 @@ import { telaAoVivo, ligarAoVivo } from "./gestao-ao-vivo.js";
 import { ligarQuadroReal, desenhar as desenharQuadroReal, resumoDoQuadroReal, textoDaBusca } from "./gestao-separacao-real.js";
 import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDaConferenciaReal, textoDaBuscaDaConferencia } from "./gestao-conferencia-real.js";
 import { abrirDispositivos } from "./gestao-dispositivos.js";
+import { ordemDaDemonstracao } from "./js/dados/ordem-separacao.js";
+import { criarComparador } from "./compartilhado/regras/ordem-separacao.js";
 import { marcaDaObservacao, secaoDaObservacao } from "./js/ui-observacao.js";
 import { cienciasDoPedido } from "./js/dados/observacao.js";
 import { AGUARDANDO, precisaDeRota } from "./compartilhado/regras/aguardando.js";
@@ -1504,7 +1506,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   // dividir a separação de um pedido grande (2 a 4 partes); a sugestão vem em blocos de ruas seguidas
   function abrirDivisao(id) {
     const p = P(id);
-    let n = MIN_PARTES, grupos = sugerirDivisao(p.itens, n);
+    let n = MIN_PARTES, grupos = sugerirDivisao(p.itens, n, criarComparador(ordemDaDemonstracao()));
     const parteDe = () => { const m = {}; grupos.forEach((g, k) => g.forEach((i) => (m[i] = k))); return m; };
     const desenhar = () => {
       const m = parteDe();
@@ -1525,7 +1527,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
       <div class="m-act"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="dvOk">Dividir</button></div>`);
     $("#modal").classList.add("wide");
     desenhar();
-    $("#dvN").onchange = (e) => { n = +e.target.value; grupos = sugerirDivisao(p.itens, n); desenhar(); };
+    $("#dvN").onchange = (e) => { n = +e.target.value; grupos = sugerirDivisao(p.itens, n, criarComparador(ordemDaDemonstracao())); desenhar(); };
     $("#dvItens").onchange = (e) => {
       const sl = e.target.closest("[data-dv]"); if (!sl) return;
       const i = +sl.dataset.dv; grupos = grupos.map((g) => g.filter((x) => x !== i)); grupos[+sl.value].push(i); desenhar();
@@ -1793,7 +1795,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const peds = v.membros.map((p) => `<tr class="click" data-pid="${p.id}"><td><b class="lpos">${l.posicoes[p.id]}</b></td><td><b>${p.id}</b>${p.op && p.prio === "alta" ? `<span class="c-prio">PRIOR.</span>` : ""}<small>${p.op ? "Montagem" : esc(p.cli.nome)}</small></td>
       <td>${p.op ? "—" : destinoTag(p)}</td><td class="r">${p.itens.length}</td><td class="r">${doneU(p, "sep")}/${units(p)}</td></tr>`).join("");
     // paradas: o mesmo produto no mesmo endereço é uma parada só, com a quantidade de cada caixa
-    const paradas = montarParadas(v.membros.map((p) => ({ ...p, itens: p.itens.map((i) => ({ ...i, status: i.sep >= i.qtd ? "ok" : "pendente" })) })), l.posicoes);
+    const paradas = montarParadas(v.membros.map((p) => ({ ...p, itens: p.itens.map((i) => ({ ...i, status: i.sep >= i.qtd ? "ok" : "pendente" })) })), l.posicoes, criarComparador(ordemDaDemonstracao()));
     const pr = paradas.map((x) => `<tr class="${x.lido >= x.total ? "ok" : ""}"><td><span class="gaddr">${x.end}</span></td><td>${esc(x.desc)}<small>${x.sku}</small></td>
       <td>${x.linhas.map((y) => `<span class="lq"><b class="lpos">${y.pos}</b>${y.qtd}</span>`).join("")}</td><td class="r">${x.lido}/${x.total}</td></tr>`).join("");
     let actions = "";

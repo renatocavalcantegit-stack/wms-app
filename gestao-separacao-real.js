@@ -19,6 +19,11 @@ import { unidadesDoQuadro, colunasDoQuadro, situacaoNoQuadro, andamentoDoItem } 
 import { precisaDeRota, AGUARDANDO } from "./compartilhado/regras/aguardando.js";
 import { ROTAS, rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
 import { MAX_PEDIDOS_LOTE, montarParadas } from "./compartilhado/regras/separacao.js";
+import { criarComparador } from "./compartilhado/regras/ordem-separacao.js";
+import { lerOrdemNoServidor } from "./js/dados/ordem-separacao.js";
+
+// v90: a ordem da caminhada (Gestão de Estoque › Rota), para mostrar as paradas do lote como o separador anda
+let ordemRuas = [];
 
 const esc = (s) => escapar(s ?? "");
 const RESERVA_MS = 60_000;   // relê o quadro mesmo sem aviso (se um aviso se perder)
@@ -48,6 +53,7 @@ const haQuanto = (ms) => { const m = Math.floor(Math.max(0, ms) / 60_000); retur
 // Liga o quadro real. Devolve true se há servidor (o quadro da aba Separação passa a ser este).
 export async function ligarQuadroReal({ sess, setor, container, ativa, toast, aoMudar = () => {} }) {
   if (!sess?.token || !(await temServidor())) return false;
+  lerOrdemNoServidor(sess).then((r) => { if (r.ok) ordemRuas = r.ordem; });
   ctx = { sess, setor, container, ativa, toast, aoMudar };
   await recarregar();
   let espera = null;
@@ -422,7 +428,7 @@ function htmlDoLote(id, membros) {
     return `<tr class="click" data-gqgoto="${esc(p.id)}"><td><b class="lpos">${esc(p.posicao_lote)}</b></td><td><b>${esc(p.id)}</b><small>${MONT() ? "Montagem" : esc(p.cliente)}</small></td>
       <td>${MONT() ? "—" : destinoTag(p)}</td><td class="r">${p.itens.length}</td><td class="r">${f}/${t}</td></tr>`;
   }).join("");
-  const paradas = montarParadas(membros.map((p) => ({ id: p.id, itens: p.itens.map((i) => ({ end: i.endereco_codigo, sku: i.produto, desc: i.descricao, qtd: i.qtd, sep: i.status !== "pendente" ? i.qtd_separada : 0, status: i.status })) })), posicoes);
+  const paradas = montarParadas(membros.map((p) => ({ id: p.id, itens: p.itens.map((i) => ({ end: i.endereco_codigo, sku: i.produto, desc: i.descricao, qtd: i.qtd, sep: i.status !== "pendente" ? i.qtd_separada : 0, status: i.status })) })), posicoes, criarComparador(ordemRuas));
   const linhas = paradas.map((x) => `<tr class="${x.lido >= x.total ? "ok" : ""}"><td><span class="gaddr">${esc(x.end)}</span></td><td>${esc(x.desc)}<small>${esc(x.sku)}</small></td>
       <td>${x.linhas.map((y) => `<span class="lq"><b class="lpos">${esc(y.pos)}</b>${y.qtd}</span>`).join("")}</td><td class="r">${x.lido}/${x.total}</td></tr>`).join("");
   const desfazer = !vivo && !inicio ? `<button class="btn ghost" data-gqdesfazer="${esc(id)}">Desfazer lote</button>` : "";

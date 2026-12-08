@@ -260,7 +260,7 @@ npm test
 | `GET /api/produtos/:codigo` | sim | produto pelo código de barras ou código interno, com embalagens e endereços com saldo |
 | `GET /api/pedidos?setor=exp` | sim | pedidos do setor (`exp` ou `mont`), opcional `&status=pendente` |
 | `GET /api/pedidos/:id` | sim | pedido com os itens na ordem de separação e os códigos de barras |
-| `GET /api/separacao?setor=exp` | sim | a lista do coletor: `{ agora, pedidos }`, **só a fila de quem pediu** (na ordem do quadro), o que ele está separando e o que concluiu hoje, cada um com os itens, `separador_nome`, `doca_id` e `ordem_fila` |
+| `GET /api/separacao?setor=exp` | sim | a lista do coletor: `{ agora, pedidos, ordem }` (v90: `ordem` = a ordem da caminhada, ver "Ordem da separação"), **só a fila de quem pediu** (na ordem do quadro), o que ele está separando e o que concluiu hoje, cada um com os itens, `separador_nome`, `doca_id` e `ordem_fila` |
 | `GET /api/conferencia?setor=exp` | sim | a lista do posto: `{ agora, pedidos }`, **só a fila do conferente** (na ordem do quadro), o que ele está conferindo e o que conferiu hoje; cada pedido com cliente, rota, separador, doca (ou as partes, cada uma com a doca), os itens separados e as contagens |
 | `POST /api/sincronizar` | sim | `{ acoes: [{ id, tipo, dados, feitaEm }], pendentes? }` → `{ novas, repetidas, recusadas }`. Com `acoes: []` é o batimento: só grava o último contato. `pendentes`: quanto o aparelho tem na fila (a tela de Dispositivos mostra). `passo?` = `{ passo: 1 ou 2, itens: [{ pedido, sequencia }] }`: o item da vez com o endereço lido (1) ou o produto bipado (2); só para a Gestão acompanhar, não é ação |
 | `GET /api/tempo-real?token=...` | sim | canal SSE; eventos `acoes` (chegaram ações), `contato` (batimento de um coletor), `painel` (uma ação foi marcada como vista), `quadro` (o quadro mudou), `estoque` (uma nota de entrada mudou) e `dispositivos` (um aparelho entrou ou saiu) |
@@ -511,6 +511,27 @@ Plano aprovado em 07/12/2026. Migração 016: o movimento ganha o tipo `transfer
   solto: o coletor pede "BIPE O VOLUME". Os movimentos guardam `volume_codigo`. Decisões: os volumes armazenados antes
   da v86 continuam como saldo solto; o que fazer quando a separação tirar de um endereço com volume fica para a
   entrega da baixa da separação no servidor.
+
+## Ordem da separação (v90)
+
+O gestor de estoque define a **caminhada real** do separador em **Gestão de Estoque › Ordem da separação**:
+- a **ordem das ruas** (setas ou digitando a posição);
+- em cada rua, o **sentido dos prédios**: do 1º ao último ou do último ao 1º. "Zigue-zague" alterna sozinho.
+
+Dentro do prédio vale sempre andar de baixo para cima e apartamento crescente. Rua fora da lista vai para o fim,
+pelo número. Lista vazia = a ordem antiga, só pelos números. A regra é `compartilhado/regras/ordem-separacao.js`.
+
+- **Banco:** tabela `ordem_ruas` (migração 019), uma linha por rua: `posicao`, `decrescente`, quem alterou.
+  Salvar troca a lista inteira.
+- **API:** `GET /api/estoque/ordem-separacao` (qualquer pessoa logada) → `{ ordem, ruasComPicking }`;
+  `PUT /api/estoque/ordem-separacao` (gestor de estoque) com `{ ordem: [{ rua, decrescente }] }`.
+- **Coletor:** recebe a ordem junto com a lista (`GET /api/separacao`) e guarda uma cópia: separa sem rede.
+  Os itens do pedido **não mudam de lugar** (o índice é o que vai para o servidor); só a ordem de visita muda.
+- **Pedido ou lote já começado** guarda a ordem do momento em que começou: mudar a ordem não embaralha quem
+  está no meio. Vale para os próximos pedidos.
+- Também seguem a ordem: as paradas do lote e a sugestão de divisão do pedido grande (na Gestão).
+- **No PC do servidor:** depois de atualizar o código, rodar `npm run migrar` antes de reiniciar.
+- `SEM_HTTPS=1` (v90): liga o servidor sem o certificado, para um segundo servidor de teste no mesmo PC.
 
 ## Carga: conferência em lote de várias notas (v87)
 

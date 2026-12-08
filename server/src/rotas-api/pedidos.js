@@ -4,6 +4,7 @@
 // GET /api/conferencia?setor=exp               — a lista do posto: a fila do conferente e o que ele conferiu hoje (Fase 2)
 import { listarPedidos, buscarPedido, pedidosDoColetor } from "../consultas/pedidos.js";
 import { conferenciasDoPosto } from "../consultas/conferencia.js";
+import { lerOrdem } from "../consultas/ordem-separacao.js";
 
 const filtros = {
   type: "object",
@@ -24,7 +25,8 @@ export function rotasDePedidos(app, { pool, exigirLogin }) {
     schema: { querystring: { type: "object", required: ["setor"], properties: { setor: filtros.properties.setor } } },
   }, async (request) => {
     const agora = (await pool.query("SELECT now() AS agora")).rows[0].agora;
-    return { agora, pedidos: await pedidosDoColetor(pool, request.query.setor, request.usuario.login) };
+    // v90: a ordem da caminhada vem junto (é pequena: uma linha por rua) e fica guardada no coletor
+    return { agora, pedidos: await pedidosDoColetor(pool, request.query.setor, request.usuario.login), ordem: await lerOrdem(pool) };
   });
 
   app.get("/api/conferencia", {

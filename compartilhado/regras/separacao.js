@@ -45,7 +45,8 @@ export function posicoesDoLote(pedidos) {
 
 // paradas da viagem: os itens de todos os pedidos, na ordem do endereço.
 // O mesmo produto no mesmo endereço vira UMA parada, com a quantidade de cada pedido (na ordem das posições).
-export function montarParadas(pedidos, posicoes) {
+// comparar: a ordem da caminhada (v90, ordem-separacao.js criarComparador); sem ela, a ordem dos números.
+export function montarParadas(pedidos, posicoes, comparar = compararEnderecos) {
   const mapa = new Map();
   const ordem = [...pedidos].sort((a, b) => posicoes[a.id].localeCompare(posicoes[b.id]));
   for (const p of ordem) {
@@ -58,7 +59,7 @@ export function montarParadas(pedidos, posicoes) {
   }
   return [...mapa.values()]
     .map((x) => ({ ...x, total: somarQtd(x.linhas, (l) => l.qtd), lido: somarQtd(x.linhas, (l) => l.sep) }))
-    .sort((a, b) => compararEnderecos(a.end, b.end) || a.sku.localeCompare(b.sku));
+    .sort((a, b) => comparar(a.end, b.end) || a.sku.localeCompare(b.sku));
 }
 export const paradaConcluida = (parada) => parada.linhas.every((l) => l.status !== "pendente");
 // para onde vai a próxima peça bipada: a primeira caixa (posição) que ainda não completou
@@ -91,8 +92,9 @@ export function validarDivisao(pedido, partes) {
 
 // sugestão: blocos de endereços seguidos (cada separador fica numa região do armazém),
 // equilibrando as unidades. Devolve, para cada parte, os índices dos itens (na ordem do endereço).
-export function sugerirDivisao(itens, partes) {
-  const ordem = itens.map((i, idx) => ({ i, idx })).sort((a, b) => compararEnderecos(a.i.end, b.i.end));
+// comparar: a ordem da caminhada (v90); sem ela, a ordem dos números
+export function sugerirDivisao(itens, partes, comparar = compararEnderecos) {
+  const ordem = itens.map((i, idx) => ({ i, idx })).sort((a, b) => comparar(a.i.end, b.i.end));
   const total = ordem.reduce((t, x) => t + x.i.qtd, 0);
   const grupos = [];
   let atual = [], soma = 0;

@@ -222,3 +222,8 @@ tr.ge-erro .ge-num-in { border-color: var(--red); background: var(--red-soft); }
 .ge-tab tr.ge-carga .ge-nf { font-weight: 800; font-size: 13.5px; padding: 0; color: var(--ink); }
 .ge-tab tr.ge-carga-nota td:nth-child(2) { padding-left: 28px; }
 .ge-tab tr.ge-carga-nota td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
+
+/* v90: aba Ordem da separação (gestao-ordem.js) */
+.ge-ordem-ajuda { margin: 0; padding: 14px 16px 10px; font-size: 13px; color: var(--ink-2); }
+.ge-ordem-nova { margin-left: 6px; font-size: 11px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .4px; }
+.ge-ordem-pos { width: 52px; height: 32px; text-align: right; padding: 0 8px; margin-right: 2px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-variant-numeric: tabular-nums; }

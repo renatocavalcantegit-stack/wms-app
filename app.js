@@ -24,6 +24,8 @@ import { temObservacao } from "./compartilhado/regras/observacao.js";
 import { precisaLer, registrarCiencia, apagarCiencias } from "./js/dados/observacao.js";
 import { caixaDoTexto, faixaDaObservacao } from "./js/ui-observacao.js";
 import { lerEstoque } from "./js/dados/estoque.js";
+import { ordemDoColetor, guardarOrdemDoColetor, ordemCongelada, esquecerOrdensCongeladas } from "./js/dados/ordem-separacao.js";
+import { criarComparador, rotaDosItens } from "./compartilhado/regras/ordem-separacao.js";
 import { ehCodigoDoProduto } from "./compartilhado/regras/produtos.js";
 import { $, $$, esc } from "./js/util.js";
 import { show, openSheet, closeSheets, toast, beep, vibrate, openCam, CHECK, focarLeitura, somDePedidoNovo } from "./js/ui-coletor.js";
@@ -52,7 +54,19 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // onde os pedidos ficam guardados é assunto da camada de dados (js/dados/separacao.js)
   let orders = [], lotes = [];
   const load = () => { orders = carregarPedidos(setor()); lotes = carregarLotes(setor()); };
-  const save = () => { salvarPedidos(setor(), orders); salvarLotes(setor(), lotes); };
+  const save = () => {
+    salvarPedidos(setor(), orders); salvarLotes(setor(), lotes);
+    esquecerOrdensCongeladas([...orders.map((o) => o.id), ...lotes.map((l) => l.id)]);
+  };
+
+  // ---------- ordem da caminhada (v90) ----------
+  // O gestor de estoque define a ordem das ruas (compartilhado/regras/ordem-separacao.js). O pedido ou lote
+  // guarda a ordem do momento em que começou: se o gestor mudar a ordem, quem está no meio não é embaralhado.
+  const ordemAgora = () => ordemDoColetor(!!sess?.token);
+  const ordemDo = (id, congelar = true) => ordemCongelada(id, ordemAgora(), congelar);
+  // os índices dos itens do pedido na ordem de visita (os itens não mudam de lugar)
+  const rotaDo = (o, congelar = true) => rotaDosItens(o.itens, ordemDo(o.id, congelar));
+  const primeiroPendente = (o) => rotaDo(o).find((k) => o.itens[k].status === "pendente") ?? 0;
   const pedido = (id) => orders.find((x) => x.id === id);
   const pedidosDoLote = (l) => l.pedidos.map(pedido).filter(Boolean);
   const loteAtivo = (l) => l.status !== "concluido";
@@ -344,6 +358,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     try {
       const r = await baixarDoServidor(sess, setor());
       if (!r.ok) return;
+      guardarOrdemDoColetor(r.ordem);
       let mudou = false;
       for (const id of ids) {
         const s = r.pedidos.find((x) => x.id === id), l = pedido(id);
@@ -380,6 +395,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     try {
       const s = setor(), r = await baixarDoServidor(sess, s);
       if (!r.ok || s !== setor() || !podeAtualizarLista()) return;
+      guardarOrdemDoColetor(r.ordem); // v90: vale para os próximos pedidos (o que já começou segue a dele)
       const comFila = new Set(acoesPendentes(sess.login).map((a) => a.dados.pedido));
       const antes = orders.map((o) => o.id);
       ({ pedidos: orders, lotes } = juntarComServidor({ locais: orders, lotesLocais: lotes, doServidor: r.pedidos, comFila }));
@@ -567,7 +583,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     const pr = $("#startPrio");
     pr.className = "tag " + (o.status === "concluido" ? "concluido" : o.status === "andamento" ? "andamento" : prioridade(o) ? "alta" : "");
     pr.textContent = o.status === "concluido" ? "Concluído" : o.status === "andamento" ? "Em separação" : ehAguardando(o) ? "Aguardando · cliente retira" : prioridade(o) ? "Prioridade" : "Normal";
-    $("#startItems").innerHTML = o.itens.map((i) => lineHtml(i)).join("");
+    $("#startItems").innerHTML = rotaDo(o, false).map((k) => lineHtml(o.itens[k])).join("");
     $("#startUndo").hidden = true;
     const go = $("#startGo");
     go.textContent = o.status === "andamento" ? "Continuar separação" : o.status === "concluido" ? "Separar novamente" : "Iniciar separação";
@@ -628,10 +644,11 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     }
     if (o.status === "pendente") {
       o.status = "andamento"; o.inicio = Date.now(); o.operador = user;
+      o.atual = primeiroPendente(o); // v90: o primeiro da caminhada (e congela a ordem para este pedido)
       registrar("separacao.iniciar", { pedido: o.id });
     }
     // começa no primeiro item ainda a separar (pula o que o gestor cortou)
-    if (o.itens[o.atual || 0]?.status !== "pendente") o.atual = Math.max(0, o.itens.findIndex((i) => i.status === "pendente"));
+    if (o.itens[o.atual || 0]?.status !== "pendente") o.atual = primeiroPendente(o);
     current = o; lote = null; save(); closeSheets();
     // todos os itens já resolvidos (saiu do app na hora de ler a doca): vai direto para a doca
     if (!o.itens.some((i) => i.status === "pendente")) { abrirDoca({ pedidos: [o.id], lote: null }); mostrarPedidoDoGestor(); return; }
@@ -679,7 +696,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   const alvo = () => (lote ? parada().end : item().end);
   const dono = () => lote || current;
   const enderecoOk = () => dono().endOk === alvo();
-  const paradas = () => montarParadas(pedidosDoLote(lote), lote.posicoes);
+  const paradas = () => montarParadas(pedidosDoLote(lote), lote.posicoes, criarComparador(ordemDo(lote.id)));
   const parada = () => paradas()[lote.atual];
   const itemDaLinha = (l) => pedido(l.pedido).itens[l.idx];
   // lote: a caixa (pedido) cuja quantidade o separador digita agora. Uma por vez: A, depois B… (v50)
@@ -693,7 +710,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     $("#pickOrder").textContent = nomeDo(o);
     $("#pickClient").textContent = o.cliente;
     $("#pickProgress").style.width = (doneCount(o) / o.itens.length) * 100 + "%";
-    $("#pickStep").textContent = `Item ${o.atual + 1} de ${o.itens.length}` + (i.status === "ok" ? " · confirmado" : i.status === "falta" ? " · falta registrada" : "");
+    $("#pickStep").textContent = `Item ${rotaDo(o).indexOf(o.atual) + 1} de ${o.itens.length}` + (i.status === "ok" ? " · confirmado" : i.status === "falta" ? " · falta registrada" : "");
     desenharEndereco(i.end);
     $("#prodThumb").innerHTML = ICONS[i.tipo] || ICONS.peca;
     $("#prodDesc").textContent = i.desc;
@@ -914,9 +931,11 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   function next() {
     if (lote) return proximaParada(true);
     const o = current;
-    const pend = o.itens.findIndex((x, k) => k > o.atual && x.status === "pendente");
-    const any = pend >= 0 ? pend : o.itens.findIndex((x) => x.status === "pendente");
-    if (any < 0) return abrirDoca({ pedidos: [o.id], lote: null });
+    // v90: o próximo na ORDEM DA CAMINHADA depois do atual; se não houver, o primeiro que ficou para trás
+    const rota = rotaDo(o), aqui = rota.indexOf(o.atual);
+    const pend = rota.find((k, n) => n > aqui && o.itens[k].status === "pendente");
+    const any = pend ?? rota.find((k) => o.itens[k].status === "pendente");
+    if (any == null) return abrirDoca({ pedidos: [o.id], lote: null });
     o.atual = any; save(); renderPick(true);
   }
   function proximaParada(desenhar = false) {
@@ -1018,7 +1037,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       }).join("");
     } else {
       $("#listTitle").textContent = "Itens do pedido";
-      $("#pickItems").innerHTML = current.itens.map((i, k) => lineHtml(i, k, k === current.atual)).join("");
+      $("#pickItems").innerHTML = rotaDo(current).map((k) => lineHtml(current.itens[k], k, k === current.atual)).join("");
     }
     openSheet("sheetList");
   });

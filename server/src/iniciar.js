@@ -5,6 +5,7 @@
 //   porta 3000 → só manda quem chegou pelo endereço antigo para o endereço novo (redirecionamento)
 //   1 vez por dia confere a validade e renova sozinho quando faltar menos de 30 dias, sem desligar.
 // Sem certificado, funciona como antes: HTTP na porta 3000.
+// SEM_HTTPS=1 ignora o certificado (ex.: um segundo servidor de teste no mesmo PC, que não pode usar a porta 443).
 import http from "node:http";
 import { conectar } from "./banco.js";
 import { criarServidor } from "./servidor.js";
@@ -14,7 +15,7 @@ import {
 
 const pool = conectar();
 const porta = Number(process.env.PORTA) || 3000;
-const certificado = lerCertificado();
+const certificado = process.env.SEM_HTTPS === "1" ? null : lerCertificado();
 const app = criarServidor({ pool, registrarLog: true, https: certificado });
 let redirecionador = null;
 

@@ -64,8 +64,9 @@ export async function baixarDoServidor(sessao, setor, buscar = fetch) {
   } catch { return { ok: false, erro: "sem-rede" }; }
   if (r.status === 401) return { ok: false, erro: "sessao-vencida" };
   if (!r.ok) return { ok: false, erro: "servidor" };
-  const { pedidos } = await r.json();
-  return { ok: true, pedidos: pedidos.map(pedidoDoServidor) };
+  const { pedidos, ordem } = await r.json();
+  // v90: a ordem da caminhada (ordem das ruas) vem junto com a lista
+  return { ok: true, pedidos: pedidos.map(pedidoDoServidor), ordem: ordem || [] };
 }
 
 const ms = (iso) => (iso ? Date.parse(iso) : null);
