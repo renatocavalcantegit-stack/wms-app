@@ -4,3 +4,6 @@ playwright-report/
 
 # configuração local do servidor (tem senha)
 server/.env
+
+# certificado HTTPS (tem a chave secreta do servidor)
+server/certificado/

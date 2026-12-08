@@ -155,3 +155,36 @@ function stopCam() {
   stream = null; $("#camView").hidden = true;
 }
 $("#camClose").addEventListener("click", stopCam);
+
+// ---------- botão voltar do Android (v88) ----------
+// No app instalado (e no navegador), o voltar do Android saía da página e recarregava tudo.
+// Agora o app guarda uma "entrada extra" no histórico: o voltar consome essa entrada e o app decide o que fazer,
+// como se a pessoa tivesse tocado na tela: fecha a câmera, fecha o painel aberto ou toca na seta "Voltar"
+// do topo da tela. Na tela inicial (sem seta), o voltar faz o normal: sai.
+// A entrada só é guardada depois de um toque ou tecla: o Chrome ignora entradas criadas sem a pessoa interagir.
+let voltarArmado = false;
+function armarVoltar() {
+  if (voltarArmado) return;
+  voltarArmado = true;
+  history.pushState({ wmsVoltar: true }, "");
+}
+document.addEventListener("pointerdown", armarVoltar, true);
+document.addEventListener("keydown", armarVoltar, true);
+
+function tratarVoltar() {
+  if (!$("#camView").hidden) { stopCam(); return true; }
+  if (!$("#scrim").hidden) {
+    // folha obrigatória (data-fixa): o voltar não fecha, igual ao toque no fundo escuro
+    if (!document.querySelector(".sheet[data-fixa]:not([hidden])")) closeSheets();
+    return true;
+  }
+  const tela = [...$$(".view")].find((v) => !v.hidden);
+  const seta = tela && [...tela.querySelectorAll('[aria-label="Voltar"]')].find((b) => !b.disabled && b.offsetParent !== null);
+  if (seta) { seta.click(); return true; }
+  return false;
+}
+window.addEventListener("popstate", () => {
+  voltarArmado = false;
+  if (tratarVoltar()) armarVoltar();
+  else history.back(); // tela inicial: sai do app
+});

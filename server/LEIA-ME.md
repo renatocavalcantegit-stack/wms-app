@@ -107,21 +107,39 @@ Abra http://localhost:3000 no navegador para usar o app **com o servidor**: o lo
 no servidor e cada ação da separação vai para o banco. A linha embaixo do nome mostra o envio
 ("Tudo enviado", "Enviando…", "Sem rede há X min · N a enviar").
 
-### Obrigatório antes da virada para a produção: HTTPS
+### HTTPS (v88): https://wms.renatoflow.com.br
 
-Em `http://192.168.1.50:3000` o Chrome **não** trata o WMS como app seguro:
-- não oferece "Instalar app" nem abre em tela cheia (o `standalone` do manifest é ignorado);
-- o **service worker não funciona**: se a página recarregar sem Wi-Fi, o coletor mostra o "sem internet" do Chrome
-  (a fila de envio fica guardada no aparelho e não se perde, mas o operador espera a rede voltar).
+Sem HTTPS (em `http://192.168.1.50:3000`) o Chrome **não** trata o WMS como app seguro: não oferece "Instalar app",
+não abre em tela cheia e o **service worker não funciona** (recarregar sem Wi-Fi mostra o "sem internet" do Chrome).
 
-Plano combinado: um endereço `https://wms.renatoflow.com.br` (nome a confirmar) apontando para o IP fixo do servidor,
-DNS na **Cloudflare** com o registro "DNS only" (nuvem cinza), certificado gratuito do Let's Encrypt validado por DNS
-(o servidor não fica aberto para a internet) e renovação automática com um token da Cloudflare que só edita o DNS
-dessa zona (o token fica só no servidor, nunca no chat nem no GitHub). Conferir na instalação se o roteador bloqueia
-nome público apontando para IP interno ("DNS rebinding").
+Como ficou:
+- **Endereço:** `wms.renatoflow.com.br`, registro A na **Cloudflare** apontando para `192.168.1.50`, "DNS only"
+  (nuvem cinza). O roteador resolve esse nome normalmente (conferido: não bloqueia nome público com IP interno).
+- **Certificado:** gratuito do **Let's Encrypt**, validado pelo DNS (`src/certificado.js`): o servidor escreve um
+  registro TXT temporário (`_acme-challenge.wms...`) na Cloudflare, o Let's Encrypt confere e o registro é apagado.
+  O servidor **não** fica aberto para a internet. Vale 90 dias.
+- **Token:** `CLOUDFLARE_TOKEN` no `.env`, um token que **só edita o DNS** de `renatoflow.com.br`
+  (nunca no chat nem no GitHub).
+- **Arquivos:** `server/certificado/` (fora do git: tem a chave secreta do servidor).
 
-Enquanto isso, nos testes: não recarregar a página sem rede. Para testar "abrir o app sem rede" em um coletor,
-dá para ligar em `chrome://flags` a opção "Insecure origins treated as secure" com `http://192.168.1.50:3000`.
+Pedir o certificado (uma vez; depois o servidor renova sozinho):
+
+```bash
+npm run certificado -- --teste   # ambiente de TESTE do Let's Encrypt: confere que tudo funciona
+npm run certificado              # o de verdade
+```
+
+Com o certificado na pasta, o `npm run iniciar` liga:
+- **porta 443** (`PORTA_HTTPS`): o app em `https://wms.renatoflow.com.br`;
+- **porta 3000** (`PORTA`): só redireciona quem abrir o endereço antigo para o novo;
+- **renovação automática:** ao ligar e a cada 24 h confere a validade; faltando menos de 30 dias, pede outro e troca
+  sem desligar. Se falhar, registra o erro no log e tenta no dia seguinte.
+
+Sem certificado, nada muda: HTTP na porta 3000. No **Firewall do Windows** é preciso liberar a porta **443**
+(perfil Privada). O IP `192.168.1.50` deve ser **reservado** no roteador (DHCP), senão o nome aponta para o lugar errado.
+
+Trocar de endereço muda a "origem" do app: os dados guardados no coletor (sessão, fila) ficam no endereço antigo.
+Por isso a troca é feita com a fila de todos os coletores vazia (combinado: recomeçar os testes do zero).
 
 Como o app sabe que tem servidor? Ele lê o `modo.json`. No GitHub Pages é o arquivo do repositório
 (`{ "servidor": false }`, modo demonstração); este servidor responde `{ "servidor": true }`.
@@ -193,7 +211,7 @@ Disco morre, Windows corrompe, vírus criptografa. Sem backup, o estoque e o his
 
 ### 4. Segurança
 
-- [ ] **HTTPS** (seção acima, "Obrigatório antes da virada").
+- [ ] **HTTPS** (seção acima, "HTTPS (v88)"): certificado pedido, porta 443 liberada, IP reservado no roteador.
 - [ ] **Nada aberto para a internet.** O servidor só é alcançado pela rede interna. Não criar redirecionamento
   de porta no roteador. (O `host: "0.0.0.0"` do `src/iniciar.js` quer dizer "toda a rede local", o que é certo
   para os coletores; quem fecha a porta para fora é o roteador.)

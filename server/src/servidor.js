@@ -16,8 +16,9 @@ import { rotasDoEstoque } from "./rotas-api/estoque.js";
 import { rotasDasImpressoras } from "./rotas-api/impressoras.js";
 import { rotasDasTelas } from "./telas.js";
 
-export function criarServidor({ pool, registrarLog = false }) {
-  const app = Fastify({ logger: registrarLog });
+// https = { key, cert }: o servidor fala HTTPS (v88; ver certificado.js). Sem ele, HTTP como antes (e nos testes).
+export function criarServidor({ pool, registrarLog = false, https = null }) {
+  const app = Fastify({ logger: registrarLog, ...(https ? { https } : {}) });
   const tempoReal = criarCanalTempoReal();
 
   // Rotas protegidas usam esta verificação antes de rodar. O token vem no cabeçalho

@@ -8,9 +8,11 @@
     "semear": "node --env-file=.env db/semear.js",
     "iniciar": "node --env-file=.env src/iniciar.js",
     "dev": "node --env-file=.env --watch src/iniciar.js",
-    "test": "node --env-file=.env --test --test-concurrency=1"
+    "test": "node --env-file=.env --test --test-concurrency=1",
+    "certificado": "node --env-file=.env src/pedir-certificado.js"
   },
   "dependencies": {
+    "acme-client": "^5.4.0",
     "fastify": "^5.6.0",
     "pg": "^8.16.0"
   }
