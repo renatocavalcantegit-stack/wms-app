@@ -494,6 +494,25 @@ Plano aprovado em 07/12/2026. Migração 016: o movimento ganha o tipo `transfer
   da v86 continuam como saldo solto; o que fazer quando a separação tirar de um endereço com volume fica para a
   entrega da baixa da separação no servidor.
 
+## Carga: conferência em lote de várias notas (v87)
+
+Desenho aprovado em 08/12/2026. Migração 018: tabela `cargas_entrada`, `notas_entrada.carga_id` e `volumes_entrada.carga_id`.
+
+- **Montar e desfazer** (só o gestor de estoque): `POST /api/estoque/cargas` `{ notas: [ids] }` e
+  `DELETE /api/estoque/cargas/:id`. Regra `validarCarga`: pelo menos 2 notas de compra, em aberto, sem nada conferido
+  e fora de outra carga; tudo ou nada. Desfazer só enquanto nenhuma nota da carga tem conferência.
+- **Lista da Entrada**: as notas da carga vêm juntas (`carga`, `notasNaCarga`); a tela desenha a linha da carga.
+- **Coletor**: `GET /api/recepcao/notas` traz `cargas: [{ id, notas }]`. A carga é conferida como uma nota só
+  (`notaDaCarga`: a soma dos itens). As ações são as mesmas da nota, com `{ carga: 12 }` no lugar de `{ nota }`:
+  `recepcao.conferir`, `recepcao.enderecarVolume` e `recepcao.finalizar`.
+- **Repartição** (`distribuirNaCarga`): a nota mais antiga primeiro (data, depois id), até o pendente de cada uma.
+  Cada parte é um recebimento comum da nota dela; o `acao_id` fica só na primeira parte (basta para o coletor saber
+  que o servidor já tem). Acima do pendente da carga inteira: recusada inteira.
+- **Volume da carga**: pode misturar notas. `volumes_entrada.nota_id` = a primeira nota que recebeu produto dele;
+  cada recebimento continua ligado à nota dele. No detalhe de cada nota o volume aparece só com os produtos dela.
+- **Finalizar carga** = finalizar cada nota; a divergência e o armazenamento continuam por nota.
+- Testes: `testes/carga.test.js` (servidor) e `../testes/carga.test.js` (regras).
+
 ## Observação do pedido (v76)
 
 O texto que o vendedor escreve no pedido do Sankhya chega em `pedidos.observacao_pedido` (migração `010`).

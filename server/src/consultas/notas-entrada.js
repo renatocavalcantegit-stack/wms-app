@@ -6,7 +6,10 @@
 // em notas_entrada (recalculados pela regra statusDaNota a cada mudança, na mesma transação), então a lista
 // nunca precisa ler todas as notas com os itens para saber o status.
 import { emTransacao } from "../banco.js";
-import { statusDaNota, separarNotasImportadas, TIPO_DEVOLUCAO, cadastrosDasNotas, notaSemCadastro } from "../../../compartilhado/regras/recebimento.js";
+import {
+  statusDaNota, separarNotasImportadas, TIPO_DEVOLUCAO, cadastrosDasNotas, notaSemCadastro, validarCarga, validarDesfazerCarga,
+  MSG_CARGA_NAO_ENCONTRADA, numeroDaCarga,
+} from "../../../compartilhado/regras/recebimento.js";
 import { importacaoDeNotas } from "../../../js/demo-dados.js";
 
 // a regra recusou (nota não existe, nada pendente...): a mensagem vai para a tela
@@ -21,10 +24,11 @@ export const POR_PAGINA = [10, 20, 30, 50];
 // nota: { id, numero, tipo, fornecedor: { codigo, nome }, data: "AAAA-MM-DD", finalizada, pedido, itens: [{ produto, qtd }] }
 // conferencias: [{ id, notaId, produto, qtd, docaId, dia, armazenado, cancelado, volumes: [códigos] }]
 export const COLUNAS_DA_NOTA = `n.id, n.numero, n.tipo, n.fornecedor_codigo, n.fornecedor_nome, to_char(n.data, 'YYYY-MM-DD') AS data,
-  n.finalizada, n.pedido, n.status_conferencia, n.status_divergencia, n.status_armazenamento, n.avisos`;
+  n.finalizada, n.pedido, n.status_conferencia, n.status_divergencia, n.status_armazenamento, n.avisos, n.carga_id`;
+// v87: carga = o id da carga da nota (null = nota avulsa)
 export const notaDaLinha = (r, itens = []) => ({
   id: r.id, numero: r.numero, tipo: r.tipo, fornecedor: { codigo: r.fornecedor_codigo, nome: r.fornecedor_nome },
-  data: r.data, finalizada: r.finalizada, pedido: r.pedido, itens, avisos: r.avisos,
+  data: r.data, finalizada: r.finalizada, pedido: r.pedido, itens, avisos: r.avisos, carga: r.carga_id ?? null,
   status: { conferencia: r.status_conferencia, divergencia: r.status_divergencia, armazenamento: r.status_armazenamento },
 });
 
@@ -49,15 +53,17 @@ export async function lerConferenciasDasNotas(conexao, notaIds) {
 }
 
 // v80: os volumes (palete ou caixa) já endereçados das notas, com os produtos de cada um
-// [{ codigo, tipo, notaId, docaId, dia, acaoId, usuario, feitoEm, itens: [{ produto, qtd }] }]
+// [{ codigo, tipo, notaId, carga, docaId, dia, acaoId, usuario, feitoEm, itens: [{ produto, qtd }] }]
+// v87: o volume de uma carga pode misturar notas: aparece em cada nota que tem produto nele, só com os produtos dela
 export async function lerVolumesDasNotas(conexao, notaIds) {
   const { rows } = await conexao.query(
-    `SELECT v.codigo, v.tipo, v.nota_id AS "notaId", v.doca_id AS "docaId", to_char(v.dia, 'YYYY-MM-DD') AS dia,
+    `SELECT v.codigo, v.tipo, v.nota_id AS "notaId", v.carga_id AS carga, v.doca_id AS "docaId", to_char(v.dia, 'YYYY-MM-DD') AS dia,
             v.acao_id AS "acaoId", coalesce(u.nome, v.usuario) AS usuario, v.feito_em AS "feitoEm",
             coalesce((SELECT json_agg(json_build_object('produto', r.produto, 'qtd', r.qtd) ORDER BY r.id)
-                        FROM recebimentos r WHERE r.volume_codigo = v.codigo), '[]') AS itens
+                        FROM recebimentos r WHERE r.volume_codigo = v.codigo AND r.nota_id = ANY($1)), '[]') AS itens
        FROM volumes_entrada v LEFT JOIN usuarios u ON u.login = v.usuario
-      WHERE v.nota_id = ANY($1) ORDER BY v.feito_em, v.codigo`,
+      WHERE v.nota_id = ANY($1) OR EXISTS (SELECT 1 FROM recebimentos r WHERE r.volume_codigo = v.codigo AND r.nota_id = ANY($1))
+      ORDER BY v.feito_em, v.codigo`,
     [notaIds],
   );
   return rows.map((v) => ({ ...v, itens: v.itens.map((i) => ({ produto: i.produto, qtd: Number(i.qtd) })) }));
@@ -117,10 +123,13 @@ export async function listarNotas(pool, filtros = {}, pagina = 1, porPagina = 20
   const total = (await pool.query(`SELECT count(*)::int AS n FROM notas_entrada n ${onde}`, valores)).rows[0].n;
   const paginas = Math.max(1, Math.ceil(total / porPagina));
   const atual = Math.min(Math.max(1, pagina), paginas);
+  // v87: as notas de uma carga ficam juntas na lista (a data da carga é a da nota mais nova dela)
   const { rows } = await pool.query(
-    `SELECT ${COLUNAS_DA_NOTA}, (SELECT count(*)::int FROM notas_entrada_itens i WHERE i.nota_id = n.id) AS produtos
+    `SELECT ${COLUNAS_DA_NOTA}, (SELECT count(*)::int FROM notas_entrada_itens i WHERE i.nota_id = n.id) AS produtos,
+            (SELECT count(*)::int FROM notas_entrada x WHERE x.carga_id = n.carga_id) AS notas_na_carga
        FROM notas_entrada n ${onde}
-      ORDER BY n.data DESC, n.id DESC
+      ORDER BY coalesce((SELECT max(x.data) FROM notas_entrada x WHERE x.carga_id = n.carga_id), n.data) DESC,
+               n.carga_id DESC NULLS LAST, n.data, n.id
       LIMIT ${valor(porPagina)} OFFSET ${valor((atual - 1) * porPagina)}`,
     valores,
   );
@@ -134,7 +143,10 @@ export async function listarNotas(pool, filtros = {}, pagina = 1, porPagina = 20
             count(*) FILTER (WHERE status_armazenamento = 'armazenado')::int AS armazenado
        FROM notas_entrada`,
   )).rows[0];
-  return { notas: rows.map((r) => ({ ...notaDaLinha(r), produtos: r.produtos })), total, pagina: atual, porPagina, contagens };
+  return {
+    notas: rows.map((r) => ({ ...notaDaLinha(r), produtos: r.produtos, ...(r.carga_id ? { notasNaCarga: r.notas_na_carga } : {}) })),
+    total, pagina: atual, porPagina, contagens,
+  };
 }
 
 // ---------- detalhe ----------
@@ -163,12 +175,46 @@ export async function detalheDaNota(pool, id) {
     `SELECT a.tipo, coalesce(u.nome, a.login) AS quem, a.feita_em AS quando, a.motivo, a.dados->>'produto' AS produto, a.dados->>'qtd' AS qtd,
             a.dados->>'volume' AS volume
        FROM acoes_recebidas a LEFT JOIN usuarios u ON u.login = a.login
-      WHERE a.tipo LIKE 'recepcao.%' AND a.dados->>'nota' = $1::text AND a.resultado <> 'aplicada'
+      WHERE a.tipo LIKE 'recepcao.%' AND a.resultado <> 'aplicada'
+        AND (a.dados->>'nota' = $1::text OR ($2::int IS NOT NULL AND a.dados->>'carga' = $2::text))
       ORDER BY a.feita_em`,
-    [id],
+    [id, nota.carga],
   )).rows;
   const volumesEntrada = await lerVolumesDasNotas(pool, [id]); // v80: os volumes (palete ou caixa) da nota
   return { nota, conferencias, volumes, produtos, docas, recusas, volumesEntrada };
+}
+
+// ---------- carga (v87): várias notas conferidas de uma vez no coletor ----------
+// O gestor junta as notas (regra validarCarga: pelo menos 2, de compra, em aberto, sem nada conferido, fora de
+// outra carga). Tudo ou nada: se uma nota não pode entrar, nenhuma entra. Devolve { carga: { id, numero, notas } }.
+async function lerNotasTravadas(c, ids) {
+  // FOR UPDATE na ordem do id: dois gestores (ou o coletor) mexendo nas mesmas notas esperam um ao outro
+  const travadas = (await c.query("SELECT id FROM notas_entrada WHERE id = ANY($1) ORDER BY id FOR UPDATE", [ids])).rows.map((r) => r.id);
+  const notas = [];
+  for (const id of ids) notas.push(travadas.includes(id) ? await lerNota(c, id) : null);
+  return notas;
+}
+export async function montarCarga(pool, { notas: ids, login }) {
+  return emTransacao(pool, async (c) => {
+    const notas = await lerNotasTravadas(c, ids);
+    const erro = validarCarga(notas, notas.some((n) => !n) ? [] : await lerConferenciasDasNotas(c, ids));
+    if (erro) throw new ErroDaNota(erro);
+    const { id } = (await c.query("INSERT INTO cargas_entrada (criada_por) VALUES ($1) RETURNING id", [login])).rows[0];
+    await c.query("UPDATE notas_entrada SET carga_id = $1 WHERE id = ANY($2)", [id, ids]);
+    return { carga: { id, numero: numeroDaCarga(id), notas: ids } };
+  });
+}
+// desfaz a carga enquanto nada foi conferido: as notas voltam a ser avulsas
+export async function desfazerCarga(pool, cargaId) {
+  return emTransacao(pool, async (c) => {
+    const ids = (await c.query("SELECT id FROM notas_entrada WHERE carga_id = $1 ORDER BY id", [cargaId])).rows.map((r) => r.id);
+    if (!ids.length) throw new ErroDaNota(MSG_CARGA_NAO_ENCONTRADA, 404);
+    const notas = await lerNotasTravadas(c, ids);
+    const erro = validarDesfazerCarga(notas, await lerConferenciasDasNotas(c, ids));
+    if (erro) throw new ErroDaNota(erro);
+    await c.query("DELETE FROM cargas_entrada WHERE id = $1", [cargaId]); // as notas ficam sem carga (ON DELETE SET NULL)
+    return { ok: true };
+  });
 }
 
 // ---------- cancelar pendente ----------

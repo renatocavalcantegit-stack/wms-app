@@ -9,6 +9,7 @@ import {
   validarDoca, validarConferencia, validarArmazenamento, distribuirArmazenamento, pendenteNaDoca, pendenteDaConferencia,
   codigoDoVolume, separarNotasImportadas, TIPO_DEVOLUCAO, numeroDaDevolucao, cadastrosDasNotas, notaSemCadastro,
   validarVolume, msgVolumeRepetido, volumesPendentesNaDoca, validarVolumeParaArmazenar,
+  validarCarga, validarDesfazerCarga, notaDaCarga, conferenciasDaCarga, distribuirNaCarga, MSG_CARGA_NAO_ENCONTRADA, ehCarga,
 } from "../../compartilhado/regras/recebimento.js";
 
 // dia de hoje no formato AAAA-MM-DD (é a "data de armazenagem" da conferência)
@@ -25,13 +26,76 @@ export function notaPorNumero(db, numero) {
 export const volumesDoItem = (db, notaId, produto) => db.volumes.filter((v) => v.notaId === notaId && v.produto === produto);
 export const volumePorCodigo = (db, codigo) => db.volumes.find((v) => v.codigo === codigo) || null;
 
+// ---------- carga (v87): várias notas conferidas de uma vez ----------
+// db.cargas = [{ id, notas: [ids], criadaEm }] · cada nota da carga guarda nota.carga = id
+const cargaPorNumero = (db, numero) => (db.cargas || []).find((c) => `C-${c.id}` === numero) || null;
+// a "nota" que a tela confere: a nota mesmo ou, para "C-12", a carga (soma das notas)
+function notaOuCarga(db, notaId) {
+  if (typeof notaId === "string" && notaId.startsWith("C-")) {
+    const carga = cargaPorNumero(db, notaId);
+    return carga ? notaDaCarga(carga, db.notas) : null;
+  }
+  return notaPorId(db, notaId);
+}
+// o gestor junta as notas numa carga. Devolve { ok, carga } ou { ok: false, msg }
+export function montarCarga(notaIds) {
+  const db = lerEstoque();
+  db.cargas ||= [];
+  const notas = notaIds.map((id) => notaPorId(db, id));
+  const erro = validarCarga(notas, db.conferencias);
+  if (erro) return { ok: false, msg: erro };
+  db.proximoId.carga ||= db.cargas.reduce((m, c) => Math.max(m, c.id + 1), 1);
+  const carga = { id: db.proximoId.carga++, notas: notas.map((n) => n.id), criadaEm: new Date().toISOString() };
+  db.cargas.push(carga);
+  for (const n of notas) n.carga = carga.id;
+  gravarEstoque(db);
+  return { ok: true, carga };
+}
+// desfaz a carga (enquanto nada foi conferido): as notas voltam a ser conferidas uma a uma
+export function desfazerCarga(cargaId) {
+  const db = lerEstoque();
+  const carga = (db.cargas || []).find((c) => c.id === cargaId);
+  if (!carga) return { ok: false, msg: MSG_CARGA_NAO_ENCONTRADA };
+  const notas = db.notas.filter((n) => carga.notas.includes(n.id));
+  const erro = validarDesfazerCarga(notas, db.conferencias);
+  if (erro) return { ok: false, msg: erro };
+  for (const n of notas) delete n.carga;
+  db.cargas = db.cargas.filter((c) => c !== carga);
+  gravarEstoque(db);
+  return { ok: true };
+}
+
+// grava uma conferência (com o saldo na doca e o movimento) na nota de verdade
+function gravarConferencia(db, nota, { produto, qtd, docaId, dia, volume = null }) {
+  const c = { id: db.proximoId.conferencia++, notaId: nota.id, produto, qtd, docaId, dia, armazenado: 0, cancelado: 0, volumes: [], ...(volume ? { volume } : {}) };
+  db.conferencias.push(c);
+  // o estoque entra a cada produto conferido, não só ao finalizar a nota
+  somarSaldo(db, docaId, produto, qtd);
+  registrarMovimento(db, { tipo: "recebimento", produto, qtd, destino: docaId, nota: nota.numero });
+  return c;
+}
+
 // ---------- conferência ----------
 // confirma uma quantidade de um produto da nota, na doca lida.
 // Soma ao conferido, põe o saldo na doca na hora e gera os volumes (com as etiquetas).
+// v87: notaId "C-12" confere a carga: a quantidade é repartida entre as notas dela (a mais antiga primeiro).
 // Devolve { ok, conferencia, volumes } ou { ok: false, msg }.
 export function conferir({ notaId, produto, qtd, volumes, docaId }) {
   const db = lerEstoque();
-  const nota = notaPorId(db, notaId);
+  const nota = notaOuCarga(db, notaId);
+  if (!nota) return { ok: false, msg: "Nota não encontrada." };
+  if (ehCarga(nota)) {
+    const erroDoca = validarDoca(enderecoPorId(db, docaId), nota);
+    if (erroDoca) return { ok: false, msg: erroDoca };
+    const erro = validarConferencia(nota, { produto, qtd, volumes: 0 }, conferenciasDaCarga(nota, db.conferencias));
+    if (erro) return { ok: false, msg: erro };
+    const dia = hoje();
+    for (const parte of distribuirNaCarga(nota, produto, qtd, db.conferencias)) {
+      gravarConferencia(db, notaPorId(db, parte.notaId), { produto, qtd: parte.qtd, docaId, dia });
+    }
+    gravarEstoque(db);
+    return { ok: true, volumes: [] };
+  }
   const erroDoca = validarDoca(enderecoPorId(db, docaId), nota);
   if (erroDoca) return { ok: false, msg: erroDoca };
   const erro = validarConferencia(nota, { produto, qtd, volumes }, db.conferencias);
@@ -55,33 +119,40 @@ export function conferir({ notaId, produto, qtd, volumes, docaId }) {
 // v80: endereça o volume inteiro (palete ou caixa) na doca: uma conferência por produto (com o código do volume),
 // o saldo na doca e o movimento. Recusado inteiro se qualquer produto não passar. Devolve { ok } ou { ok: false, msg }.
 export const volumesEntradaDaNota = (db, notaId) => (db.volumesEntrada || []).filter((v) => v.notaId === notaId);
+// v87: na carga, cada produto do volume é repartido entre as notas (o volume pode misturar notas); o volume fica
+// com a primeira nota que recebeu produto dele (notaId) e com a carga.
 export function enderecarVolume({ notaId, codigo, tipo, docaId, itens }) {
   const db = lerEstoque();
-  const nota = notaPorId(db, notaId);
+  const nota = notaOuCarga(db, notaId);
+  if (!nota) return { ok: false, msg: "Nota não encontrada." };
   const erroDoca = validarDoca(enderecoPorId(db, docaId), nota);
   if (erroDoca) return { ok: false, msg: erroDoca };
   const lista = itens.map((i) => ({ produto: i.produto, qtd: lerQuantidade(i.qtd) }));
-  const erro = validarVolume(nota, { tipo, itens: lista }, db.conferencias);
+  const erro = validarVolume(nota, { tipo, itens: lista }, ehCarga(nota) ? conferenciasDaCarga(nota, db.conferencias) : db.conferencias);
   if (erro) return { ok: false, msg: erro };
   db.volumesEntrada ||= [];
   if (db.volumesEntrada.some((v) => v.codigo === codigo)) return { ok: false, msg: msgVolumeRepetido(codigo) };
   const dia = hoje();
+  const notasDoVolume = [];
   for (const i of lista) {
-    db.conferencias.push({ id: db.proximoId.conferencia++, notaId, produto: i.produto, qtd: i.qtd, docaId, dia, armazenado: 0, cancelado: 0, volumes: [], volume: codigo });
-    somarSaldo(db, docaId, i.produto, i.qtd);
-    registrarMovimento(db, { tipo: "recebimento", produto: i.produto, qtd: i.qtd, destino: docaId, nota: nota.numero });
+    const partes = ehCarga(nota) ? distribuirNaCarga(nota, i.produto, i.qtd, db.conferencias) : [{ notaId: nota.id, qtd: i.qtd }];
+    for (const p of partes) {
+      gravarConferencia(db, notaPorId(db, p.notaId), { produto: i.produto, qtd: p.qtd, docaId, dia, volume: codigo });
+      notasDoVolume.push(p.notaId);
+    }
   }
-  db.volumesEntrada.push({ codigo, tipo, notaId, docaId, dia, itens: lista });
+  db.volumesEntrada.push({ codigo, tipo, notaId: notasDoVolume[0] ?? nota.id, ...(ehCarga(nota) ? { carga: nota.carga } : {}), docaId, dia, itens: lista });
   gravarEstoque(db);
   return { ok: true };
 }
 
 // finaliza a nota: não recebe mais conferências e não reabre. O que faltou vira divergência.
+// v87: "C-12" finaliza todas as notas da carga (a divergência continua sendo de cada nota)
 export function finalizarNota(notaId) {
   const db = lerEstoque();
-  const nota = notaPorId(db, notaId);
+  const nota = notaOuCarga(db, notaId);
   if (!nota || nota.finalizada) return { ok: false };
-  nota.finalizada = true;
+  for (const n of ehCarga(nota) ? nota.notas : [nota]) notaPorId(db, n.id).finalizada = true;
   gravarEstoque(db);
   return { ok: true };
 }
@@ -235,11 +306,11 @@ export function importarNotasDoErp() {
 // A lista vem filtrada e paginada pelo servidor (nunca todas as notas de uma vez).
 // Cada função devolve { ok: true, ... } ou { ok: false, erro } (erro já é a frase para mostrar ao gestor).
 const ERRO_DE_REDE = "Sem conexão com o servidor. Confira a rede e tente de novo.";
-async function chamarServidor(sessao, url, corpo, buscar = fetch) {
+async function chamarServidor(sessao, url, corpo, buscar = fetch, metodo = corpo ? "POST" : "GET") {
   let r;
   try {
     r = await buscar(url, {
-      method: corpo ? "POST" : "GET", cache: "no-store",
+      method: metodo, cache: "no-store",
       headers: { authorization: `Bearer ${sessao.token}`, ...(corpo ? { "content-type": "application/json" } : {}) },
       body: corpo ? JSON.stringify(corpo) : undefined,
     });
@@ -260,6 +331,10 @@ export const buscarNotaNoServidor = (sessao, id, buscar) => chamarServidor(sessa
 export const cancelarPendenteNoServidor = (sessao, id, produto, buscar) =>
   chamarServidor(sessao, `api/estoque/notas/${encodeURIComponent(id)}/cancelar-pendente`, { produto }, buscar);
 export const importarNotasNoServidor = (sessao, buscar) => chamarServidor(sessao, "api/estoque/notas/importar", {}, buscar);
+// v87: montar a carga ({ carga: { id, numero, notas } }) e desfazer
+export const montarCargaNoServidor = (sessao, notas, buscar) => chamarServidor(sessao, "api/estoque/cargas", { notas }, buscar);
+export const desfazerCargaNoServidor = (sessao, id, buscar) =>
+  chamarServidor(sessao, `api/estoque/cargas/${encodeURIComponent(id)}`, null, buscar, "DELETE");
 // avisa quando outra tela mudou as notas (canal de tempo real do servidor, evento "estoque")
 export function ouvirNotas(sessao, aoAvisar) {
   const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);

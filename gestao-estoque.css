@@ -209,3 +209,16 @@ tr.ge-erro .ge-num-in { border-color: var(--red); background: var(--red-soft); }
 .ge-prn-op:hover { border-color: var(--ink-3); }
 .ge-prn-op:disabled { opacity: .5; }
 .ge-prn-op small { color: var(--ink-3); font-weight: 600; }
+
+/* v87: Montar carga — marcar as notas, a linha da carga e as notas dentro dela */
+.ge-marca { width: 18px; height: 18px; border: 1.5px solid var(--ink-3); border-radius: 5px; background: #fff; display: inline-grid; place-items: center; vertical-align: middle; }
+.ge-marca:hover { border-color: var(--ink); }
+.ge-marca.on { background: var(--ink); border-color: var(--ink); }
+.ge-marca.on::after { content: ""; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+.ge-seta { width: 24px; height: 24px; border-radius: 6px; font-size: 12px; color: var(--ink-2); transition: transform .15s; }
+.ge-seta:hover { background: var(--bg); }
+.ge-seta.on { transform: rotate(90deg); }
+.ge-tab tr.ge-carga td { background: #FAFAFB; font-weight: 600; }
+.ge-tab tr.ge-carga .ge-nf { font-weight: 800; font-size: 13.5px; padding: 0; color: var(--ink); }
+.ge-tab tr.ge-carga-nota td:nth-child(2) { padding-left: 28px; }
+.ge-tab tr.ge-carga-nota td:first-child { box-shadow: inset 3px 0 0 var(--ink); }

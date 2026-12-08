@@ -20,7 +20,7 @@ import { proximosCodigosDeVolume, restaurarVolume } from "./recepcao-volumes.js"
 import { lerQuantidade, arredondarQtd } from "../../compartilhado/regras/quantidade.js";
 import {
   validarDoca, validarConferencia, validarVolume, rotuloDaNota, validarDocaDeArmazenamento, validarArmazenamento, distribuirArmazenamento,
-  pendenteNaDoca, volumesPendentesNaDoca, validarVolumeParaArmazenar,
+  pendenteNaDoca, volumesPendentesNaDoca, validarVolumeParaArmazenar, notaDaCarga, conferenciasDaCarga, distribuirNaCarga, ehCarga,
 } from "../../compartilhado/regras/recebimento.js";
 import { lerEnderecosDoColetor } from "./enderecos-coletor.js";
 
@@ -33,7 +33,7 @@ export const BAIXAR_A_CADA_MS = 30_000;
 // servidor ainda não contou que aplicou
 const VAZIO_ARMAZENAR = { conferencias: [], volumes: [], notas: [], associacoes: [] };
 const VAZIO = {
-  baixadoEm: null, notas: [], conferencias: [], produtos: [], embalagens: [], docas: [], volumes: [], locais: [], finalizadas: [],
+  baixadoEm: null, notas: [], cargas: [], conferencias: [], produtos: [], embalagens: [], docas: [], volumes: [], locais: [], finalizadas: [],
   armazenar: VAZIO_ARMAZENAR, armazenados: [],
 };
 function ler() {
@@ -56,6 +56,7 @@ export function lerRecepcao() {
   const conferencias = abaterArmazenados([...d.conferencias, ...arm.conferencias.filter((c) => !ja.has(c.id)), ...d.locais], d.armazenados);
   return {
     notas: d.notas.map((n) => (fechadas.has(n.id) ? { ...n, finalizada: true } : n)),
+    cargas: d.cargas || [], // v87: [{ id, notas: [ids] }] das notas em aberto (a tela junta numa "nota" só)
     conferencias,
     produtos: d.produtos, embalagens: d.embalagens, enderecos: enderecosComDocas(d.docas), baixadoEm: d.baixadoEm,
     volumesEntrada: [...d.volumes, ...volumesDosLocais(d.locais)],
@@ -86,7 +87,8 @@ function abaterArmazenados(conferencias, armazenados) {
 function volumesDosLocais(locais) {
   const porVolume = new Map();
   for (const l of locais.filter((x) => x.volume)) {
-    const v = porVolume.get(l.volume) || { codigo: l.volume, tipo: l.tipoVolume, notaId: l.notaId, docaId: l.docaId, dia: l.dia, acaoId: l.acaoId, itens: [], aCaminho: true };
+    // v87: o volume da carga volta para a carga ("C-12"), não para a nota da primeira parte
+    const v = porVolume.get(l.volume) || { codigo: l.volume, tipo: l.tipoVolume, notaId: l.cargaTela || l.notaId, docaId: l.docaId, dia: l.dia, acaoId: l.acaoId, itens: [], aCaminho: true };
     v.itens.push({ produto: l.produto, qtd: l.qtd });
     porVolume.set(l.volume, v);
   }
@@ -128,7 +130,7 @@ export async function baixarNotas(sessao, buscar = fetch) {
   const { aplicadas: _, ...armazenar } = s.armazenar || VAZIO_ARMAZENAR;
   gravar({
     baixadoEm: new Date().toISOString(),
-    notas: s.notas, conferencias: s.conferencias, produtos: s.produtos, embalagens: s.embalagens, docas: s.docas, volumes,
+    notas: s.notas, cargas: s.cargas || [], conferencias: s.conferencias, produtos: s.produtos, embalagens: s.embalagens, docas: s.docas, volumes,
     locais: d.locais.map((l) => manter(l, noServidor.has(l.acaoId))).filter(Boolean),
     finalizadas: d.finalizadas.map((f) => manter(f, false)).filter(Boolean),
     armazenar, armazenados: d.armazenados.map(manterArmazenado).filter(Boolean),
@@ -141,10 +143,38 @@ const hoje = () => new Date().toLocaleDateString("sv");
 
 // confirma uma quantidade de um produto da nota, na doca lida (as mesmas regras do servidor).
 // Devolve { ok, conferencia, volumes } (volumes no formato da etiqueta) ou { ok: false, msg }.
+// a "nota" que a tela confere: a nota mesmo ou, para "C-12", a carga (soma das notas dela)
+function notaOuCarga(db, notaId) {
+  if (typeof notaId === "string" && notaId.startsWith("C-")) {
+    const carga = db.cargas.find((c) => `C-${c.id}` === notaId);
+    return carga ? notaDaCarga(carga, db.notas) : null;
+  }
+  return db.notas.find((n) => n.id === notaId) || null;
+}
+
+// v87: a carga entra na fila como UMA ação ({ carga: 12 }); o servidor reparte entre as notas. Aqui a repartição é
+// feita do mesmo jeito só para a cópia local (uma conferência local por nota, todas com a mesma ação).
+function conferirCargaNaFila(sessao, db, nota, { produto, qtd, docaId }) {
+  const erroDoca = validarDoca(db.enderecos.find((e) => e.id === docaId) || null, nota);
+  if (erroDoca) return { ok: false, msg: erroDoca };
+  const erro = validarConferencia(nota, { produto, qtd, volumes: 0 }, conferenciasDaCarga(nota, db.conferencias));
+  if (erro) return { ok: false, msg: erro };
+  const quantidade = lerQuantidade(qtd), dia = hoje();
+  const acao = enfileirar(sessao.login, "recepcao.conferir",
+    { carga: nota.carga, rotulo: rotuloDaNota(nota), produto, qtd: quantidade, doca: docaId, volumes: [], dia });
+  const locais = distribuirNaCarga(nota, produto, quantidade, db.conferencias).map((p, k) => ({
+    id: `local-${acao.id}-${k}`, acaoId: acao.id, notaId: p.notaId, produto, qtd: p.qtd, docaId, dia, armazenado: 0, cancelado: 0, volumes: [],
+  }));
+  const d = ler();
+  gravar({ ...d, locais: [...d.locais, ...locais] });
+  return { ok: true, volumes: [] };
+}
+
 export function conferirNaFila(sessao, { notaId, produto, qtd, volumes, docaId }) {
   const db = lerRecepcao();
-  const nota = db.notas.find((n) => n.id === notaId);
+  const nota = notaOuCarga(db, notaId);
   if (!nota) return { ok: false, msg: "Nota não encontrada." };
+  if (ehCarga(nota)) return conferirCargaNaFila(sessao, db, nota, { produto, qtd, docaId });
   const erroDoca = validarDoca(db.enderecos.find((e) => e.id === docaId) || null, nota);
   if (erroDoca) return { ok: false, msg: erroDoca };
   const erro = validarConferencia(nota, { produto, qtd, volumes }, db.conferencias);
@@ -161,21 +191,29 @@ export function conferirNaFila(sessao, { notaId, produto, qtd, volumes, docaId }
 
 // v80: endereça o volume inteiro (palete ou caixa) na doca lida: entra na fila como UMA ação; os produtos dele
 // somam na cópia local (com o código do volume) até o servidor mostrar o volume. Devolve { ok } ou { ok: false, msg }.
+// v87: na carga ({ carga: 12 }) cada produto é repartido entre as notas; a cópia local reparte do mesmo jeito.
 export function enderecarVolumeNaFila(sessao, { notaId, codigo, tipo, docaId, itens }) {
   const db = lerRecepcao();
-  const nota = db.notas.find((n) => n.id === notaId);
+  const nota = notaOuCarga(db, notaId);
   if (!nota) return { ok: false, msg: "Nota não encontrada." };
   const erroDoca = validarDoca(db.enderecos.find((e) => e.id === docaId) || null, nota);
   if (erroDoca) return { ok: false, msg: erroDoca };
   const lista = itens.map((i) => ({ produto: i.produto, qtd: lerQuantidade(i.qtd) }));
-  const erro = validarVolume(nota, { tipo, itens: lista }, db.conferencias);
+  const erro = validarVolume(nota, { tipo, itens: lista }, ehCarga(nota) ? conferenciasDaCarga(nota, db.conferencias) : db.conferencias);
   if (erro) return { ok: false, msg: erro };
   const dia = hoje();
   const acao = enfileirar(sessao.login, "recepcao.enderecarVolume",
-    { nota: notaId, rotulo: rotuloDaNota(nota), volume: codigo, tipo, doca: docaId, itens: lista, dia });
-  const locais = lista.map((i, k) => ({
-    id: `local-${acao.id}-${k}`, acaoId: acao.id, notaId, produto: i.produto, qtd: i.qtd, docaId, dia,
-    armazenado: 0, cancelado: 0, volumes: [], volume: codigo, tipoVolume: tipo,
+    { ...(ehCarga(nota) ? { carga: nota.carga } : { nota: notaId }), rotulo: rotuloDaNota(nota), volume: codigo, tipo, doca: docaId, itens: lista, dia });
+  const somadas = [...db.conferencias];
+  const partes = lista.flatMap((i) => {
+    if (!ehCarga(nota)) return [{ notaId, produto: i.produto, qtd: i.qtd }];
+    const ps = distribuirNaCarga(nota, i.produto, i.qtd, somadas).map((p) => ({ ...p, produto: i.produto }));
+    somadas.push(...ps); // o mesmo produto duas vezes no volume: a segunda parte conta a primeira
+    return ps;
+  });
+  const locais = partes.map((p, k) => ({
+    id: `local-${acao.id}-${k}`, acaoId: acao.id, notaId: p.notaId, produto: p.produto, qtd: p.qtd, docaId, dia,
+    armazenado: 0, cancelado: 0, volumes: [], volume: codigo, tipoVolume: tipo, ...(ehCarga(nota) ? { cargaTela: nota.id } : {}),
   }));
   const d = ler();
   gravar({ ...d, locais: [...d.locais, ...locais] });
@@ -183,12 +221,14 @@ export function enderecarVolumeNaFila(sessao, { notaId, codigo, tipo, docaId, it
 }
 
 // finaliza a nota: some da lista deste coletor na hora; o servidor registra quem e quando
+// v87: "C-12" finaliza a carga inteira (uma ação; todas as notas dela somem da lista)
 export function finalizarNaFila(sessao, notaId) {
   const d = ler();
-  const nota = d.notas.find((n) => n.id === notaId);
-  if (!nota || d.finalizadas.some((f) => f.notaId === notaId)) return { ok: false };
-  const acao = enfileirar(sessao.login, "recepcao.finalizar", { nota: notaId, rotulo: rotuloDaNota(nota) });
-  gravar({ ...d, finalizadas: [...d.finalizadas, { acaoId: acao.id, notaId }] });
+  const nota = notaOuCarga({ ...d, cargas: d.cargas || [] }, notaId);
+  const ids = ehCarga(nota) ? nota.notas.map((n) => n.id) : [notaId];
+  if (!nota || ids.every((id) => d.finalizadas.some((f) => f.notaId === id))) return { ok: false };
+  const acao = enfileirar(sessao.login, "recepcao.finalizar", { ...(ehCarga(nota) ? { carga: nota.carga } : { nota: notaId }), rotulo: rotuloDaNota(nota) });
+  gravar({ ...d, finalizadas: [...d.finalizadas, ...ids.map((id) => ({ acaoId: acao.id, notaId: id }))] });
   return { ok: true };
 }
 

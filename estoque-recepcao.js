@@ -29,12 +29,23 @@ import {
   STATUS_CONFERENCIA, STATUS_DIVERGENCIA, STATUS_ARMAZENAMENTO, MSG_NOTA_FINALIZADA, MSG_PRODUTO_FORA_DA_NOTA, rotuloDaNota,
   TIPOS_DE_VOLUME, MAXIMO_VOLUMES_DE_UMA_VEZ, MSG_VOLUME_VAZIO, MSG_VOLUME_NAO_ENCONTRADO, MSG_VOLUME_FECHADO, validarCriacaoDeVolumes,
   MSG_VOLUME_SEM_PENDENCIA, MSG_VOLUME_MUDOU, datasPendentes, pendentesDoDia, pendenteSoltoNoDia, acharProdutoNoDia,
-  msgForaDaDoca, msgVolumeEmOutraDoca,
+  msgForaDaDoca, msgVolumeEmOutraDoca, notasComCargas, ehCarga, MSG_PRODUTO_FORA_DA_CARGA,
 } from "./compartilhado/regras/recebimento.js";
 
 // com servidor: { sess, pedirEnvio } (ligarRecepcaoNoServidor). Sem servidor: a demonstração, no aparelho.
 let servidor = null;
-const lerDados = () => (servidor ? lerRecepcao() : lerEstoque());
+// v87: as cargas viram uma "nota" cada ("C-12", soma das notas dela); cargaDe diz em que carga cada nota está
+function comCargas(d) {
+  const { notas, cargaDe } = notasComCargas(d.notas, d.cargas || []);
+  return { ...d, notas, cargaDe };
+}
+const lerDados = () => comCargas(servidor ? lerRecepcao() : lerEstoque());
+// as conferências das notas de uma carga contam para a carga (o conferido e o pendente da tela)
+const daTela = (lista) => lista.map((c) => (db.cargaDe.has(c.notaId) ? { ...c, notaId: db.cargaDe.get(c.notaId) } : c));
+// as notas da lista de conferir: as que estão numa carga aparecem só dentro dela
+const paraConferir = () => db.notas.filter((n) => !n.finalizada && !db.cargaDe.has(n.id));
+// o id que vem do botão: número (nota) ou "C-12" (carga)
+const idDaNota = (t) => (/^\d+$/.test(t) ? Number(t) : t);
 let db = null; // lido ao abrir (com servidor, o Estoque da demonstração nem é lido)
 const hoje = () => new Date().toLocaleDateString("sv");
 
@@ -68,7 +79,8 @@ const linhaDoca = (doca) => `<div class="rc-doca">${tipoTag("doca")}<span class=
 // números do menu (aguardando, em aberto, produtos na doca)
 export function resumoDoMenu() {
   db = lerDados();
-  const st = db.notas.map((n) => statusDaNota(n, db.conferencias).conferencia);
+  const confs = daTela(db.conferencias);
+  const st = paraConferir().map((n) => statusDaNota(n, confs).conferencia);
   $("#mnConf").textContent = `${st.filter((s) => s === "aguardando").length} aguardando · ${st.filter((s) => s === "aberta").length} em aberto`;
   const naDoca = new Set(pendentesPorData(db.conferencias).flatMap((d) => d.produtos.map((p) => p.produto))).size;
   $("#mnArm").textContent = naDoca ? `${naDoca} produto(s) na doca para armazenar` : "Nada pendente na doca";
@@ -117,9 +129,10 @@ const porVolume = () => conf.modo === "volume";
 // a lista "aguardando doca" desta nota, e as conferências da tela somadas a ela e aos volumes montando
 // (para o conferido e o pendente)
 const listaDaNota = () => { const d = lerListaDaDoca(); return d.notaId === conf.notaId ? d : { notaId: conf.notaId, itens: [] }; };
-const conferenciasComTudo = () => [...db.conferencias, ...listaComoConferencias(listaDaNota()), ...volumesComoConferencias(conf.notaId)];
-// os volumes já endereçados da nota (com servidor: os do servidor e os a caminho)
-const volumesEnderecados = () => (db.volumesEntrada || []).filter((v) => v.notaId === conf.notaId);
+const conferenciasComTudo = () => [...daTela(db.conferencias), ...listaComoConferencias(listaDaNota()), ...volumesComoConferencias(conf.notaId)];
+// os volumes já endereçados da nota (com servidor: os do servidor e os a caminho) · v87: os da carga também
+const volumesEnderecados = () => (db.volumesEntrada || []).filter((v) => (db.cargaDe.get(v.notaId) ?? v.notaId) === conf.notaId);
+const nestaNota = () => (ehCarga(notaPorId(db, conf.notaId)) ? "NESTA CARGA" : "NESTA NOTA");
 const tipoDoVolume = (tipo) => TIPOS_DE_VOLUME[tipo] || tipo;
 
 function iniciarConferencia() {
@@ -193,13 +206,14 @@ function desenharNotas() {
   $("#rcInput").placeholder = "Número da nota";
   $("#rcTopo").innerHTML = "";
   const ordem = { aberta: 0, aguardando: 1 };
-  const notas = db.notas.filter((n) => !n.finalizada)
-    .map((n) => ({ n, st: statusDaNota(n, db.conferencias).conferencia }))
+  const confs = daTela(db.conferencias);
+  const notas = paraConferir()
+    .map((n) => ({ n, st: statusDaNota(n, confs).conferencia }))
     .sort((a, b) => ordem[a.st] - ordem[b.st] || b.n.data.localeCompare(a.n.data));
   $("#rcRes").innerHTML = `<p class="es-h">Notas para conferir</p><div class="es-lista">${notas.map(({ n, st }) => {
-    const r = resumoDaNota(n, db.conferencias);
+    const r = resumoDaNota(n, confs);
     const feito = r.reduce((t, i) => t + i.conferido, 0), total = r.reduce((t, i) => t + i.qtdNota, 0);
-    return `<button class="line" data-nota="${n.id}"><span class="line-desc"><b>${esc(rotuloDaNota(n))}</b> · ${esc(n.fornecedor.nome)}
+    return `<button class="line${ehCarga(n) ? " rc-carga" : ""}" data-nota="${n.id}"><span class="line-desc"><b>${esc(rotuloDaNota(n))}</b> · ${esc(n.fornecedor.nome)}
       <small>${diaCurto(n.data)} · ${n.itens.length} produto${n.itens.length === 1 ? "" : "s"} · ${num(feito)}/${num(total)} conferidos</small></span>${pilula(st, STATUS_CONFERENCIA[st])}</button>`;
   }).join("") || `<p class="empty">${servidor && !db.baixadoEm ? "As notas ainda não foram baixadas do servidor. Conecte ao Wi-Fi." : "Nenhuma nota para conferir."}</p>`}</div>`;
 }
@@ -212,7 +226,7 @@ const seletorDeModo = () => `<div class="rc-modo"><div class="rc-seg" role="grou
 
 // os produtos da nota com o que já foi conferido (não é cega: mostra a quantidade da nota). Só para acompanhar.
 function htmlDosProdutosDaNota(nota) {
-  return `<p class="es-h">Produtos da nota · conferido / nota</p><div class="es-lista">${resumoDaNota(nota, conferenciasComTudo()).map((i) => {
+  return `<p class="es-h">Produtos da ${ehCarga(nota) ? "carga" : "nota"} · conferido / ${ehCarga(nota) ? "carga" : "nota"}</p><div class="es-lista">${resumoDaNota(nota, conferenciasComTudo()).map((i) => {
     const p = produtoPorCodigo(db, i.produto);
     const completo = i.conferido >= i.qtdNota;
     return `<div class="line rc-item ${completo ? "ok" : ""}"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)}</small></span>
@@ -296,7 +310,7 @@ function desenharVolumes(nota) {
     ...enderecados.map((v) => linha(v, v.aCaminho ? "Enviando" : "Endereçado", "conferida", `${somaDe(v)} · ${esc(enderecoPorId(db, v.docaId)?.codigo || "doca")}`)),
   ];
   $("#rcRes").innerHTML = `${seletorDeModo()}
-    <p class="es-h">Volumes da nota</p><div class="es-lista">${linhas.join("") || `<p class="empty">Nenhum volume. Toque em "+ Volume" para criar e imprimir as etiquetas.</p>`}</div>
+    <p class="es-h">Volumes da ${ehCarga(nota) ? "carga" : "nota"}</p><div class="es-lista">${linhas.join("") || `<p class="empty">Nenhum volume. Toque em "+ Volume" para criar e imprimir as etiquetas.</p>`}</div>
     ${htmlDosProdutosDaNota(nota)}`;
 }
 
@@ -418,16 +432,19 @@ $("#rcForm").addEventListener("submit", (e) => {
 
 function escolherNota(nota) {
   if (!nota) return msg($("#rcMsg"), "Nota não encontrada.", "err");
+  // v87: a nota está numa carga: abre a carga (a conferência é uma só)
+  const carga = db.cargaDe.has(nota.id) ? notaPorId(db, db.cargaDe.get(nota.id)) : null;
+  if (carga) nota = carga;
   if (nota.finalizada) return msg($("#rcMsg"), MSG_NOTA_FINALIZADA, "err");
   conf.notaId = nota.id;
-  msg($("#rcMsg"), `${rotuloDaNota(nota)} aberta`, "ok");
+  msg($("#rcMsg"), carga ? `A nota está na carga ${carga.numero}: ${carga.numero} aberta` : `${rotuloDaNota(nota)} aberta`, "ok");
   desenharConferencia();
 }
 
 function escolherProduto(codigo, embalagem) {
   const nota = notaPorId(db, conf.notaId);
-  if (!nota.itens.some((i) => i.produto === codigo)) return msg($("#rcMsg"), MSG_PRODUTO_FORA_DA_NOTA, "err");
-  if (pendenteDeConferir(nota, codigo, conferenciasComTudo()) <= 0) return msg($("#rcMsg"), "PRODUTO JÁ CONFERIDO POR COMPLETO NESTA NOTA.", "err");
+  if (!nota.itens.some((i) => i.produto === codigo)) return msg($("#rcMsg"), ehCarga(nota) ? MSG_PRODUTO_FORA_DA_CARGA : MSG_PRODUTO_FORA_DA_NOTA, "err");
+  if (pendenteDeConferir(nota, codigo, conferenciasComTudo()) <= 0) return msg($("#rcMsg"), `PRODUTO JÁ CONFERIDO POR COMPLETO ${nestaNota()}.`, "err");
   conf.produto = codigo; conf.embalagem = embalagem;
   msg($("#rcMsg"), "Produto identificado", "ok");
   desenharConferencia();
@@ -459,7 +476,7 @@ function lerDoca(endereco) {
 $("#rcRes").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   db = lerDados();
-  if (b.dataset.nota) return escolherNota(notaPorId(db, +b.dataset.nota));
+  if (b.dataset.nota) return escolherNota(notaPorId(db, idDaNota(b.dataset.nota)));
   if (b.dataset.rcmodo) { Object.assign(conf, { modo: b.dataset.rcmodo, volume: null, enderecando: false }); msg($("#rcMsg"), ""); desenharConferencia(); return $("#rcInput").focus(); }
   if (b.dataset.rccriar !== undefined) { conf.criando = true; msg($("#rcMsg"), ""); return desenharConferencia(); }
   if (b.dataset.rcfecharcriar !== undefined) { conf.criando = false; desenharConferencia(); return $("#rcInput").focus(); }
@@ -553,11 +570,14 @@ $("#rcFinalizar").addEventListener("click", () => {
   const nota = notaPorId(db, conf.notaId);
   const montando = volumesMontando(nota.id);
   if (montando.some((v) => v.itens.length)) return msg($("#rcMsg"), MSG_VOLUMES_MONTANDO, "err");
-  const faltas = resumoDaNota(nota, db.conferencias).filter((i) => i.conferido < i.qtdNota);
-  const aviso = faltas.length ? "A NOTA SERÁ FINALIZADA COM DIVERGÊNCIA E NÃO PODERÁ SER REABERTA." : "DESEJA FINALIZAR A NOTA? ELA NÃO PODERÁ SER REABERTA.";
+  const faltas = resumoDaNota(nota, daTela(db.conferencias)).filter((i) => i.conferido < i.qtdNota);
+  // v87: a carga finaliza todas as notas dela; a divergência continua sendo de cada nota
+  const aviso = ehCarga(nota)
+    ? (faltas.length ? `AS ${nota.notas.length} NOTAS DA CARGA SERÃO FINALIZADAS; AS QUE FALTAREM FICAM COM DIVERGÊNCIA. NÃO PODEM SER REABERTAS.` : `DESEJA FINALIZAR AS ${nota.notas.length} NOTAS DA CARGA? ELAS NÃO PODERÃO SER REABERTAS.`)
+    : faltas.length ? "A NOTA SERÁ FINALIZADA COM DIVERGÊNCIA E NÃO PODERÁ SER REABERTA." : "DESEJA FINALIZAR A NOTA? ELA NÃO PODERÁ SER REABERTA.";
   const vazios = montando.length ? `<br>${montando.length} volume(s) vazio(s) será(ão) descartado(s): ${montando.map((v) => esc(v.codigo)).join(", ")}` : "";
   const sub = (faltas.map((i) => `${esc(i.produto)}: faltam ${num(-i.divergencia)}`).join("<br>") || `${esc(rotuloDaNota(nota))} · tudo conferido`) + vazios;
-  confirmar("Finalizar nota", aviso, sub, () => {
+  confirmar(ehCarga(nota) ? "Finalizar carga" : "Finalizar nota", aviso, sub, () => {
     if (servidor) { finalizarNaFila(servidor.sess, nota.id); servidor.pedirEnvio(); } else finalizarNota(nota.id);
     descartarVolumesDaNota(nota.id);
     toast(`${rotuloDaNota(nota)} finalizada` + (faltas.length ? " com divergência" : ""));
@@ -861,6 +881,7 @@ function desenharConsulta() {
   } else {
     const t = consulta.busca.trim().toLowerCase();
     notas = db.notas
+      .filter((n) => !ehCarga(n)) // a consulta é por nota (a carga é só da conferência)
       .filter((n) => !t || n.numero.includes(t) || n.fornecedor.nome.toLowerCase().includes(t))
       .sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id);
   }

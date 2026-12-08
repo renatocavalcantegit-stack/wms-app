@@ -12,9 +12,11 @@ import { produtoPorCodigo, enderecoPorId } from "./js/dados/estoque.js";
 import {
   notaPorId, volumesDoItem, cancelarPendente, importarNotasDoErp, volumesEntradaDaNota,
   buscarNotasNoServidor, buscarNotaNoServidor, cancelarPendenteNoServidor, importarNotasNoServidor, ouvirNotas,
+  montarCarga, desfazerCarga, montarCargaNoServidor, desfazerCargaNoServidor,
 } from "./js/dados/recebimento.js";
 import {
   statusDaNota, resumoDaNota, resumoDoItem, STATUS_CONFERENCIA, STATUS_DIVERGENCIA, STATUS_ARMAZENAMENTO, rotuloDaNota, TIPOS_DE_VOLUME,
+  statusDaCarga, numeroDaCarga, MINIMO_NOTAS_NA_CARGA, ehDevolucao,
 } from "./compartilhado/regras/recebimento.js";
 
 export const FILTROS_ENTRADA = { nf: "", fornecedor: "", de: "", ate: "", conferencia: "", divergencia: "", armazenamento: "" };
@@ -24,6 +26,10 @@ let tela;
 export function iniciarEntrada(funcoes) { tela = funcoes; }
 
 let notaAberta = null; // id da nota mostrada no detalhe (null = lista)
+// v87: Montar carga — as notas marcadas na lista (id → { numero, fornecedor, data }) e as cargas abertas (mostrando as notas)
+const marcadas = new Map();
+const vistas = new Map(); // as notas desenhadas na lista (para guardar a marcada)
+const cargasAbertas = new Set();
 export const sairDaEntrada = () => { notaAberta = null; };
 
 // ---------- com servidor ----------
@@ -135,7 +141,7 @@ function telaDoServidor(filtros) {
   const r = servidor.lista;
   if (!r) return carregando("Entrada");
   return lista(filtros, {
-    linhas: r.notas.map((n) => ({ n, s: n.status, produtos: n.produtos })),
+    linhas: r.notas.map((n) => ({ n, s: n.status, produtos: n.produtos, notasNaCarga: n.notasNaCarga || 0 })),
     contagens: r.contagens,
     rodape: tela.rodape(r.total, "entrada"),
   });
@@ -154,9 +160,11 @@ function notasFiltradas(db, f) {
     .filter(({ s }) => !f.conferencia || s.conferencia === f.conferencia)
     .filter(({ s }) => !f.divergencia || s.divergencia === f.divergencia)
     .filter(({ s }) => !f.armazenamento || s.armazenamento === f.armazenamento)
-    // as mais recentes primeiro
-    .sort((a, b) => b.n.data.localeCompare(a.n.data) || b.n.id - a.n.id);
+    // as mais recentes primeiro; v87: as notas de uma carga juntas (a data da carga é a da nota mais nova dela)
+    .map((x) => ({ ...x, grupo: x.n.carga ? dataDaCarga(db, x.n.carga) : x.n.data, notasNaCarga: x.n.carga ? db.notas.filter((y) => y.carga === x.n.carga).length : 0 }))
+    .sort((a, b) => b.grupo.localeCompare(a.grupo) || (b.n.carga || 0) - (a.n.carga || 0) || (a.n.carga ? a.n.data.localeCompare(b.n.data) || a.n.id - b.n.id : b.n.id - a.n.id));
 }
+const dataDaCarga = (db, carga) => db.notas.filter((n) => n.carga === carga).reduce((m, n) => (n.data > m ? n.data : m), "");
 function listaDaDemo(db, f) {
   const { itens, rodape } = tela.paginar(notasFiltradas(db, f), "entrada");
   const todos = db.notas.map((n) => statusDaNota(n, db.conferencias));
@@ -183,7 +191,10 @@ function lista(f, { linhas, contagens: c, rodape }) {
   return `
   <div class="ge-head">
     <div><h1>Entrada</h1><p class="ge-sub">Notas fiscais de entrada. A conferência e o armazenamento são feitos no coletor; aqui se acompanha, reimprime e cancela pendente.</p></div>
-    <div class="ge-actions"><button class="btn primary" id="btNotasErp">Buscar notas do ERP</button></div>
+    <div class="ge-actions">
+      <button class="btn ghost" id="btMontarCarga" ${marcadas.size < MINIMO_NOTAS_NA_CARGA ? "disabled" : ""}
+        title="Marque pelo menos ${MINIMO_NOTAS_NA_CARGA} notas aguardando conferência">Montar carga${marcadas.size ? ` (${marcadas.size})` : ""}</button>
+      <button class="btn primary" id="btNotasErp">Buscar notas do ERP</button></div>
   </div>
   ${avisoDeErro()}
   <div class="gx-kpis ge-kpis">
@@ -207,17 +218,57 @@ function lista(f, { linhas, contagens: c, rodape }) {
   </div>
   <div class="ge-card">
     <table class="ge-tab click">
-      <thead><tr><th>NF</th><th>Fornecedor</th><th>Data</th><th>Tipo</th><th class="r">Produtos</th><th>Conferência</th><th>Divergência</th><th>Armazenamento</th></tr></thead>
-      <tbody>${linhas.map(({ n, s, produtos }) => {
-        const p = pilulasDoStatus(s);
-        return `<tr data-nota="${n.id}">
-          <td><b class="ge-nf">${esc(n.numero)}</b></td><td>${esc(n.fornecedor.nome)} <small class="ge-cod">${n.fornecedor.codigo ?? ""}</small></td>
-          <td>${dataBr(n.data)}</td><td>${esc(n.tipo)}</td><td class="r">${produtos}</td>
-          <td>${p.conferencia}</td><td>${p.divergencia}</td><td>${p.armazenamento}</td></tr>`;
-      }).join("") || `<tr><td colspan="8" class="ge-vazio">Nenhuma nota com esses filtros.</td></tr>`}</tbody>
+      <thead><tr><th class="ck"></th><th>NF</th><th>Fornecedor</th><th>Data</th><th>Tipo</th><th class="r">Produtos</th><th>Conferência</th><th>Divergência</th><th>Armazenamento</th></tr></thead>
+      <tbody>${linhasComCargas(linhas)}</tbody>
     </table>
     ${rodape}
   </div>`;
+}
+
+// ---------- carga (v87) ----------
+// a nota pode ser marcada para entrar numa carga (o servidor confere de novo ao montar)
+const podeEntrarNaCarga = (n, s) => !ehDevolucao(n) && !n.finalizada && !n.carga && s.conferencia === "aguardando";
+function linhaDaNota({ n, s, produtos }, naCarga = false) {
+  vistas.set(n.id, n);
+  const p = pilulasDoStatus(s);
+  const marca = podeEntrarNaCarga(n, s)
+    ? `<button class="ge-marca ${marcadas.has(n.id) ? "on" : ""}" data-marcar="${n.id}" aria-pressed="${marcadas.has(n.id)}" title="Marcar para montar carga"></button>` : "";
+  return `<tr data-nota="${n.id}" class="${naCarga ? "ge-carga-nota" : ""}">
+    <td class="ck">${marca}</td>
+    <td><b class="ge-nf">${esc(n.numero)}</b></td><td>${esc(n.fornecedor.nome)} <small class="ge-cod">${n.fornecedor.codigo ?? ""}</small></td>
+    <td>${dataBr(n.data)}</td><td>${esc(n.tipo)}</td><td class="r">${produtos}</td>
+    <td>${p.conferencia}</td><td>${p.divergencia}</td><td>${p.armazenamento}</td></tr>`;
+}
+// as notas da página; as de uma carga ficam debaixo de uma linha da carga (fechada: só a linha da carga)
+function linhasComCargas(linhas) {
+  if (!linhas.length) return `<tr><td colspan="9" class="ge-vazio">Nenhuma nota com esses filtros.</td></tr>`;
+  const html = [];
+  for (let i = 0; i < linhas.length; i++) {
+    const { n } = linhas[i];
+    if (!n.carga) { html.push(linhaDaNota(linhas[i])); continue; }
+    const grupo = [];
+    while (i < linhas.length && linhas[i].n.carga === n.carga) grupo.push(linhas[i++]);
+    i--;
+    html.push(linhaDaCarga(n.carga, grupo));
+    if (cargasAbertas.has(n.carga)) grupo.forEach((l) => html.push(linhaDaNota(l, true)));
+  }
+  return html.join("");
+}
+function linhaDaCarga(carga, grupo) {
+  const p = pilulasDoStatus(statusDaCarga(grupo.map((l) => l.s)));
+  const total = grupo[0].notasNaCarga || grupo.length;
+  const fornecedores = [...new Set(grupo.map((l) => l.n.fornecedor.nome))];
+  const datas = grupo.map((l) => l.n.data).sort();
+  const aguardando = grupo.every((l) => l.s.conferencia === "aguardando");
+  const aberta = cargasAbertas.has(carga);
+  return `<tr class="ge-carga">
+    <td class="ck"><button class="ge-seta ${aberta ? "on" : ""}" data-abrircarga="${carga}" aria-expanded="${aberta}" title="${aberta ? "Esconder" : "Mostrar"} as notas">▸</button></td>
+    <td><button class="ge-link ge-nf" data-abrircarga="${carga}">${numeroDaCarga(carga)}</button></td>
+    <td>${fornecedores.length === 1 ? esc(fornecedores[0]) : `${fornecedores.length} fornecedores`}${aguardando
+      ? ` <button class="ge-link red" data-desfazercarga="${carga}">Desfazer carga</button>` : ""}</td>
+    <td>${dataBr(datas[0])}${datas.length > 1 && datas.at(-1) !== datas[0] ? ` a ${dataBr(datas.at(-1))}` : ""}</td>
+    <td>Carga · ${total} notas</td><td class="r">${grupo.reduce((t, l) => t + l.produtos, 0)}</td>
+    <td>${p.conferencia}</td><td>${p.divergencia}</td><td>${p.armazenamento}</td></tr>`;
 }
 
 // =====================================================================
@@ -232,7 +283,7 @@ function detalhe(fonte) {
     <div>
       <button class="ge-voltar" data-voltarlista><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg> Entrada</button>
       <h1>${esc(rotuloDaNota(nota))}</h1>
-      <p class="ge-sub">${esc(nota.fornecedor.nome)}${nota.fornecedor.codigo != null ? ` · fornecedor ${nota.fornecedor.codigo}` : ""} · ${dataBr(nota.data)} · ${esc(nota.tipo)}</p>
+      <p class="ge-sub">${esc(nota.fornecedor.nome)}${nota.fornecedor.codigo != null ? ` · fornecedor ${nota.fornecedor.codigo}` : ""} · ${dataBr(nota.data)} · ${esc(nota.tipo)}${nota.carga ? ` · na carga <b>${numeroDaCarga(nota.carga)}</b>` : ""}</p>
     </div>
     <div class="ge-nota-st">
       <div><small>Conferência</small>${p.conferencia}</div>
@@ -291,6 +342,23 @@ export function cliqueEntrada(t, db) {
   }
   if (t.dataset.voltarlista !== undefined) { notaAberta = null; if (servidor) servidor.pedida = ""; tela.render(); return true; }
   if (t.id === "btNotasErp") { buscarNotasDoErp(); return true; }
+  // v87: marcar notas, montar e desfazer a carga
+  if (t.dataset.marcar) {
+    const id = +t.dataset.marcar;
+    if (marcadas.has(id)) marcadas.delete(id);
+    else {
+      const n = vistas.get(id);
+      if (n) marcadas.set(id, { numero: n.numero, fornecedor: n.fornecedor.nome, data: n.data });
+    }
+    tela.render(); return true;
+  }
+  if (t.dataset.abrircarga) {
+    const c = +t.dataset.abrircarga;
+    if (cargasAbertas.has(c)) cargasAbertas.delete(c); else cargasAbertas.add(c);
+    tela.render(); return true;
+  }
+  if (t.id === "btMontarCarga") { modalMontarCarga(); return true; }
+  if (t.dataset.desfazercarga) { modalDesfazerCarga(+t.dataset.desfazercarga); return true; }
   const fonte = fonteAberta(db);
   if (!fonte) return false;
   if (t.dataset.conferido) { modalConferido(fonte, t.dataset.conferido); return true; }
@@ -359,8 +427,47 @@ function modalVolumes(fonte, produto) {
     <div class="m-act"><button class="btn ghost" data-fechar>Fechar</button><button class="btn primary" data-reimprimir="${esc(produto)}">Reimprimir ${vols.length} etiqueta(s)</button></div>`);
 }
 
+// v87: confirmar a carga com as notas marcadas
+function modalMontarCarga() {
+  if (marcadas.size < MINIMO_NOTAS_NA_CARGA) return;
+  const notas = [...marcadas.entries()].sort(([ia, a], [ib, b]) => a.data.localeCompare(b.data) || ia - ib); // a ordem da repartição
+  tela.abrirModal(`<h2>Montar carga · ${notas.length} notas</h2>
+    <p class="ge-sub">O estoquista confere a carga de uma vez no coletor, como se fosse uma nota só. Cada quantidade vai primeiro
+      para a nota mais antiga, até completar, e depois para a seguinte. A divergência continua sendo de cada nota.</p>
+    <table class="ge-tab ge-mini-tab"><thead><tr><th>NF</th><th>Fornecedor</th><th>Data</th></tr></thead>
+      <tbody>${notas.map(([, n]) => `<tr><td><b>${esc(n.numero)}</b></td><td>${esc(n.fornecedor)}</td><td>${dataBr(n.data)}</td></tr>`).join("")}</tbody></table>
+    <div class="m-act"><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-confirmarcarga>Montar carga</button></div>`);
+}
+function modalDesfazerCarga(carga) {
+  tela.abrirModal(`<h2>Desfazer carga ${numeroDaCarga(carga)}?</h2>
+    <p class="ge-sub">As notas voltam a ser conferidas uma a uma. Só dá para desfazer enquanto nada foi conferido.</p>
+    <div class="m-act"><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-confirmardesfazer="${carga}">Desfazer carga</button></div>`);
+}
+async function confirmarCarga() {
+  const ids = [...marcadas.keys()];
+  const r = servidor ? await montarCargaNoServidor(servidor.sess, ids) : montarCarga(ids);
+  if (!r.ok) return tela.toast(r.erro || r.msg);
+  tela.fecharModal();
+  marcadas.clear();
+  cargasAbertas.add(r.carga.id);
+  if (servidor) servidor.pedida = "";
+  tela.render();
+  tela.toast(`Carga ${numeroDaCarga(r.carga.id)} montada · ${ids.length} notas`);
+}
+async function confirmarDesfazer(carga) {
+  const r = servidor ? await desfazerCargaNoServidor(servidor.sess, carga) : desfazerCarga(carga);
+  if (!r.ok) return tela.toast(r.erro || r.msg);
+  tela.fecharModal();
+  cargasAbertas.delete(carga);
+  if (servidor) servidor.pedida = "";
+  tela.render();
+  tela.toast(`Carga ${numeroDaCarga(carga)} desfeita`);
+}
+
 // clique dentro do modal (reimprimir); devolve true quando tratou
 export function cliqueModalEntrada(t, db) {
+  if (t.dataset.confirmarcarga !== undefined) { confirmarCarga(); return true; }
+  if (t.dataset.confirmardesfazer) { confirmarDesfazer(+t.dataset.confirmardesfazer); return true; }
   const fonte = fonteAberta(db);
   if (!t.dataset.reimprimir || !fonte) return false;
   const produto = fonte.produto(t.dataset.reimprimir);

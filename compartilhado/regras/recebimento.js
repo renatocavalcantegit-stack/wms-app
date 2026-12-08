@@ -79,7 +79,8 @@ export function validarDoca(endereco, nota = null) {
 export const TIPO_DEVOLUCAO = "Devolução";
 export const ehDevolucao = (nota) => nota?.tipo === TIPO_DEVOLUCAO;
 // como a nota aparece nas telas: "NF 48230" ou "DEV PV-10421"
-export const rotuloDaNota = (nota) => `${ehDevolucao(nota) ? "DEV" : "NF"} ${nota.numero}`;
+// v87: a carga aparece pelo número dela ("C-12")
+export const rotuloDaNota = (nota) => (nota?.tipo === "Carga" ? nota.numero : `${ehDevolucao(nota) ? "DEV" : "NF"} ${nota.numero}`);
 // número da entrada: o do pedido; a segunda devolução do mesmo pedido ganha "-2", e assim por diante
 export function numeroDaDevolucao(notas, pedido) {
   const ja = notas.filter((n) => ehDevolucao(n) && (n.numero === pedido || n.numero.startsWith(`${pedido}-`))).length;
@@ -108,11 +109,12 @@ export function pendenteDeConferir(nota, produto, conferencias) {
 // cada confirmação soma, e o que passar do pendente é bloqueado (funciona mesmo sem rede).
 export function validarConferencia(nota, { produto, qtd, volumes }, conferencias) {
   if (nota.finalizada) return MSG_NOTA_FINALIZADA;
-  if (!nota.itens.some((i) => i.produto === produto)) return MSG_PRODUTO_FORA_DA_NOTA;
+  const carga = nota.tipo === "Carga"; // v87: a carga confere como uma nota só (conferencias já contadas para ela)
+  if (!nota.itens.some((i) => i.produto === produto)) return carga ? "PRODUTO FORA DA CARGA." : MSG_PRODUTO_FORA_DA_NOTA;
   const quantidade = lerQuantidade(qtd); // "101,5" → 101.5
   if (!quantidadePositiva(quantidade)) return MSG_QUANTIDADE;
   const pendente = pendenteDeConferir(nota, produto, conferencias);
-  if (quantidade > pendente) return msgAcimaDaNota(pendente);
+  if (quantidade > pendente) return carga ? `QUANTIDADE ACIMA DO PENDENTE DA CARGA. PENDENTE: ${formatarQtd(pendente)}.` : msgAcimaDaNota(pendente);
   // v79: a conferência por produto não gera volume (0); os volumes voltam com a conferência por volume (entrega B)
   const n = Number(volumes ?? 0);
   if (!Number.isInteger(n) || n < 0) return "Informe em quantos volumes (0 ou mais).";
@@ -383,4 +385,117 @@ export function validarVolume(nota, { tipo, itens }, conferencias) {
     somadas.push({ notaId: nota.id, produto: i.produto, qtd: lerQuantidade(i.qtd) });
   }
   return null;
+}
+
+// ---------- CARGA: conferência em lote de várias notas (v87, desenho aprovado em 08/12/2026) ----------
+// O gestor junta notas que chegaram juntas numa CARGA ("C-12"). No coletor a carga é UM cartão: o estoquista
+// confere uma vez só, como se fosse uma nota com a soma dos itens. Cada quantidade confirmada é repartida entre as
+// notas da carga: a nota mais antiga primeiro (data e depois número interno), até o pendente de cada uma.
+//   - entram na carga só notas de compra, em aberto, sem nada conferido e fora de outra carga; pelo menos 2;
+//   - acima do pendente da CARGA inteira é recusado (a mesma regra da nota); produto fora: "PRODUTO FORA DA CARGA";
+//   - "Finalizar carga" finaliza todas as notas; a divergência continua sendo de cada nota;
+//   - o gestor desfaz a carga enquanto nada foi conferido;
+//   - um volume (palete ou caixa) da carga pode misturar notas: cada produto fica ligado à nota da repartição.
+export const TIPO_CARGA = "Carga";
+export const MINIMO_NOTAS_NA_CARGA = 2;
+export const MSG_PRODUTO_FORA_DA_CARGA = "PRODUTO FORA DA CARGA.";
+export const MSG_CARGA_POUCAS_NOTAS = `SELECIONE PELO MENOS ${MINIMO_NOTAS_NA_CARGA} NOTAS PARA MONTAR A CARGA.`;
+export const MSG_CARGA_NAO_ENCONTRADA = "CARGA NÃO ENCONTRADA.";
+export const MSG_CARGA_JA_CONFERIDA = "A CARGA JÁ TEM CONFERÊNCIA: NÃO PODE MAIS SER DESFEITA.";
+export const msgNotaNaoEntraNaCarga = (rotulo, motivo) => `${rotulo}: ${motivo}`;
+export const ehCarga = (nota) => nota?.tipo === TIPO_CARGA;
+export const numeroDaCarga = (id) => `C-${id}`;
+export const msgAcimaDaCarga = (pendente) => `QUANTIDADE ACIMA DO PENDENTE DA CARGA. PENDENTE: ${formatarQtd(pendente)}.`;
+
+// a nota pode entrar numa carga? Devolve o motivo do bloqueio ou null
+export function motivoForaDaCarga(nota, conferencias) {
+  if (!nota) return "NOTA NÃO ENCONTRADA.";
+  if (ehDevolucao(nota)) return "DEVOLUÇÃO NÃO ENTRA EM CARGA.";
+  if (nota.finalizada) return "NOTA JÁ FINALIZADA.";
+  if (nota.carga) return `JÁ ESTÁ NA CARGA ${numeroDaCarga(nota.carga)}.`;
+  if (conferencias.some((c) => c.notaId === nota.id && c.qtd > 0)) return "NOTA JÁ TEM CONFERÊNCIA.";
+  return null;
+}
+// as notas escolhidas para a carga: todas têm de poder entrar (nada entra pela metade)
+export function validarCarga(notas, conferencias) {
+  if (!Array.isArray(notas) || notas.length < MINIMO_NOTAS_NA_CARGA) return MSG_CARGA_POUCAS_NOTAS;
+  if (new Set(notas.map((n) => n?.id)).size !== notas.length) return "NOTA REPETIDA NA CARGA.";
+  for (const n of notas) {
+    const motivo = motivoForaDaCarga(n, conferencias);
+    if (motivo) return n ? msgNotaNaoEntraNaCarga(rotuloDaNota(n), motivo) : motivo;
+  }
+  return null;
+}
+// desfazer: só enquanto nenhuma nota da carga tem conferência (nem foi finalizada)
+export function validarDesfazerCarga(notas, conferencias) {
+  if (!notas.length) return MSG_CARGA_NAO_ENCONTRADA;
+  const ids = new Set(notas.map((n) => n.id));
+  if (notas.some((n) => n.finalizada) || conferencias.some((c) => ids.has(c.notaId) && c.qtd > 0)) return MSG_CARGA_JA_CONFERIDA;
+  return null;
+}
+
+// a ordem da repartição: a nota mais antiga primeiro (data, depois o número interno)
+export const ordemDaCarga = (notas) => [...notas].sort((a, b) => a.data.localeCompare(b.data) || compararIds(a.id, b.id));
+
+// a carga como o coletor confere: uma "nota" com a soma dos itens das notas dela
+// carga = { id, notas: [ids] } · notas = as notas (pelo menos as da carga)
+// → { id: "C-12", numero: "C-12", tipo: "Carga", carga: 12, notas: [as notas, na ordem], fornecedor, data, finalizada, itens }
+export function notaDaCarga(carga, notas) {
+  const membros = ordemDaCarga(notas.filter((n) => carga.notas.includes(n.id)));
+  const itens = new Map();
+  for (const n of membros) for (const i of n.itens) itens.set(i.produto, arredondarQtd((itens.get(i.produto) || 0) + Number(i.qtd)));
+  const fornecedores = [...new Set(membros.map((n) => n.fornecedor?.nome).filter(Boolean))];
+  return {
+    id: numeroDaCarga(carga.id), numero: numeroDaCarga(carga.id), tipo: TIPO_CARGA, carga: carga.id, notas: membros,
+    fornecedor: { nome: `${membros.length} notas${fornecedores.length === 1 ? ` · ${fornecedores[0]}` : ""}` },
+    data: membros[0]?.data || "", finalizada: membros.length > 0 && membros.every((n) => n.finalizada),
+    itens: [...itens.entries()].map(([produto, qtd]) => ({ produto, qtd })),
+  };
+}
+// as conferências das notas da carga passam a contar para a carga (para a conta do pendente e do conferido)
+export function conferenciasDaCarga(cargaNota, conferencias) {
+  const ids = new Set(cargaNota.notas.map((n) => n.id));
+  return conferencias.filter((c) => ids.has(c.notaId)).map((c) => ({ ...c, notaId: cargaNota.id }));
+}
+
+// reparte a quantidade de um produto entre as notas da carga: a mais antiga primeiro, até o pendente de cada uma.
+// Devolve [{ notaId, qtd }] (só as partes com quantidade). O que sobrar (acima do pendente) não entra: valide antes.
+export function distribuirNaCarga(cargaNota, produto, qtd, conferencias) {
+  const partes = [];
+  let resta = lerQuantidade(qtd);
+  for (const n of cargaNota.notas) {
+    if (resta <= 0) break;
+    const parte = Math.min(resta, Math.max(0, pendenteDeConferir(n, produto, conferencias)));
+    if (parte > 0) { partes.push({ notaId: n.id, qtd: arredondarQtd(parte) }); resta = arredondarQtd(resta - parte); }
+  }
+  return partes;
+}
+
+// as notas que o coletor mostra para conferir: as de fora de carga e uma "nota" por carga.
+// cargas = [{ id, notas: [ids] }] · devolve { notas: [as de antes + as cargas], cargaDe: Map(notaId → "C-12") }
+// As notas da carga continuam na lista (o armazenamento e a consulta mostram "NF 48201"); a tela de conferência
+// esconde as que estão em carga (cargaDe).
+export function notasComCargas(notas, cargas = []) {
+  const cargaDe = new Map();
+  const virtuais = [];
+  for (const c of cargas) {
+    const nota = notaDaCarga(c, notas);
+    if (!nota.notas.length) continue;
+    for (const n of nota.notas) cargaDe.set(n.id, nota.id);
+    virtuais.push(nota);
+  }
+  return { notas: [...notas, ...virtuais], cargaDe };
+}
+
+// os três status da linha da carga na Gestão, a partir dos status das notas dela
+// conferência: todas aguardando → aguardando; todas conferidas → conferida; senão em aberto
+// divergência: alguma com → com; todas sem → sem; senão (alguma em aberto) vazio
+// armazenamento: todas armazenadas → armazenado; todas pendentes → pendente; senão parcial
+export function statusDaCarga(status) {
+  const todas = (campo, valor) => status.length > 0 && status.every((s) => s[campo] === valor);
+  return {
+    conferencia: todas("conferencia", "aguardando") ? "aguardando" : todas("conferencia", "conferida") ? "conferida" : "aberta",
+    divergencia: status.some((s) => s.divergencia === "com") ? "com" : todas("divergencia", "sem") ? "sem" : null,
+    armazenamento: todas("armazenamento", "armazenado") ? "armazenado" : todas("armazenamento", "pendente") ? "pendente" : "parcial",
+  };
 }

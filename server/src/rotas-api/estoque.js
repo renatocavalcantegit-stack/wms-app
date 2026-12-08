@@ -4,6 +4,8 @@
 // GET  /api/estoque/notas/:id                      — o detalhe: itens, conferências, volumes (para reimprimir)
 // POST /api/estoque/notas/:id/cancelar-pendente    — { produto }: tira da lista de armazenamento (o saldo fica na doca)
 // POST /api/estoque/notas/importar                 — "Buscar notas do ERP" (simulado até o Sankhya ser ligado)
+// POST   /api/estoque/cargas                       — (v87) { notas: [ids] }: "Montar carga" (conferência em lote no coletor)
+// DELETE /api/estoque/cargas/:id                   — (v87) "Desfazer carga" (só enquanto nada foi conferido)
 //
 // Só o gestor de estoque. Cada mudança avisa as telas pelo canal de tempo real (evento "estoque").
 //
@@ -14,7 +16,9 @@
 // GET  /api/recepcao/sugeridos?produto=            — (v83) o saldo do produto nos endereços padrão dele (só com Wi-Fi)
 // GET  /api/movimentacao/origem?endereco=          — (v85) a Transferência: o que há na origem (só com Wi-Fi). 404 não existe
 // A Consulta de recebimentos do coletor (v83) lê GET /api/estoque/notas e /:id, que o estoquista também pode ler.
-import { listarNotas, detalheDaNota, cancelarPendente, importarNotasDoErp, ErroDaNota, POR_PAGINA } from "../consultas/notas-entrada.js";
+import {
+  listarNotas, detalheDaNota, cancelarPendente, importarNotasDoErp, montarCarga, desfazerCarga, ErroDaNota, POR_PAGINA,
+} from "../consultas/notas-entrada.js";
 import { notasParaOColetor } from "../consultas/recepcao.js";
 import { enderecosParaOColetor, saldosSugeridos } from "../consultas/armazenamento.js";
 import { origemParaOColetor } from "../consultas/transferencia.js";
@@ -78,6 +82,19 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
     () => cancelarPendente(pool, { notaId: request.params.id, produto: request.body.produto, login: request.usuario.login }), true));
 
   app.post("/api/estoque/notas/importar", protegida, (request, reply) => executar(reply, () => importarNotasDoErp(pool), true));
+
+  // v87: montar e desfazer a carga
+  app.post("/api/estoque/cargas", {
+    ...protegida,
+    schema: {
+      body: {
+        type: "object", required: ["notas"],
+        properties: { notas: { type: "array", minItems: 1, maxItems: 100, items: { type: "integer", minimum: 1 } } },
+      },
+    },
+  }, (request, reply) => executar(reply, () => montarCarga(pool, { notas: request.body.notas, login: request.usuario.login }), true));
+  app.delete("/api/estoque/cargas/:id", { ...protegida, schema: { params: comId } },
+    (request, reply) => executar(reply, () => desfazerCarga(pool, request.params.id), true));
 
   // ---------- coletor do estoquista ----------
   async function exigirEstoquista(request, reply) {

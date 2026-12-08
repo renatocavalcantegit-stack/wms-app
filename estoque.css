@@ -148,3 +148,5 @@
 .rc-prn-op { display: flex; flex-direction: column; align-items: flex-start; text-align: left; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; font: inherit; font-size: 16px; }
 .rc-prn-op:disabled { opacity: .5; }
 .rc-prn-op small { color: var(--ink-3); font-weight: 600; font-size: 13px; }
+/* v87: a carga (várias notas conferidas de uma vez) na lista de notas para conferir */
+.rc-carga { border-left: 4px solid var(--ink); }
