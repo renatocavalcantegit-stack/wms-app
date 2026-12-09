@@ -16,14 +16,15 @@ import { juntarComServidor, comOutroSeparador, pedidosNovosNaFila } from "./comp
 import { ehAguardando, ehPrioridade } from "./compartilhado/regras/aguardando.js";
 import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
 import { cadastroDoCliente } from "./js/dados/clientes.js";
-import { lerPedidosDaConferencia, statusNaConferencia, retirarDaConferencia } from "./js/dados/conferencia.js";
-import { baixarPorSeparacao, estornarSeparacao } from "./js/dados/movimentacao.js";
+import { lerPedidosDaConferencia } from "./js/dados/conferencia.js";
+import { baixarPorSeparacao } from "./js/dados/movimentacao.js";
 import { confirmarNaSeparacao, marcarEntregue } from "./js/dados/ocorrencias.js";
 import { itensCortados } from "./compartilhado/regras/ocorrencias.js";
 import { temObservacao } from "./compartilhado/regras/observacao.js";
 import { precisaLer, registrarCiencia, apagarCiencias } from "./js/dados/observacao.js";
 import { caixaDoTexto, faixaDaObservacao } from "./js/ui-observacao.js";
 import { lerEstoque } from "./js/dados/estoque.js";
+import { lerEnderecosDoColetor, baixarEnderecosSePreciso } from "./js/dados/enderecos-coletor.js";
 import { ordemDoColetor, guardarOrdemDoColetor, ordemCongelada, esquecerOrdensCongeladas } from "./js/dados/ordem-separacao.js";
 import { criarComparador, rotaDosItens } from "./compartilhado/regras/ordem-separacao.js";
 import { ehCodigoDoProduto } from "./compartilhado/regras/produtos.js";
@@ -33,7 +34,6 @@ import { Embarque } from "./embarque.js";
 import { lerCodigoDoEndereco, acharEndereco, compararEnderecos } from "./compartilhado/regras/enderecos.js";
 import {
   validarDocaExpedicao, validarLote, posicoesDoLote, montarParadas, paradaConcluida, caixaDaVez, outrasCaixasPendentes, MAX_PEDIDOS_LOTE,
-  podeSepararNovamente,
 } from "./compartilhado/regras/separacao.js";
 import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } from "./compartilhado/regras/quantidade.js";
 
@@ -63,6 +63,14 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // O gestor de estoque define a ordem das ruas (compartilhado/regras/ordem-separacao.js). O pedido ou lote
   // guarda a ordem do momento em que começou: se o gestor mudar a ordem, quem está no meio não é embaralhado.
   const ordemAgora = () => ordemDoColetor(!!sess?.token);
+  // v91: com servidor, os endereços vêm da lista enxuta do servidor (id, código, tipo, ativo), guardada no aparelho.
+  // Ler a cópia do estoque da demonstração (2,6 milhões de letras) a cada bipe era lento e não via endereço novo.
+  // Enquanto a lista não chegou (primeiro acesso sem rede), usa a cópia antiga para não travar o separador.
+  const enderecosDoAparelho = () => {
+    if (!sess?.token) return lerEstoque().enderecos;
+    const lista = lerEnderecosDoColetor();
+    return lista.length ? lista : lerEstoque().enderecos;
+  };
   const ordemDo = (id, congelar = true) => ordemCongelada(id, ordemAgora(), congelar);
   // os índices dos itens do pedido na ordem de visita (os itens não mudam de lugar)
   const rotaDo = (o, congelar = true) => rotaDosItens(o.itens, ordemDo(o.id, congelar));
@@ -109,8 +117,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   function aposEnvio(r) {
     r.recusadas.forEach((x) => { toast(`${x.pedido || "Ação"}: ${x.motivo}`); beep(false); vibrate([80, 50, 80]); });
     // o coordenador passou o pedido aberto na tela para outra pessoa (ou devolveu para a caixa): volta para a lista
-    // ou o "separar novamente" foi recusado porque a conferência já começou (v66): o pedido volta a ser o do servidor
-    const tirados = new Set(r.recusadas.filter((x) => /^O COORDENADOR/.test(x.motivo || "") || x.tipo === "separacao.reabrir").map((x) => x.pedido));
+    const tirados = new Set(r.recusadas.filter((x) => /^O COORDENADOR/.test(x.motivo || "")).map((x) => x.pedido));
     if (tirados.size && (tirados.has(current?.id) || (lote && lote.pedidos.some((id) => tirados.has(id))))) {
       current = null; lote = null; closeSheets(); goHome();
     }
@@ -195,6 +202,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     load();
     renderHome(); show("viewHome");
     atualizarDoServidor();
+    if (sess.token) baixarEnderecosSePreciso(sess); // v91: a lista enxuta (a cada 12 h); sem rede, tenta na próxima
   }
 
   // ---------- o gestor mudou o pedido (corte de item ou cancelamento) ----------
@@ -557,7 +565,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     const pr = $("#startPrio"); pr.className = "tag lote"; pr.textContent = `${ps.length} pedidos`;
     $("#startItems").innerHTML = [...ps].sort((a, b) => pos[a.id].localeCompare(pos[b.id])).map((o) => posLine(pos[o.id], o)).join("");
     $("#startUndo").hidden = true;
-    const go = $("#startGo"); go.textContent = "Criar lote e iniciar"; go.dataset.id = ""; go.dataset.lote = ""; go.dataset.novo = "1";
+    const go = $("#startGo"); go.textContent = "Criar lote e iniciar"; go.hidden = false; go.dataset.id = ""; go.dataset.lote = ""; go.dataset.novo = "1";
     openSheet("sheetStart");
   });
   const posLine = (pos, o) => `<div class="line"><b class="cx-pos big">${pos}</b><span class="line-desc">${esc(o.id)} · ${esc(o.cliente)}<small>${o.itens.length} itens · ${units(o)} un.${prioridade(o) && !ehAguardando(o) ? " · prioridade" : ehAguardando(o) ? " · aguardando" : ""}</small></span></div>`;
@@ -586,7 +594,8 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     $("#startItems").innerHTML = rotaDo(o, false).map((k) => lineHtml(o.itens[k])).join("");
     $("#startUndo").hidden = true;
     const go = $("#startGo");
-    go.textContent = o.status === "andamento" ? "Continuar separação" : o.status === "concluido" ? "Separar novamente" : "Iniciar separação";
+    // v91: pedido concluído só mostra o resumo (o "separar novamente" saiu; refazer é com o gestor)
+    go.textContent = o.status === "andamento" ? "Continuar separação" : "Iniciar separação"; go.hidden = o.status === "concluido";
     go.dataset.id = o.id; go.dataset.lote = ""; go.dataset.novo = "";
     openSheet("sheetStart");
   });
@@ -600,7 +609,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     // o separador só desfaz o lote que ele mesmo montou, e antes de começar
     $("#startUndo").hidden = !(l.status === "pendente" && l.criadoPor.tipo === "separador");
     $("#startUndo").dataset.lote = l.id;
-    const go = $("#startGo"); go.textContent = l.status === "andamento" ? "Continuar lote" : "Iniciar lote";
+    const go = $("#startGo"); go.textContent = l.status === "andamento" ? "Continuar lote" : "Iniciar lote"; go.hidden = false;
     go.dataset.id = ""; go.dataset.lote = l.id; go.dataset.novo = "";
     openSheet("sheetStart");
   }
@@ -630,18 +639,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     if (go.dataset.novo) return criarLoteEIniciar();
     if (go.dataset.lote) return iniciarLote(lotes.find((l) => l.id === go.dataset.lote));
     const o = pedido(go.dataset.id);
-    if (o.status === "concluido") {
-      // separar novamente: só se ninguém começou a conferir; o que foi baixado volta para o endereço
-      // e o pedido sai da fila da conferência até terminar de novo
-      const idNaConferencia = o.parte ? o.parte.pai : o.id;
-      const erro = podeSepararNovamente(statusNaConferencia(setor(), idNaConferencia));
-      if (erro) { closeSheets(); toast(erro); beep(false); return; }
-      if (!sess?.token) estornarSeparacao({ pedido: o.id, usuario: sess?.login }); // só na demonstração (ver baixar)
-      registrar("separacao.reabrir", { pedido: o.id });
-      retirarDaConferencia(setor(), idNaConferencia);
-      o.itens.forEach((i) => Object.assign(i, { sep: 0, status: i.qtd === 0 ? "cortado" : "pendente", motivo: "", devolver: 0 }));
-      Object.assign(o, { status: "pendente", atual: 0, doca: null, lote: null, pos: null, endOk: null, prodOk: null });
-    }
+    if (o.status === "concluido") return; // v91: sem "separar novamente"
     if (o.status === "pendente") {
       o.status = "andamento"; o.inicio = Date.now(); o.operador = user;
       o.atual = primeiroPendente(o); // v90: o primeiro da caminhada (e congela a ordem para este pedido)
@@ -696,6 +694,9 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   const alvo = () => (lote ? parada().end : item().end);
   const dono = () => lote || current;
   const enderecoOk = () => dono().endOk === alvo();
+  // v91: o ID do endereço que o separador leu (vai na ação do item: o servidor tira o saldo dele, não de outro com o
+  // mesmo código). null = digitou um código que não está na lista.
+  const enderecoLido = () => (dono().endOk === alvo() ? dono().endId ?? null : null);
   const paradas = () => montarParadas(pedidosDoLote(lote), lote.posicoes, criarComparador(ordemDo(lote.id)));
   const parada = () => paradas()[lote.atual];
   const itemDaLinha = (l) => pedido(l.pedido).itens[l.idx];
@@ -851,14 +852,14 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // confirmação do endereço: QR (código R3001-P7-A100-AP101) ou ID digitado do cadastro de endereços
   function lerEndereco(code) {
     const esperado = alvo();
-    const achado = acharEndereco(lerEstoque().enderecos, code);
+    const achado = acharEndereco(enderecosDoAparelho(), code);
     const lidoCodigo = achado ? achado.codigo : code;
     if (lidoCodigo !== esperado) {
       // bipou o produto antes do endereço: explica o passo que falta
       return erroLeitura(ehDaVez(code) ? "PRIMEIRO LEIA O QR DO ENDEREÇO." : `ENDEREÇO ERRADO. VÁ PARA ${esperado}.`);
     }
     if (achado && !achado.ativo) return erroLeitura("ENDEREÇO INATIVO. AVISE O GESTOR DE ESTOQUE.");
-    dono().endOk = esperado; save(); pedirEnvio();
+    dono().endOk = esperado; dono().endId = achado?.id ?? null; save(); pedirEnvio(); // v91: o ID vai junto na baixa
     beep(true); vibrate(30);
     renderEndereco(); renderQty();
     setMsg("Endereço confirmado · agora bipe o produto", "ok");
@@ -898,13 +899,13 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       // só a caixa da vez: a parada termina quando todas as caixas foram confirmadas
       const l = vez(), i = itemDaLinha(l);
       Object.assign(i, { sep: i.qtd, status: "ok", motivo: "" }); baixar(l.pedido, i);
-      registrar("separacao.item", { pedido: l.pedido, sequencia: l.idx + 1, qtdSeparada: i.qtd, status: "ok" });
+      registrar("separacao.item", { pedido: l.pedido, sequencia: l.idx + 1, qtdSeparada: i.qtd, status: "ok", endereco: enderecoLido() });
       save(); vibrate(30);
       return depoisDaCaixa(`Caixa ${l.pos} confirmada`);
     }
     const i = item();
     Object.assign(i, { sep: v, status: "ok", motivo: "" }); save();
-    registrar("separacao.item", { pedido: current.id, sequencia: current.itens.indexOf(i) + 1, qtdSeparada: v, status: "ok" });
+    registrar("separacao.item", { pedido: current.id, sequencia: current.itens.indexOf(i) + 1, qtdSeparada: v, status: "ok", endereco: enderecoLido() });
     baixar(current.id, i);
     next();
   }
@@ -915,7 +916,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // à toa, e acumularia movimentos até encher a memória do coletor.
   function baixar(pedidoId, i) {
     if (sess?.token) return;
-    if (i.sep > 0) baixarPorSeparacao({ endereco: i.end, produto: i.sku, qtd: i.sep, usuario: sess?.login, pedido: pedidoId });
+    if (i.sep > 0) baixarPorSeparacao({ endereco: i.end, enderecoId: enderecoLido(), produto: i.sku, qtd: i.sep, usuario: sess?.login, pedido: pedidoId });
   }
   $("#btnConfirm").addEventListener("click", confirmItem);
 
@@ -975,7 +976,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   function lancarFalta(l, q, motivo) {
     const i = itemDaLinha(l);
     Object.assign(i, { sep: q, status: "falta", motivo });
-    registrar("separacao.item", { pedido: l.pedido, sequencia: l.idx + 1, qtdSeparada: q, status: "falta", motivo });
+    registrar("separacao.item", { pedido: l.pedido, sequencia: l.idx + 1, qtdSeparada: q, status: "falta", motivo, endereco: enderecoLido() });
     baixar(l.pedido, i);
   }
   function fecharFaltaDoLote(l, q) {
@@ -1004,7 +1005,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     const i = item();
     const q = quantidadeDaFalta(i.qtd); if (q == null) return;
     Object.assign(i, { sep: q, status: "falta", motivo: reason });
-    registrar("separacao.item", { pedido: current.id, sequencia: current.itens.indexOf(i) + 1, qtdSeparada: q, status: "falta", motivo: reason });
+    registrar("separacao.item", { pedido: current.id, sequencia: current.itens.indexOf(i) + 1, qtdSeparada: q, status: "falta", motivo: reason, endereco: enderecoLido() });
     save(); closeSheets(); vibrate(40);
     baixar(current.id, i);
     toast(`Falta registrada · ${fq(q)}/${fq(i.qtd)}`);
@@ -1070,7 +1071,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   }
   function setDocaMsg(t, k = "") { const m = $("#docaMsg"); m.textContent = t; m.className = "scan-msg " + k; }
   function desenharDocas() {
-    const docas = lerEstoque().enderecos.filter((e) => e.tipo === "expedicao" && e.ativo).sort((a, b) => compararEnderecos(a.codigo, b.codigo));
+    const docas = enderecosDoAparelho().filter((e) => e.tipo === "expedicao" && e.ativo).sort((a, b) => compararEnderecos(a.codigo, b.codigo));
     const ocup = ocupacaoDasDocas();
     $("#docaList").innerHTML = docas.map((d) => {
       const n = ocup[d.id] || 0;
@@ -1093,7 +1094,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     e.preventDefault();
     const lido = $("#docaInput").value.trim(); if (!lido) return;
     $("#docaInput").value = "";
-    const end = acharEndereco(lerEstoque().enderecos, lido);
+    const end = acharEndereco(enderecosDoAparelho(), lido);
     const erro = validarDocaExpedicao(end);
     if (erro) {
       setDocaMsg(erro, "err"); beep(false); vibrate([80, 50, 80]);

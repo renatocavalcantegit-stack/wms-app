@@ -5,10 +5,11 @@ import { lerEstoque, gravarEstoque, enderecoPorId, saldoNoEndereco, somarSaldo, 
 import { MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "../../compartilhado/regras/enderecos.js";
 import { pendenteNaDoca } from "../../compartilhado/regras/recebimento.js";
 import { validarDocaDevolucao } from "../../compartilhado/regras/ocorrencias.js";
+import { enderecoDaBaixa, planejarBaixa } from "../../compartilhado/regras/baixa-separacao.js";
 import { lerQuantidade, arredondarQtd } from "../../compartilhado/regras/quantidade.js";
 import {
   validarLimite, necessidade, precisaAbastecer, escolherOrigens, tarefaDuplicada, tarefaPendente, ordenarTarefas,
-  validarAbastecimento, statusDepoisDoPasso, abastecidoDaTarefa, validarTransferencia, baixadoPorPedido,
+  validarAbastecimento, statusDepoisDoPasso, abastecidoDaTarefa, validarTransferencia,
   volumesNoEndereco, qtdEmVolumes, soltoNoEndereco, validarVolumeInteiro, validarParcialDoVolume, tirarDoVolume,
   MSG_TAREFA_JA_ABERTA, MSG_SEM_MAXIMO, MSG_PICKING_CHEIO, MSG_SEM_AEREO, MSG_NAO_E_PICKING,
 } from "../../compartilhado/regras/movimentacao.js";
@@ -190,43 +191,38 @@ export function transferir({ origemId, produto, qtd, destinoId, usuario }) {
 }
 
 // ---------- separação ----------
-// o separador confirmou o item: o saldo do picking diminui (nunca fica negativo).
-// O item da separação traz o código do endereço (R3001-P1-A100-AP101) e o código do produto.
-export function baixarPorSeparacao({ endereco, produto, qtd, usuario, pedido }) {
+// o separador confirmou o item: o saldo do endereço diminui (nunca fica negativo). Mesmas regras do servidor
+// (compartilhado/regras/baixa-separacao.js): vale o ID lido no QR; sem ele, o endereço com aquele código que tem saldo,
+// o picking na frente. O produto solto sai primeiro; se faltar, sai de dentro dos volumes.
+export function baixarPorSeparacao({ endereco, enderecoId = null, produto, qtd, usuario, pedido }) {
   const quantidade = lerQuantidade(qtd);
   if (!(quantidade > 0)) return;
   const db = lerEstoque();
-  const e = db.enderecos.find((x) => x.codigo === endereco && x.ativo);
-  if (!e) return;
+  const candidatos = db.enderecos.filter((x) => x.id === enderecoId || (x.codigo === endereco && x.ativo))
+    .map((x) => ({ ...x, saldo: saldoNoEndereco(db, x.id, produto) }));
+  const achado = enderecoDaBaixa({ idLido: enderecoId, codigo: endereco, candidatos });
+  if (!achado) return;
+  const e = enderecoPorId(db, achado.id);
   const antes = saldoNoEndereco(db, e.id, produto);
-  const tirar = Math.min(quantidade, antes);
-  if (tirar > 0) {
-    somarSaldo(db, e.id, produto, -tirar);
-    registrarMovimento(db, { tipo: "separacao", produto, qtd: tirar, origem: e.id, usuario, pedido, saldoOrigemAntes: antes, saldoOrigemDepois: antes - tirar });
+  const volumes = volumesDaOrigem(db, e.id).flatMap((v) => v.conteudo.filter((c) => c.produto === produto).map((c) => ({ codigo: v.codigo, qtd: c.qtd })));
+  const plano = planejarBaixa({ qtd: quantidade, saldo: antes, volumes });
+  if (plano.tirar > 0) {
+    somarSaldo(db, e.id, produto, -plano.tirar);
+    for (const v of plano.dosVolumes) {
+      const vol = db.volumesEntrada.find((x) => x.codigo === v.codigo);
+      vol.conteudo = tirarDoVolume(vol.conteudo, produto, v.qtd);
+      if (!vol.conteudo.length) vol.enderecoId = null; // o volume vazio deixa de estar no endereço
+    }
+    registrarMovimento(db, { tipo: "separacao", produto, qtd: plano.tirar, origem: e.id, usuario, pedido, saldoOrigemAntes: antes, saldoOrigemDepois: arredondarQtd(antes - plano.tirar) });
   }
   // o separador confirmou mais do que o sistema tinha: o saldo para em zero (é o que o sistema sabe) e a
   // diferença vira uma divergência para o gestor de estoque investigar (sugestão: inventário rotativo do endereço)
-  if (quantidade > antes) {
+  if (plano.divergencia > 0) {
     db.divergencias.push({ id: db.proximoId.divergencia++, enderecoId: e.id, produto, pedido, usuario, quando: new Date().toISOString(),
-      sistema: antes, separado: quantidade, diferenca: quantidade - antes, status: "aberta", inventario: null });
+      sistema: antes, separado: quantidade, diferenca: plano.divergencia, status: "aberta", inventario: null });
   }
   if (e.tipo === "picking") verificarAutomatico(db, produto, e.id);
   gravarEstoque(db);
-}
-
-// "separar novamente": tudo o que a separação anterior deste pedido baixou volta para o mesmo endereço,
-// com movimento de estorno (assim a nova separação baixa de novo sem tirar duas vezes).
-export function estornarSeparacao({ pedido, usuario }) {
-  const db = lerEstoque();
-  const devolver = baixadoPorPedido(db.movimentos, pedido);
-  for (const d of devolver) {
-    const antes = saldoNoEndereco(db, d.enderecoId, d.produto);
-    somarSaldo(db, d.enderecoId, d.produto, d.qtd);
-    registrarMovimento(db, { tipo: "estorno-separacao", produto: d.produto, qtd: d.qtd, destino: d.enderecoId, usuario, pedido,
-      saldoDestinoAntes: antes, saldoDestinoDepois: antes + d.qtd });
-  }
-  if (devolver.length) gravarEstoque(db);
-  return devolver;
 }
 
 // devolução de pedido cortado/cancelado: o conferente tirou as unidades da caixa e leu o QR da doca de devolução.

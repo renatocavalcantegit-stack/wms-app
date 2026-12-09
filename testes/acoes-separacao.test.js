@@ -2,7 +2,7 @@
 // Regra pura (sem banco): o servidor usa para aplicar, e o coletor vai usar para prever o resultado sem rede.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avaliarAcaoDaSeparacao, TIPOS_DA_SEPARACAO } from "../compartilhado/regras/acoes-separacao.js";
+import { MSG_SEM_SEPARAR_NOVAMENTE, avaliarAcaoDaSeparacao, TIPOS_DA_SEPARACAO } from "../compartilhado/regras/acoes-separacao.js";
 
 const QUANDO = "2026-11-17T10:00:00.000Z";
 const pedido = (extra = {}) => ({ id: "PV-1", status: "pendente", separador: null, ...extra });
@@ -43,7 +43,7 @@ test("iniciar pedido que já está com outro separador: conflito para o coordena
   assert.match(r.motivo, /ana/);
 });
 
-test("iniciar pedido já concluído: recusada (o caminho é separar novamente)", () => {
+test("iniciar pedido já concluído: recusada", () => {
   assert.equal(avaliar(acao("separacao.iniciar"), pedido({ status: "concluido", separador: "ana" })).resultado, "recusada");
 });
 
@@ -109,20 +109,12 @@ test("concluir de novo (reenvio): nada muda", () => {
   assert.deepEqual(r, { resultado: "aplicada", pedido: {}, itens: [] });
 });
 
-// ---------- reabrir (separar novamente) ----------
+// ---------- reabrir (separar novamente): não existe mais (v91) ----------
 
-test("separar novamente: o pedido concluído volta para quem reabriu, com os itens zerados (o cortado continua cortado)", () => {
-  const r = avaliar(acao("separacao.reabrir", {}, "bruno"), pedido({ status: "concluido", separador: "ana" }),
-    itens([10, "ok"], [5, "falta"], [3, "cortado"]));
-  assert.deepEqual(r, {
-    resultado: "aplicada",
-    pedido: { status: "andamento", separador: "bruno", inicio: QUANDO, fim: null, doca: null },
-    itens: [{ sequencia: 1, qtdSeparada: 0, status: "pendente", motivo: "" }, { sequencia: 2, qtdSeparada: 0, status: "pendente", motivo: "" }],
-  });
-});
-
-test("separar novamente só vale para pedido concluído", () => {
-  assert.equal(avaliar(acao("separacao.reabrir"), comAna).resultado, "recusada");
+test("separar novamente: sempre recusada, com o aviso de falar com o gestor", () => {
+  for (const p of [pedido({ status: "concluido", separador: "ana" }), comAna]) {
+    assert.deepEqual(avaliar(acao("separacao.reabrir", {}, "ana"), p, itens([10, "ok"])), { resultado: "recusada", motivo: MSG_SEM_SEPARAR_NOVAMENTE });
+  }
 });
 
 // ---------- tipo desconhecido ----------

@@ -180,3 +180,16 @@ test("separação confirmando mais do que o sistema tem: saldo para em zero e na
   assert.deepEqual(r.inventario.itens.map((i) => [i.enderecoId, i.produto]), [[e.id, "176"]]);
   assert.equal(encerrarDivergencia(d.id, "Gestor").ok, false); // já tratada
 });
+
+test("v91: a separação tira do endereço do ID lido no QR, mesmo com o código repetido (picking e aéreo)", () => {
+  const [pick, aereo] = ["picking", "aereo"].map((t) => lerEstoque().enderecos.find((x) => x.codigo === "R3001-P1-A100-AP101" && x.tipo === t && x.ativo));
+  const antes = [saldoNoEndereco(lerEstoque(), pick.id, "54"), saldoNoEndereco(lerEstoque(), aereo.id, "54")];
+  baixarPorSeparacao({ endereco: pick.codigo, enderecoId: aereo.id, produto: "54", qtd: 10, pedido: "PV-1" });
+  let db = lerEstoque();
+  assert.deepEqual([saldoNoEndereco(db, pick.id, "54"), saldoNoEndereco(db, aereo.id, "54")], [antes[0], antes[1] - 10]);
+  // sem o ID (código digitado): o picking
+  baixarPorSeparacao({ endereco: pick.codigo, produto: "54", qtd: 5, pedido: "PV-1" });
+  db = lerEstoque();
+  assert.deepEqual([saldoNoEndereco(db, pick.id, "54"), saldoNoEndereco(db, aereo.id, "54")], [antes[0] - 5, antes[1] - 10]);
+  assert.deepEqual(db.movimentos.slice(-2).map((m) => [m.tipo, m.origem, m.qtd]), [["separacao", aereo.id, 10], ["separacao", pick.id, 5]]);
+});

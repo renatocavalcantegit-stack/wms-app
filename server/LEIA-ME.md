@@ -512,6 +512,25 @@ Plano aprovado em 07/12/2026. Migração 016: o movimento ganha o tipo `transfer
   da v86 continuam como saldo solto; o que fazer quando a separação tirar de um endereço com volume fica para a
   entrega da baixa da separação no servidor.
 
+## Baixa do estoque na separação (v91)
+
+Plano aprovado em 09/12/2026. Regra pura: `compartilhado/regras/baixa-separacao.js`; no banco: `src/consultas/baixa-separacao.js`,
+chamada por `aplicar-acoes.js` na **mesma transação** da ação `separacao.item`.
+
+- **Quanto:** só a diferença entre o `qtd_separada` que o item tinha e o novo (reenvio não baixa duas vezes). Falta com 0 não tira nada.
+- **De qual endereço:** o coletor manda `endereco` (o ID lido no QR) na ação. Vale esse ID. Sem ele, o endereço ativo com o
+  código do pedido que tem saldo do produto, o picking na frente (a base vinda do Sankhya tem 16 códigos repetidos).
+- **Dentro do endereço:** o produto solto sai primeiro; se faltar, de dentro dos volumes (`volumes_conteudo`); volume vazio sai do endereço.
+- **Movimento** `separacao` (origem = o endereço, `pedido`, `volume_codigo` quando tirou de volume), com a hora do bipe.
+- **Saldo menor que o separado:** o saldo para em zero e nasce uma linha em `divergencias_saldo` (migração 020). Endereço que
+  não existe no WMS também vira divergência (`endereco_id` vazio). A tela entra com o Abastecimento (aba Movimentação).
+- **Pedido cancelado:** o que o separador pegou sem rede saiu da prateleira, então baixa (e volta pela devolução de sempre).
+- **"Separar novamente" e "Conferir novamente" saíram:** as ações `separacao.reabrir` e `conferencia.reabrir` são sempre recusadas
+  (coletor antigo na fila recebe o aviso "fale com o gestor").
+- **Lista enxuta de endereços:** `GET /api/recepcao/enderecos` agora também para o separador (confere o QR do endereço e da doca).
+- Fica para o Abastecimento: a tarefa automática quando o picking chega no mínimo.
+- **No PC do servidor:** depois de atualizar o código, rodar `npm run migrar` antes de reiniciar.
+
 ## Ordem da separação (v90)
 
 O gestor de estoque define a **caminhada real** do separador em **Gestão de Estoque › Ordem da separação**:

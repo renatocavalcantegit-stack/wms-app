@@ -7,7 +7,7 @@
 //   conferencia.contagem  { pedido, produto, qtd }                          quanto foi contado do produto (o valor atual)
 //   conferencia.finalizar { pedido, volumes, observacao, posto, contagens } finalizou (contagens = tudo o que contou)
 //   conferencia.volumes   { pedido, volumes, observacao }                   corrigiu os volumes de um pedido conferido
-//   conferencia.reabrir   { pedido }                                        "conferir novamente" um pedido conferido
+//   conferencia.reabrir   { pedido }                                        não existe mais (v91): sempre recusada
 //   conferencia.devolver  { pedido, itens: [{ produto, qtd }] }              tirou da caixa o que o gestor cortou (v75):
 //                                                                           vira entrada pendente no estoque
 //   conferencia.entregar  { pedido }                                        pedido cancelado: entregou ao estoque o que
@@ -20,6 +20,7 @@
 import { lerQuantidade, quantidadeValida, arredondarQtd } from "./quantidade.js";
 import { msgFinalizarComPartes } from "./partes-da-conferencia.js";
 
+export const MSG_SEM_CONFERIR_NOVAMENTE = "CONFERIR NOVAMENTE NÃO EXISTE MAIS. PARA REFAZER, FALE COM O GESTOR.";
 export const TIPOS_DA_CONFERENCIA = ["conferencia.iniciar", "conferencia.contagem", "conferencia.finalizar", "conferencia.volumes", "conferencia.reabrir", "conferencia.devolver", "conferencia.entregar"];
 export const MSG_DEVOLUCAO_PENDENTE = "FAÇA A DEVOLUÇÃO DO QUE O GESTOR CORTOU ANTES DE FINALIZAR (F9).";
 export const FINALIZADA = ["conferido", "divergente"];
@@ -113,7 +114,7 @@ export function avaliarAcaoDaConferencia(acao, conferencia, esperado = [], conta
   }
 
   if (tipo === "conferencia.iniciar") {
-    if (FINALIZADA.includes(c.status)) return recusada("PEDIDO JÁ CONFERIDO. USE CONFERIR NOVAMENTE.");
+    if (FINALIZADA.includes(c.status)) return recusada("PEDIDO JÁ CONFERIDO.");
     if (c.conferente && c.conferente !== login) return conflitoDeDono(c, login);
     if (c.status === "andamento") return aplicada(); // o mesmo conferente voltou ao pedido
     const fila = foraDaFila(c, login);
@@ -158,9 +159,6 @@ export function avaliarAcaoDaConferencia(acao, conferencia, esperado = [], conta
     return aplicada(v);
   }
 
-  // conferencia.reabrir — quem reabre fica com o pedido; as contagens voltam a zero
-  if (!FINALIZADA.includes(c.status)) return recusada("SÓ PEDIDO CONFERIDO PODE SER CONFERIDO NOVAMENTE.");
-  const fila = foraDaFila(c, login);
-  if (fila) return fila;
-  return aplicada({ status: "andamento", conferente: login, inicio: feitaEm, fim: null, volumes: null, observacao: null }, [], { zerar: true });
+  // conferencia.reabrir — não existe mais (v91, decisão do user em 09/12/2026)
+  return recusada(MSG_SEM_CONFERIR_NOVAMENTE);
 }

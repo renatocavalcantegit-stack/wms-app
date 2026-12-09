@@ -130,13 +130,8 @@ test("pedido que acabou de ser separado entra na caixa de entrada da conferênci
   assert.equal((await conferencia("PV-10426")).status, "conferido");
 });
 
-test("separar novamente: sai da conferência que ninguém começou; recusado depois que a conferência começou", async () => {
-  // o PV-10427 está na caixa da conferência (teste anterior): separar de novo tira de lá
+test("separar novamente não existe mais (v91): o pedido continua na conferência", async () => {
   const r = await sincronizar("separador", [acao("separacao.reabrir", { pedido: "PV-10427" })]);
-  assert.deepEqual(r.recusadas, []);
-  assert.equal(await conferencia("PV-10427"), undefined);
-  // o PV-10401 já foi conferido: separar de novo é recusado
-  await pool.query("UPDATE pedidos SET designado_para = 'separador' WHERE id = 'PV-10401'");
-  const n = await sincronizar("separador", [acao("separacao.reabrir", { pedido: "PV-10401" })]);
-  assert.match(n.recusadas[0].motivo, /SENDO CONFERIDO/);
+  assert.match(r.recusadas[0].motivo, /SEPARAR NOVAMENTE NÃO EXISTE MAIS/);
+  assert.notEqual(await conferencia("PV-10427"), undefined);
 });

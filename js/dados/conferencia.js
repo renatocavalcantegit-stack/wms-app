@@ -52,23 +52,6 @@ export function lerPedidosDaConferencia(setor) {
   try { return (JSON.parse(localStorage.getItem(chave(setor))) || {}).orders || []; } catch { return []; }
 }
 
-// status do pedido na conferência (null = ainda não está gravado lá, ou seja, ninguém abriu)
-export function statusNaConferencia(setor, id) {
-  return lerPedidosDaConferencia(setor).find((o) => o.id === id)?.conf?.status || null;
-}
-
-// "separar novamente": o pedido sai da fila da conferência enquanto ninguém começou a conferir.
-// Ele volta sozinho quando a nova separação terminar (importarConcluidosDaSeparacao).
-export function retirarDaConferencia(setor, id) {
-  let d;
-  try { d = JSON.parse(localStorage.getItem(chave(setor))); } catch {}
-  if (!d || !Array.isArray(d.orders)) return;
-  const o = d.orders.find((x) => x.id === id);
-  if (!o || o.conf?.status !== "aguardando") return;
-  d.orders = d.orders.filter((x) => x !== o);
-  salvarConferencia(setor, d);
-}
-
 // traz pedidos concluídos na Separação (mesmo navegador).
 // Pedido dividido (v72): chega com a PRIMEIRA parte que terminar, já juntado num pedido só; as partes que
 // ainda estão em separação vêm com "pronta: false" e os itens delas em espera.

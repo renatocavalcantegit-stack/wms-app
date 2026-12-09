@@ -12,7 +12,7 @@
 // GET  /api/recepcao/notas                         — (v78) o coletor do estoquista baixa as notas em aberto para
 //                                                     conferir sem rede. A conferência volta pela fila (/api/sincronizar).
 //                                                     (v83: e o que está pendente nas docas, para armazenar sem rede)
-// GET  /api/recepcao/enderecos                     — (v83) a lista enxuta de todos os endereços [[id, código, tipo, ativo]]
+// GET  /api/recepcao/enderecos                     — (v83) a lista enxuta de todos os endereços [[id, código, tipo, ativo]] (v91: também o separador)
 // GET  /api/recepcao/sugeridos?produto=            — (v83) o saldo do produto nos endereços padrão dele (só com Wi-Fi)
 // GET  /api/movimentacao/origem?endereco=          — (v85) a Transferência: o que há na origem (só com Wi-Fi). 404 não existe
 // (v89: a Consulta de recebimentos saiu do coletor; ler as notas voltou a ser só do gestor de estoque.)
@@ -98,7 +98,11 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
   }
   const doColetor = { preHandler: [exigirLogin, exigirEstoquista] };
   app.get("/api/recepcao/notas", doColetor, (request) => notasParaOColetor(pool, request.usuario.login));
-  app.get("/api/recepcao/enderecos", doColetor, () => enderecosParaOColetor(pool));
+  // v91: o separador também usa a lista enxuta (confere o QR do endereço e da doca sem ler o estoque inteiro)
+  async function exigirEstoquistaOuSeparador(request, reply) {
+    if (!["estq", "sep"].includes(request.usuario.perfil)) return reply.code(403).send({ erro: "Só o estoquista e o separador usam a lista de endereços." });
+  }
+  app.get("/api/recepcao/enderecos", { preHandler: [exigirLogin, exigirEstoquistaOuSeparador] }, () => enderecosParaOColetor(pool));
   app.get("/api/recepcao/sugeridos", {
     ...doColetor,
     schema: { querystring: { type: "object", required: ["produto"], properties: { produto: { type: "string", minLength: 1, maxLength: 40 } } } },

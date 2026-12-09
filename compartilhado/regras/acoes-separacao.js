@@ -7,7 +7,7 @@
 //   separacao.iniciar  { pedido, lote?, posicao? }                       abriu o pedido (sozinho ou num lote)
 //   separacao.item     { pedido, sequencia, qtdSeparada, status, motivo? } confirmou um item (ok) ou registrou falta
 //   separacao.concluir { pedido, doca }                                   leu o QR da doca de expedição
-//   separacao.reabrir  { pedido }                                         "separar novamente" um pedido concluído
+//   separacao.reabrir  { pedido }                                         não existe mais (v91): sempre recusada
 //   separacao.ocorrencia { pedido }                                       confirmou o pedido do gestor (corte/devolução, v75)
 //   separacao.entregar   { pedido }                                       pedido cancelado: entregou ao estoque o que
 //                                                                         tinha separado (registra quem e quando)
@@ -24,7 +24,6 @@
 //
 // Por que gravar o VALOR e não somar? Se o coletor reenviar a mesma ação, o resultado é o mesmo.
 import { lerQuantidade, quantidadeValida, formatarQtd, arredondarQtd } from "./quantidade.js";
-import { podeSepararNovamente } from "./separacao.js";
 import { confirmarDevolucaoDaLinha } from "./ocorrencias.js";
 
 export const TIPOS_DA_SEPARACAO = ["separacao.iniciar", "separacao.item", "separacao.concluir", "separacao.reabrir", "separacao.ocorrencia", "separacao.entregar"];
@@ -33,6 +32,8 @@ const aplicada = (pedido = {}, itens = [], devolverAgora = []) => ({ resultado: 
 export const msgCanceladoPeloGestor = (id) => `O GESTOR CANCELOU O ${id}. ENTREGUE O QUE JÁ SEPAROU AO ESTOQUE.`;
 const conflito = (motivo) => ({ resultado: "conflito", motivo });
 const recusada = (motivo) => ({ resultado: "recusada", motivo });
+// v91: "separar novamente" saiu (decisão do user, 09/12/2026). Um coletor antigo que ainda mande a ação recebe este aviso.
+export const MSG_SEM_SEPARAR_NOVAMENTE = "SEPARAR NOVAMENTE NÃO EXISTE MAIS. PARA REFAZER, FALE COM O GESTOR.";
 
 // Fila do separador (Fase 1e): o coordenador decide quem separa cada pedido. Se ele passou o pedido para outra
 // pessoa (ou devolveu para a caixa de entrada) enquanto o coletor estava sem rede, o que o coletor fez nele é recusado
@@ -78,7 +79,7 @@ export function avaliarAcaoDaSeparacao(acao, pedido, itens) {
   if (tipo === "separacao.entregar") return recusada(`O ${pedido.id ?? ""} NÃO FOI CANCELADO.`);
 
   if (tipo === "separacao.iniciar") {
-    if (pedido.status === "concluido") return recusada("PEDIDO JÁ CONCLUÍDO. USE SEPARAR NOVAMENTE.");
+    if (pedido.status === "concluido") return recusada("PEDIDO JÁ CONCLUÍDO.");
     if (pedido.separador && pedido.separador !== login) return conflitoDeDono(pedido, login);
     if (pedido.status === "andamento") return aplicada(); // o mesmo separador voltou ao pedido
     const fila = foraDaFila(pedido, login);
@@ -143,13 +144,6 @@ export function avaliarAcaoDaSeparacao(acao, pedido, itens) {
       saem.map((i) => ({ sequencia: i.sequencia, qtd: Number(i.devolver) })));
   }
 
-  // separacao.reabrir — quem reabre fica com o pedido; o item cortado continua cortado.
-  // Só enquanto ninguém começou a conferir (Fase 2: pedido.statusConferencia vem do servidor; sem o campo, não confere).
-  if (pedido.status !== "concluido") return recusada("SÓ PEDIDO CONCLUÍDO PODE SER SEPARADO NOVAMENTE.");
-  const naConferencia = podeSepararNovamente(pedido.statusConferencia);
-  if (naConferencia) return recusada(naConferencia);
-  return aplicada(
-    { status: "andamento", separador: login, inicio: feitaEm, fim: null, doca: null },
-    itens.filter((i) => i.status !== "cortado").map((i) => ({ sequencia: i.sequencia, qtdSeparada: 0, status: "pendente", motivo: "" })),
-  );
+  // separacao.reabrir — não existe mais (v91)
+  return recusada(MSG_SEM_SEPARAR_NOVAMENTE);
 }

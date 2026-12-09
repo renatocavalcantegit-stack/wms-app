@@ -46,16 +46,6 @@ export async function entrarNaConferencia(conexao, pedido) {
   await conexao.query("INSERT INTO conferencias (pedido, setor) VALUES ($1, $2) ON CONFLICT (pedido) DO NOTHING", [id, pedido.setor]);
 }
 
-// "Separar novamente" antes de alguém começar a conferir: sai da conferência (volta quando a separação terminar).
-// Pedido dividido: só sai se nenhuma outra parte continua pronta (senão a conferência fica, esperando esta parte).
-export async function sairDaConferencia(conexao, pedido) {
-  await conexao.query(
-    `DELETE FROM conferencias WHERE pedido = $1 AND status = 'aguardando'
-        AND NOT EXISTS (SELECT 1 FROM pedidos WHERE pedido_pai = $1 AND status = 'concluido')`,
-    [pedido],
-  );
-}
-
 // conexao: a da transação do lote · usuario: { login, perfil } · acao: { tipo, dados, feitaEm }
 export async function aplicarAcaoDaConferencia(conexao, usuario, acao) {
   if (!PERFIS_DA_CONFERENCIA.includes(usuario.perfil)) return { resultado: "recusada", motivo: "PERFIL SEM PERMISSÃO PARA CONFERIR." };

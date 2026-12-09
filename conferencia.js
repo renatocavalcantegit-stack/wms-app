@@ -5,7 +5,7 @@ import { find } from "./js/demo-dados.js";
 import { consultaDeCheckout } from "./js/dados/estoque.js";
 import { validarQuantidadeLida } from "./compartilhado/regras/produtos.js";
 import { VOL_TIPOS, obsTotal, obsErp, obsResumo } from "./compartilhado/regras/volumes.js";
-import { carregarConferencia, salvarConferencia, prepararParaConferencia, lerPosto, salvarPosto, aoMudarConferencia, baixarConferencia } from "./js/dados/conferencia.js";
+import { carregarConferencia, salvarConferencia, lerPosto, salvarPosto, aoMudarConferencia, baixarConferencia } from "./js/dados/conferencia.js";
 import { enfileirar, acoesPendentes } from "./js/dados/fila.js";
 import { iniciarSincronizacao } from "./js/sincronizacao.js";
 import { juntarConferencia } from "./compartilhado/regras/juntar-pedidos.js";
@@ -182,11 +182,8 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
     if (aEntregar(o)) return pedirEntrega(o);
     if (o.conf.status === "cancelado") { setMsg(`${o.id} foi cancelado pelo gestor.`, "err"); beep(false); return; }
     if (o.conf.status === "conferido" || o.conf.status === "divergente") {
-      if (!confirm(`${o.id} já foi conferido. Conferir novamente?`)) return focusScan();
-      Object.assign(o, prepararParaConferencia(o));
-      comecar(o);
-      registrar("conferencia.reabrir", { pedido: o.id });
-      return abrirPedido(o);
+      // v91: "conferir novamente" saiu (decisão do user, 09/12/2026); refazer é com o gestor
+      setMsg(`${o.id} já foi conferido.`, "err"); beep(false); return focusScan();
     }
     if (o.conf.status === "aguardando") return pedirInicio(o);
     abrirPedido(o);

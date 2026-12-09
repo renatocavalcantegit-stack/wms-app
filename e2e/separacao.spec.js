@@ -1,9 +1,8 @@
 // Cenários da Separação que atravessam telas: lote com falta, pedido dividido, endereço desativado
-// na web e "separar novamente".
+// na web.
 import { test, expect } from "@playwright/test";
 import {
-  entrar, estoque, separacao, conferencia, saldo, abrirPedidoNoColetor, ler, digitarQuantidade, separarItem, lerDoca, separarPedido,
-  abrirNaConferencia, bipar,
+  entrar, estoque, separacao, conferencia, abrirPedidoNoColetor, ler, digitarQuantidade, separarItem, lerDoca, separarPedido,
 } from "./ajuda.js";
 
 // as paradas do lote L-1 (PV-10424 = A, PV-10425 = B), na ordem da rota, calculadas pela regra
@@ -150,45 +149,12 @@ test("endereço desativado na Gestão de Estoque é recusado na separação", as
   await expect(page.locator("#scanMsg")).toContainText("ENDEREÇO INATIVO");
 });
 
-test("separar novamente um pedido concluído não baixa o estoque duas vezes", async ({ page }) => {
+test("pedido concluído: só mostra o resumo (separar novamente saiu na v91)", async ({ page }) => {
   await entrar(page, "separador");
-  const antes = await estoque(page);
   await separarPedido(page, "PV-10428", "R9002-P1-A100-AP105");
-  const pedido = (await separacao(page)).find((o) => o.id === "PV-10428");
-  const depoisDaPrimeira = await estoque(page);
   await page.locator("#doneBack").click();
   await page.locator("#homeTabs").getByText("Concluídos").click();
-
-  await abrirPedidoNoColetor(page, "PV-10428"); // "Separar novamente"
-  for (const i of pedido.itens) await separarItem(page, i);
-  await lerDoca(page, "R9002-P1-A100-AP105");
-
-  const final = await estoque(page);
-  for (const i of pedido.itens) {
-    expect(saldo(final, i.end, i.sku), `saldo de ${i.sku} em ${i.end} depois de separar de novo`).toBe(saldo(depoisDaPrimeira, i.end, i.sku));
-  }
-  expect(antes).toBeTruthy();
-  // o estorno ficou registrado e a conferência recebeu o pedido de novo
-  expect(final.movimentos.filter((m) => m.tipo === "estorno-separacao" && m.pedido === "PV-10428").length).toBeGreaterThan(0);
-  await entrar(page, "conferente", "conferencia.html");
-  await expect(page.locator('#queueBody tr[data-id="PV-10428"]')).toBeVisible();
-});
-
-test("separar novamente é recusado depois que a conferência começou", async ({ page }) => {
-  await entrar(page, "separador");
-  await separarPedido(page, "PV-10428", "R9002-P1-A100-AP105");
-  const pedido = (await separacao(page)).find((o) => o.id === "PV-10428");
-
-  await entrar(page, "conferente", "conferencia.html");
-  await abrirNaConferencia(page, "PV-10428");
-  await bipar(page, pedido.itens[0].ean || pedido.itens[0].sku);
-  expect((await conferencia(page)).find((o) => o.id === "PV-10428").conf.status).toBe("andamento");
-
-  await entrar(page, "separador");
-  const db = await estoque(page);
-  await page.locator("#homeTabs").getByText("Concluídos").click();
-  await abrirPedidoNoColetor(page, "PV-10428");
-  await expect(page.locator("#toast")).toContainText("FALE COM O GESTOR");
-  expect((await separacao(page)).find((o) => o.id === "PV-10428").status).toBe("concluido");
-  expect((await estoque(page)).saldos).toEqual(db.saldos); // nada voltou para o estoque
+  await page.locator('button.order[data-id="PV-10428"]').click();
+  await expect(page.locator("#startPrio")).toHaveText("Concluído");
+  await expect(page.locator("#startGo")).toBeHidden();
 });

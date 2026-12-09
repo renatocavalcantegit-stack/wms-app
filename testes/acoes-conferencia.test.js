@@ -1,7 +1,7 @@
 // Ações da Conferência (Fase 2): o que o servidor faz com cada ação que chega do posto.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avaliarAcaoDaConferencia, temDivergencia, sobrasDaConferencia } from "../compartilhado/regras/acoes-conferencia.js";
+import { MSG_SEM_CONFERIR_NOVAMENTE, avaliarAcaoDaConferencia, temDivergencia, sobrasDaConferencia } from "../compartilhado/regras/acoes-conferencia.js";
 import { avaliarAcaoDaSeparacao } from "../compartilhado/regras/acoes-separacao.js";
 
 const T = "2026-11-19T08:00:00.000Z";
@@ -18,7 +18,7 @@ test("iniciar: só na fila de quem iniciou; o mesmo conferente pode voltar; outr
   assert.equal(avaliarAcaoDaConferencia(acao("conferencia.iniciar"), conf({ designadoPara: "outro" })).motivo, "O COORDENADOR PASSOU O PV-1 PARA OUTRA PESSOA.");
   assert.equal(avaliarAcaoDaConferencia(acao("conferencia.iniciar"), conf({ designadoPara: null })).motivo, "O COORDENADOR TIROU O PV-1 DA SUA FILA.");
   assert.match(avaliarAcaoDaConferencia(acao("conferencia.iniciar"), null).motivo, /NÃO ESTÁ NA CONFERÊNCIA/);
-  assert.match(avaliarAcaoDaConferencia(acao("conferencia.iniciar"), conf({ status: "conferido" })).motivo, /CONFERIR NOVAMENTE/);
+  assert.equal(avaliarAcaoDaConferencia(acao("conferencia.iniciar"), conf({ status: "conferido" })).motivo, "PEDIDO JÁ CONFERIDO.");
 });
 
 test("contagem: grava o valor atual; produto que não é do pedido vem marcado como fora", () => {
@@ -71,22 +71,13 @@ test("excesso trava: com sobra na caixa o servidor recusa o finalizar (v68)", ()
   assert.equal(zerado.conferencia.status, "conferido");
 });
 
-test("corrigir volumes e conferir novamente: só pedido conferido", () => {
+test("corrigir volumes: só pedido conferido · conferir novamente não existe mais (v91)", () => {
   const feito = conf({ status: "conferido", conferente: "conferente", designadoPara: "conferente" });
   assert.deepEqual(avaliarAcaoDaConferencia(acao("conferencia.volumes", { volumes: 3, observacao: OBS }), feito).conferencia, { volumes: 3, observacao: OBS });
   assert.equal(avaliarAcaoDaConferencia(acao("conferencia.volumes", { volumes: 3, observacao: OBS }), conf({ status: "andamento", conferente: "conferente" })).resultado, "recusada");
-  const r = avaliarAcaoDaConferencia(acao("conferencia.reabrir"), feito);
-  assert.deepEqual([r.conferencia.status, r.conferencia.fim, r.zerar], ["andamento", null, true]);
-  assert.equal(avaliarAcaoDaConferencia(acao("conferencia.reabrir"), conf({ status: "andamento", conferente: "conferente" })).resultado, "recusada");
+  assert.deepEqual(avaliarAcaoDaConferencia(acao("conferencia.reabrir"), feito), { resultado: "recusada", motivo: MSG_SEM_CONFERIR_NOVAMENTE });
 });
 
-test("separar novamente: recusado depois que a conferência começou", () => {
-  const p = { id: "PV-1", status: "concluido", separador: "separador" };
-  const reabrir = { tipo: "separacao.reabrir", dados: { pedido: "PV-1" }, login: "separador", feitaEm: T };
-  assert.equal(avaliarAcaoDaSeparacao(reabrir, { ...p, statusConferencia: "aguardando" }, []).resultado, "aplicada");
-  assert.equal(avaliarAcaoDaSeparacao(reabrir, { ...p, statusConferencia: null }, []).resultado, "aplicada");
-  assert.match(avaliarAcaoDaSeparacao(reabrir, { ...p, statusConferencia: "andamento" }, []).motivo, /SENDO CONFERIDO/);
-});
 
 // ---------- devolução pedida pelo gestor (v75) ----------
 test("devolver: o conferente tira da caixa o que o gestor cortou (nunca mais do que falta); finalizar espera a devolução", () => {

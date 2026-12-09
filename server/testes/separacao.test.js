@@ -116,13 +116,11 @@ test("lote de pedidos: cada pedido guarda o lote e a sua caixa", async () => {
   assert.equal((await lerPedido("PV-10425")).lote, "L-1");
 });
 
-test("separar novamente: o pedido concluído volta zerado para quem reabriu", async () => {
+test("separar novamente não existe mais (v91): recusado, o pedido continua concluído", async () => {
   const bruno = await entrarSeparador2();
   const r = (await sincronizar(bruno, [acao("separacao.reabrir", { pedido: "PV-10421" })])).json();
-  assert.deepEqual(r.recusadas, []);
-  const p = await lerPedido("PV-10421");
-  assert.deepEqual([p.status, p.separador, p.doca, p.fim], ["andamento", "separador2", null, null]);
-  assert.ok((await lerItens("PV-10421")).every((i) => i.status === "pendente" && i.qtd_separada === 0));
+  assert.match(r.recusadas[0].motivo, /SEPARAR NOVAMENTE NÃO EXISTE MAIS/);
+  assert.equal((await lerPedido("PV-10421")).status, "concluido");
 });
 
 test("só o perfil separador manda ações da Separação", async () => {
