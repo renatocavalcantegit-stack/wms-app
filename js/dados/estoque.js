@@ -134,7 +134,8 @@ export function reativarEndereco(id, { rua, predio, andar, apto, tipo, deposito 
   if (erro) return { ok: false, msg: erro };
   const partes = partesDoEndereco({ rua, predio, andar, apto });
   if (codigoEmUso(db.enderecos, partes, id)) return { ok: false, msg: MSG_ENDERECO_EM_USO };
-  const novo = { id: db.proximoId.endereco++, ...partes, codigo: codigoDoEndereco(partes), tipo, deposito, ativo: true, substituidoPor: null };
+  // a seta continua a mesma (a prateleira é a mesma)
+  const novo = { id: db.proximoId.endereco++, ...partes, codigo: codigoDoEndereco(partes), tipo, deposito, ativo: true, substituidoPor: null, direcao: antigo.direcao || null };
   db.enderecos.push(novo);
   antigo.substituidoPor = novo.id;
   gravar(db);
@@ -199,4 +200,13 @@ export function removerAssociacao(produto, enderecoId) {
   const db = lerEstoque();
   db.associacoes = db.associacoes.filter((a) => !(a.produto === produto && a.enderecoId === enderecoId));
   gravar(db);
+}
+
+// ---------- seta da etiqueta (v94) ----------
+// grava a direção da seta em vários endereços (null = sem seta)
+export function definirDirecao(ids, direcao) {
+  const db = lerEstoque(), marcados = new Set(ids);
+  db.enderecos.forEach((e) => { if (marcados.has(e.id)) e.direcao = direcao || null; });
+  gravar(db);
+  return { ok: true };
 }

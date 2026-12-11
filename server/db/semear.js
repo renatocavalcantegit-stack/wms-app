@@ -118,6 +118,8 @@ export async function semear(pool, { conferencia = false } = {}) {
     for (const e of estoque.enderecos.filter((x) => x.substituidoPor)) {
       await c.query("UPDATE enderecos SET substituido_por = $1 WHERE id = $2", [e.substituidoPor, e.id]);
     }
+    // os endereços novos (v94: Novo endereço, Criar em lote, Reativar) continuam depois dos da demonstração
+    await c.query("SELECT setval('enderecos_id_seq', (SELECT coalesce(max(id), 0) + 1 FROM enderecos), false)");
 
     await inserirLista(c, "saldos", ["endereco_id integer", "produto text", "qtd numeric"],
       estoque.saldos.map((s) => ({ endereco_id: s.enderecoId, produto: s.produto, qtd: s.qtd })));

@@ -145,3 +145,13 @@
 .rc-prn-op small { color: var(--ink-3); font-weight: 600; font-size: 13px; }
 /* v87: a carga (várias notas conferidas de uma vez) na lista de notas para conferir */
 .rc-carga { border-left: 4px solid var(--ink); }
+
+/* ---------- Consulta por produto, endereço ou volume (v94) ---------- */
+.es-modo { margin-bottom: 10px; }
+.es-modo .chip { flex: 1; text-align: center; }
+.es-padrao { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 99px; font-size: 10.5px; font-weight: 700; background: var(--ink); color: #fff; vertical-align: middle; }
+.es-vol { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.es-vol b { color: var(--ink-2); }
+.es-sub { display: block; font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+.es-aviso { color: var(--red); font-weight: 700; }
+.es-lista button.line { background: none; border-width: 0 0 1px; font: inherit; color: inherit; cursor: pointer; }

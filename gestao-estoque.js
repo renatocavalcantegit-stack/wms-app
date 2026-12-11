@@ -7,12 +7,17 @@ import { qrSvg } from "./js/qr.js";
 import {
   lerEstoque, aoMudarEstoque, reiniciarDemonstracao, enderecoPorId, produtoPorCodigo, embalagensDoProduto,
   enderecosPadraoDoProduto, saldoDoEndereco, criarEndereco, criarEnderecos, desativarEndereco, reativarEndereco,
-  importarProdutosDoErp, salvarEmbalagem, excluirEmbalagem, removerAssociacao, definirCheckout,
+  importarProdutosDoErp, salvarEmbalagem, excluirEmbalagem, removerAssociacao, definirCheckout, definirDirecao,
 } from "./js/dados/estoque.js";
+import {
+  cadastroDaGestao, criarEnderecoNoServidor, criarLoteNoServidor, desativarNoServidor, reativarNoServidor, direcaoNoServidor,
+  checkoutNoServidor, gravarEmbalagem, apagarEmbalagem, desassociar, consultar, ouvirCadastro,
+} from "./js/dados/cadastro.js";
+import { consultaDoProduto } from "./compartilhado/regras/consulta.js";
 import { exigeCheckout } from "./compartilhado/regras/produtos.js";
 import {
   TIPOS_ENDERECO, compararEnderecos, codigoEmUso, podeDesativar, partesDoEndereco, codigoDoEndereco, validarPartes,
-  gerarLote, contarLote, andaresDoLote, aptosDoAndar,
+  gerarLote, contarLote, andaresDoLote, aptosDoAndar, DIRECOES, SIMBOLO_DA_DIRECAO, direcaoDoLote,
 } from "./compartilhado/regras/enderecos.js";
 import { buscarProdutos, validarEmbalagem, MSG_EXCLUIR_EMBALAGEM } from "./compartilhado/regras/embalagens.js";
 import { FILTROS_ENTRADA, iniciarEntrada, telaEntrada, cliqueEntrada, cliqueModalEntrada, sairDaEntrada, ligarEntradaNoServidor } from "./gestao-entrada.js";
@@ -26,7 +31,7 @@ import {
 } from "./gestao-inventario.js";
 
 const sess = session();
-let db = lerEstoque();
+let db = lerEstoque(); // com servidor, o cadastro (endereços, produtos, embalagens, associações) vem do servidor: dbDaTela
 let aba = sessionStorage.getItem("ge-aba") || "enderecos";
 let produtoAberto = null; // código do produto mostrado na gaveta
 
@@ -135,9 +140,9 @@ function telaEnderecos() {
     <table class="ge-tab">
       <thead><tr>
         <th class="ck"><input type="checkbox" data-selpag ${todosDaPagina ? "checked" : ""} title="Selecionar a página"></th>
-        <th>ID</th><th class="r">Rua</th><th class="r">Prédio</th><th class="r">Andar</th><th class="r">Apto</th><th>Código</th><th>Tipo</th><th>Depósito</th><th>Situação</th><th></th>
+        <th>ID</th><th class="r">Rua</th><th class="r">Prédio</th><th class="r">Andar</th><th class="r">Apto</th><th>Código</th><th>Tipo</th><th>Depósito</th><th title="Seta da etiqueta">Seta</th><th>Situação</th><th></th>
       </tr></thead>
-      <tbody>${itens.map(linhaEndereco).join("") || `<tr><td colspan="11" class="ge-vazio">Nenhum endereço com esses filtros.</td></tr>`}</tbody>
+      <tbody>${itens.map(linhaEndereco).join("") || `<tr><td colspan="12" class="ge-vazio">Nenhum endereço com esses filtros.</td></tr>`}</tbody>
     </table>
     ${rodape}
   </div>`;
@@ -151,7 +156,7 @@ function linhaEndereco(e) {
   return `<tr class="${e.ativo ? "" : "off"}">
     <td class="ck"><input type="checkbox" data-sel="${e.id}" ${selecionados.has(e.id) ? "checked" : ""} ${e.ativo ? "" : "disabled"}></td>
     <td class="mono">${e.id}</td><td class="r">${e.rua}</td><td class="r">${e.predio}</td><td class="r">${e.andar}</td><td class="r">${e.apto}</td>
-    <td><span class="gaddr">${e.codigo}</span></td><td>${tipoTag(e.tipo)}</td><td>${esc(e.deposito)}</td><td>${situacao}</td><td class="r">${acao}</td>
+    <td><span class="gaddr">${e.codigo}</span></td><td>${tipoTag(e.tipo)}</td><td>${esc(e.deposito)}</td><td class="ge-dir" title="${e.direcao ? DIRECOES[e.direcao] : "Sem seta"}">${e.direcao ? SIMBOLO_DA_DIRECAO[e.direcao] : "—"}</td><td>${situacao}</td><td class="r">${acao}</td>
   </tr>`;
 }
 
@@ -246,7 +251,7 @@ function previaLote() {
 // ---------- desativar / reativar ----------
 function pedirDesativar(id) {
   const e = enderecoPorId(db, id);
-  const pode = podeDesativar({ saldo: saldoDoEndereco(db, id) });
+  const pode = comServidor ? { ok: true } : podeDesativar({ saldo: saldoDoEndereco(db, id) });
   if (!pode.ok) return abrirModal(`<h2>Não foi possível desativar</h2><p class="ge-msg">${pode.msg}</p><p><span class="gaddr">${e.codigo}</span></p>
     <div class="m-act"><button class="btn primary" data-fechar>Entendi</button></div>`);
   abrirModal(`<h2>Desativar endereço?</h2>
@@ -265,22 +270,54 @@ function pedirReativar(id) {
   previaEndereco($("#fReativar"));
 }
 
-// ---------- impressão dos QR ----------
+// ---------- impressão dos QR (v94: com a seta) ----------
+// Antes de imprimir, a janela mostra a seta: a de todos, se for a mesma, ou "cada um com a sua". Trocar grava a seta
+// em todos os endereços do lote (a reimpressão sai igual).
+let listaQr = [];
 function imprimirQr() {
-  const lista = selecionados.size ? db.enderecos.filter((e) => selecionados.has(e.id)) : enderecosFiltrados().filter((e) => e.ativo);
-  if (!lista.length) return toast("Nenhum endereço ativo para imprimir");
+  listaQr = selecionados.size ? db.enderecos.filter((e) => selecionados.has(e.id)) : enderecosFiltrados().filter((e) => e.ativo);
+  if (!listaQr.length) return toast("Nenhum endereço ativo para imprimir");
+  const marcada = direcaoDoLote(listaQr);
+  const opcao = (valor, rotulo) => `<button type="button" class="chip ${marcada === valor ? "active" : ""}" data-qrdir="${valor}">${rotulo}</button>`;
+  abrirModal(`<h2>Imprimir QR · ${num(listaQr.length)} endereço${listaQr.length > 1 ? "s" : ""}</h2>
+    <p>Para onde a seta da etiqueta aponta? A escolha fica gravada nos endereços.</p>
+    <div class="chips" id="qrDirs">
+      ${marcada === "manter" ? opcao("manter", "Cada um com a sua") : ""}
+      ${Object.keys(DIRECOES).map((d) => opcao(d, `${SIMBOLO_DA_DIRECAO[d]} ${DIRECOES[d]}`)).join("")}
+      ${opcao("", "Sem seta")}
+    </div>
+    <div class="m-act"><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-qrimprimir>Imprimir</button></div>`);
+}
+async function confirmarImpressao() {
+  const escolhida = $("#qrDirs .chip.active")?.dataset.qrdir ?? "manter";
+  if (escolhida !== "manter" && listaQr.some((e) => (e.direcao || "") !== escolhida)) {
+    const ids = listaQr.map((e) => e.id);
+    if (comServidor) {
+      const r = await direcaoNoServidor(sess, ids, escolhida);
+      if (!r.ok) return toast(r.msg);
+      await recarregarCadastro();
+    } else definirDirecao(ids, escolhida);
+    db = dbDaTela();
+    listaQr = listaQr.map((e) => enderecoPorId(db, e.id) || e);
+  }
+  fecharModal();
   // uma etiqueta de 80 × 60 mm por endereço. O QR leva só o ID do endereço:
   // reconfigurado, ele ganha outro ID e o QR antigo para de valer
-  $("#printArea").innerHTML = lista.sort((a, b) => compararEnderecos(a.codigo, b.codigo)).map((e) => `
-    <div class="qe">
+  $("#printArea").innerHTML = listaQr.sort((a, b) => compararEnderecos(a.codigo, b.codigo)).map((e) => `
+    <div class="qe ${e.direcao ? "com-seta" : ""}">
       <b class="qe-cod">${e.codigo}</b>
-      <div class="qe-meio">${qrSvg(String(e.id), "qe-qr")}
+      <div class="qe-meio">${e.direcao ? setaSvg(e.direcao) : ""}${qrSvg(String(e.id), "qe-qr")}
         <dl class="qe-partes"><dt>Rua</dt><dd>${e.rua}</dd><dt>Prédio</dt><dd>${e.predio}</dd><dt>Andar</dt><dd>${e.andar}</dd><dt>Apto</dt><dd>${e.apto}</dd></dl>
       </div>
       <small class="qe-rod">ID ${e.id} · ${TIPOS_ENDERECO[e.tipo]} · ${esc(e.deposito)}</small>
     </div>`).join("");
+  render();
   window.print();
 }
+// a seta cheia, como a das etiquetas da prateleira (desenhada para baixo e girada para as outras direções)
+const GIRO_DA_SETA = { baixo: 0, esquerda: 90, cima: 180, direita: 270 };
+const setaSvg = (direcao) => `<svg class="qe-seta qe-seta-${direcao}" viewBox="0 0 40 40" aria-label="${DIRECOES[direcao]}">
+  <path transform="rotate(${GIRO_DA_SETA[direcao]} 20 20)" d="M13 2h14v20h10L20 38 3 22h10z" fill="#000"/></svg>`;
 
 // =====================================================================
 // PRODUTOS E EMBALAGENS
@@ -291,7 +328,7 @@ function telaProdutos() {
   return `
   <div class="ge-head">
     <div><h1>Produtos</h1><p class="ge-sub">Os produtos vêm do ERP; não há cadastro manual. Saldo fica nas consultas próprias.</p></div>
-    <div class="ge-actions"><button class="btn primary" id="btImportar">Importar do ERP</button></div>
+    <div class="ge-actions">${comServidor ? "" : `<button class="btn primary" id="btImportar">Importar do ERP</button>`}</div>
   </div>
   <div class="ge-filtros">
     <label class="gx-search ge-busca-larga"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -347,12 +384,32 @@ function abrirProduto(codigo) {
           </tr>`).join("") || `<tr><td colspan="4" class="ge-vazio">Nenhuma embalagem. Sem embalagem, o operador acha o produto pelo código interno.</td></tr>`}</tbody>
         </table>
       </section>
+      <section><p class="dr-h">Onde está</p><div id="geOnde">${ondeEsta.codigo === codigo ? ondeEsta.html : `<p class="ge-sub">Carregando…</p>`}</div></section>
       <section><p class="dr-h">Endereços padrão</p>
         ${ends.length ? `<div class="ge-chips">${ends.map((e) => `<span class="ge-chip">${tipoTag(e.tipo)}<span class="gaddr">${e.codigo}</span><button title="Remover associação" data-remassoc="${e.id}">×</button></span>`).join("")}</div>`
           : `<p class="ge-sub">Nenhum. A associação é feita no coletor, em Cadastro › Endereçar produto.</p>`}
       </section>
     </div>`;
   $("#drawer").hidden = false; $("#drScrim").hidden = false;
+  if (ondeEsta.codigo !== codigo) carregarOndeEsta(codigo);
+}
+// "Onde está" (v94): a mesma consulta do coletor. Fica guardada até a gaveta mudar de produto ou o estoque mudar.
+let ondeEsta = { codigo: null, html: "" };
+async function carregarOndeEsta(codigo) {
+  ondeEsta = { codigo, html: `<p class="ge-sub">Carregando…</p>` };
+  const r = await consultar(sess, "produto", codigo);
+  const c = r.ok ? consultaDoProduto(r.db, codigo) : null;
+  const html = !r.ok ? `<p class="ge-msg">${esc(r.msg)}</p>` : !c.enderecos.length ? `<p class="ge-sub">Sem saldo e sem endereço padrão.</p>`
+    : `<table class="dr-items"><thead><tr><th>Endereço</th><th>Tipo</th><th class="r">Saldo</th><th>Detalhe</th></tr></thead><tbody>${c.enderecos.map((e) => `<tr>
+        <td><span class="gaddr">${e.endereco.codigo}</span></td><td>${tipoTag(e.endereco.tipo)}</td><td class="r">${num(e.qtd)}</td>
+        <td>${[e.padrao ? `Padrão${e.limite ? ` · mín ${num(e.limite.minimo)} / máx ${num(e.limite.maximo)}` : ""}` : "",
+          e.tarefa ? `<b class="ge-msg">Abastecimento pendente</b>` : "",
+          ...e.volumes.map((v) => `${v.tipo === "palete" ? "Palete" : "Caixa"} ${esc(v.codigo)} · ${num(v.qtd)}`),
+          e.volumes.length ? `Solto ${num(e.solto)}` : ""].filter(Boolean).join("<br>")}</td>
+      </tr>`).join("")}</tbody><tfoot><tr><td colspan="2"><b>Saldo total</b></td><td class="r"><b>${num(c.total)}</b></td><td></td></tr></tfoot></table>`;
+  if (ondeEsta.codigo !== codigo) return; // a gaveta já mudou de produto
+  ondeEsta.html = html;
+  const el = $("#geOnde"); if (el && produtoAberto === codigo) el.innerHTML = html;
 }
 function fecharProduto() { produtoAberto = null; $("#drawer").hidden = true; $("#drScrim").hidden = true; }
 
@@ -423,7 +480,28 @@ iniciarOrdem({ render, toast });
 // Com servidor (v77): a aba Entrada usa as notas do banco. As outras abas ainda não estão no servidor
 // (decisão de 25/11/2026: o Estoque vai para o servidor por etapas) e mostram o aviso abaixo.
 let comServidor = false;
-const ABAS_NO_SERVIDOR = ["entrada", "impressoras", "ordem", "movimentacao", "inventario"]; // v90: Ordem · v93: Movimentação e Inventário
+const ABAS_NO_SERVIDOR = ["entrada", "impressoras", "ordem", "movimentacao", "inventario", "enderecos", "produtos", "enderecamento"]; // v90: Ordem · v93: Movimentação e Inventário · v94: Cadastro
+// v94: com servidor, as abas do cadastro (Endereços, Produtos, Endereçamento) usam o cadastro do servidor, recebido de
+// uma vez e pedido de novo quando alguém muda alguma coisa (js/dados/cadastro.js). Filtrar e paginar é na tela.
+const ABAS_DO_CADASTRO = ["enderecos", "produtos", "enderecamento"];
+let cadastroServidor = null;
+const dbDaTela = () => (comServidor && cadastroServidor ? { ...lerEstoque(), ...cadastroServidor } : lerEstoque());
+async function recarregarCadastro() {
+  const r = await cadastroDaGestao(sess);
+  if (!r.ok) { toast(r.msg); return false; }
+  const { ok, ...listas } = r;
+  cadastroServidor = listas;
+  ondeEsta = { codigo: null, html: "" };
+  return true;
+}
+let recarregarT;
+const recarregarDepois = () => { clearTimeout(recarregarT); recarregarT = setTimeout(async () => { if (await recarregarCadastro()) render(); }, 400); };
+// grava no servidor (ou na demonstração), recarrega o cadastro e redesenha. Devolve a resposta.
+async function noServidor(fn) {
+  const r = await fn();
+  if (r.ok) await recarregarCadastro();
+  return r;
+}
 const avisoForaDoServidor = () => (comServidor && !ABAS_NO_SERVIDOR.includes(aba)
   ? `<p class="ge-fora-servidor"><b>Ainda não está no servidor.</b> Esta aba mostra a demonstração guardada neste computador; o que mudar aqui não vale para os coletores.</p>`
   : "");
@@ -435,12 +513,13 @@ iniciarMovimentacao({ paginar, render, abrirModal, fecharModal, toast, voltarPag
 iniciarInventario({ paginar, render, abrirModal, fecharModal, toast, voltarPagina: () => (pagina.inventario = 1), db: () => db, ...paginacaoNoServidor });
 
 function render() {
-  db = lerEstoque();
+  db = dbDaTela();
   $$(".gx-tab[data-aba]").forEach((b) => b.classList.toggle("active", b.dataset.aba === aba));
   // guarda o foco do campo de busca para não perder o que está sendo digitado
   const foco = document.activeElement?.dataset?.f;
   const pos = document.activeElement?.selectionStart;
-  $("#tela").innerHTML = avisoForaDoServidor() + TELAS[aba]();
+  $("#tela").innerHTML = comServidor && !cadastroServidor && ABAS_DO_CADASTRO.includes(aba)
+    ? `<p class="ge-sub">Carregando o cadastro do servidor…</p>` : avisoForaDoServidor() + TELAS[aba]();
   if (foco) { const el = $(`#tela [data-f="${foco}"]`); if (el) { el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); } }
   if (produtoAberto) abrirProduto(produtoAberto);
 }
@@ -500,9 +579,14 @@ $("#tela").addEventListener("click", (ev) => {
       ${r.bloqueados.map((b) => `<p class="ge-imp err">${esc(b.produto.codigo)} · <b>${b.msg}</b></p>`).join("")}
       <div class="m-act"><button class="btn primary" data-fechar>Fechar</button></div>`);
   }
-  if (t.dataset.produto) return abrirProduto(t.dataset.produto);
-  if (t.dataset.remassoc) { removerAssociacao(t.dataset.prod, +t.dataset.remassoc); toast("Associação removida"); return render(); }
+  if (t.dataset.produto) { ondeEsta = { codigo: null, html: "" }; return abrirProduto(t.dataset.produto); }
+  if (t.dataset.remassoc) return removerAssoc(t.dataset.prod, +t.dataset.remassoc);
 });
+async function removerAssoc(produto, enderecoId) {
+  const r = comServidor ? await noServidor(() => desassociar(sess, produto, enderecoId)) : (removerAssociacao(produto, enderecoId), { ok: true });
+  if (!r.ok) return toast(r.msg);
+  toast("Associação removida"); render();
+}
 
 // gaveta do produto
 $("#drScrim").addEventListener("click", fecharProduto);
@@ -512,15 +596,19 @@ $("#drawer").addEventListener("click", (ev) => {
   if (t.dataset.novaemb !== undefined) return abrirEmbalagem();
   if (t.dataset.checkout) {
     const ligar = t.dataset.checkout === "1";
-    const erro = definirCheckout(produtoAberto, ligar, sess.nome); if (erro) return toast(erro);
-    toast(ligar ? "Checkout ligado · o conferente bipa cada unidade" : "Checkout desligado · o conferente pode digitar a quantidade");
-    return render();
+    const codigo = produtoAberto;
+    return (async () => {
+      if (comServidor) { const r = await noServidor(() => checkoutNoServidor(sess, codigo, ligar)); if (!r.ok) return toast(r.msg); }
+      else { const erro = definirCheckout(codigo, ligar, sess.nome); if (erro) return toast(erro); }
+      toast(ligar ? "Checkout ligado · o conferente bipa cada unidade" : "Checkout desligado · o conferente pode digitar a quantidade");
+      render();
+    })();
   }
   if (t.dataset.editemb) return abrirEmbalagem(+t.dataset.editemb);
   if (t.dataset.delemb) return abrirModal(`<h2>Excluir embalagem</h2><p class="ge-msg">${MSG_EXCLUIR_EMBALAGEM}</p>
     <div class="m-act"><button class="btn ghost" data-fechar>Não</button><button class="btn primary" data-confdelemb="${t.dataset.delemb}">Sim, excluir</button></div>`);
   // remoção pelo WEB é direta, sem confirmação (definido no documento)
-  if (t.dataset.remassoc) { removerAssociacao(produtoAberto, +t.dataset.remassoc); toast("Associação removida"); return render(); }
+  if (t.dataset.remassoc) return removerAssoc(produtoAberto, +t.dataset.remassoc);
 });
 
 // modais
@@ -533,11 +621,20 @@ $("#modal").addEventListener("click", (ev) => {
   if (cliqueModalMovimentacao(t, db)) return;
   if (cliqueModalInventario(t)) return;
   if (cliqueModalImpressoras(t)) return;
-  if (t.dataset.confdesativar) {
-    const r = desativarEndereco(+t.dataset.confdesativar);
-    fecharModal(); render(); return toast(r.ok ? "Endereço desativado" : r.msg);
-  }
-  if (t.dataset.confdelemb) { excluirEmbalagem(+t.dataset.confdelemb); fecharModal(); render(); return toast("Embalagem excluída"); }
+  if (t.dataset.qrdir !== undefined) return $$("#qrDirs .chip").forEach((c) => c.classList.toggle("active", c === t));
+  if (t.dataset.qrimprimir !== undefined) return confirmarImpressao();
+  if (t.dataset.confdesativar) return (async () => {
+    const id = +t.dataset.confdesativar;
+    const r = comServidor ? await noServidor(() => desativarNoServidor(sess, id)) : desativarEndereco(id);
+    fecharModal(); render();
+    if (!r.ok && comServidor) return abrirModal(`<h2>Não foi possível desativar</h2><p class="ge-msg">${esc(r.msg)}</p>
+      <div class="m-act"><button class="btn primary" data-fechar>Entendi</button></div>`);
+    toast(r.ok ? "Endereço desativado" : r.msg);
+  })();
+  if (t.dataset.confdelemb) return (async () => {
+    const r = comServidor ? await noServidor(() => apagarEmbalagem(sess, +t.dataset.confdelemb)) : (excluirEmbalagem(+t.dataset.confdelemb), { ok: true });
+    fecharModal(); render(); toast(r.ok ? "Embalagem excluída" : r.msg);
+  })();
 });
 $("#modal").addEventListener("input", (ev) => {
   if (ev.target.form?.id === "fLote") previaLote();
@@ -550,14 +647,21 @@ $("#modal").addEventListener("input", (ev) => {
     $("#embErr").hidden = r.ok; $("#embErr").textContent = r.ok ? "" : r.msg;
   }
 });
-$("#modal").addEventListener("submit", (ev) => {
+let gravandoModal = false;
+$("#modal").addEventListener("submit", async (ev) => {
   ev.preventDefault();
+  if (gravandoModal) return;
+  gravandoModal = true;
+  try { await enviarModal(ev); } finally { gravandoModal = false; }
+});
+async function enviarModal(ev) {
   const f = ev.target;
   if (enviarModalMovimentacao(f, db)) return;
   if (enviarModalInventario(f, db, filtros.inventario)) return;
   if (enviarModalImpressoras(f)) return;
   if (f.id === "fNovo") {
-    const r = criarEndereco(Object.fromEntries(new FormData(f)));
+    const dados = Object.fromEntries(new FormData(f));
+    const r = comServidor ? await noServidor(() => criarEnderecoNoServidor(sess, dados)) : criarEndereco(dados);
     if (!r.ok) { $("#endInfo").className = "ge-lote-info err"; $("#endInfo").textContent = r.msg; return; }
     render();
     // deixa pronto para o próximo: mesmo andar, apartamento seguinte
@@ -568,21 +672,25 @@ $("#modal").addEventListener("submit", (ev) => {
   }
   if (f.id === "fLote") {
     const lote = previaLote(); if (!lote) return;
-    const r = criarEnderecos(lote.enderecos, lote.deposito);
+    const r = comServidor ? await noServidor(() => criarLoteNoServidor(sess, Object.fromEntries(new FormData(f)))) : criarEnderecos(lote.enderecos, lote.deposito);
+    if (r.ok === false) { $("#loteInfo").className = "ge-lote-info err"; $("#loteInfo").textContent = r.msg; return; }
     fecharModal(); render();
     return toast(`${num(r.criados)} endereço(s) criado(s)` + (r.ignorados ? ` · ${num(r.ignorados)} já existiam` : ""));
   }
   if (f.id === "fReativar") {
-    const r = reativarEndereco(+f.dataset.id, Object.fromEntries(new FormData(f)));
+    const dados = Object.fromEntries(new FormData(f));
+    const r = comServidor ? await noServidor(() => reativarNoServidor(sess, +f.dataset.id, dados)) : reativarEndereco(+f.dataset.id, dados);
     if (!r.ok) { $("#endInfo").className = "ge-lote-info err"; $("#endInfo").textContent = r.msg; return; }
     fecharModal(); render(); return toast(`Reativado como ${r.endereco.codigo} · ID ${r.endereco.id}`);
   }
   if (f.id === "fEmb") {
-    const r = salvarEmbalagem(produtoAberto, Object.fromEntries(new FormData(f)), +f.dataset.id || null);
+    const dados = Object.fromEntries(new FormData(f));
+    const r = comServidor ? await noServidor(() => gravarEmbalagem(sess, produtoAberto, dados, +f.dataset.id || null))
+      : salvarEmbalagem(produtoAberto, dados, +f.dataset.id || null);
     if (!r.ok) { $("#embErr").hidden = false; $("#embErr").textContent = r.msg; return; }
     fecharModal(); render(); return toast("Embalagem salva");
   }
-});
+}
 // a janela larga (formulário de endereço) volta ao normal ao fechar
 new MutationObserver(() => { if ($("#modal").hidden) $("#modal").classList.remove("wide"); }).observe($("#modal"), { attributes: true, attributeFilter: ["hidden"] });
 
@@ -606,4 +714,7 @@ if (sess?.token) temServidor().then((ligou) => {
   ligarMovimentacaoNoServidor(sess); // v93
   ligarInventarioNoServidor(sess);
   render();
+  // v94: o cadastro. Outro computador ou um coletor mudou algo: pede de novo (o estoque mudou: o "Onde está" também)
+  recarregarCadastro().then(render);
+  ouvirCadastro(sess, recarregarDepois);
 });

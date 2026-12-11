@@ -155,7 +155,15 @@ tr.ge-erro .ge-num-in { border-color: var(--red); background: var(--red-soft); }
   .qe-partes dt { font-size: 7pt; font-weight: 700; text-transform: uppercase; letter-spacing: .3pt; }
   .qe-partes dd { margin: 0; font-family: Montserrat, Inter, sans-serif; font-weight: 900; font-size: 17pt; line-height: 1.05; }
   .qe-rod { font-size: 7pt; text-align: center; }
+  /* v94: a seta grande à esquerda (para onde o endereço está na prateleira); com ela, o QR fica um pouco menor */
+  .qe-seta { width: 15mm; height: 15mm; flex-shrink: 0; }
+  .qe.com-seta .qe-meio { gap: 2mm; }
+  .qe.com-seta .qe-qr { width: 30mm; height: 30mm; }
+  .qe.com-seta .qe-partes { gap: .6mm 1.5mm; }
+  .qe.com-seta .qe-partes dd { font-size: 14pt; }
 }
+/* a seta da etiqueta na lista de endereços (v94) */
+.ge-dir { font-size: 16px; font-weight: 700; text-align: center; }
 
 /* aba Inventário */
 .ge-tab tr.ge-click { cursor: pointer; }

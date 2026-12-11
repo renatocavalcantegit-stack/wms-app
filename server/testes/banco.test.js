@@ -16,7 +16,7 @@ const contar = async (tabela) => (await pool.query(`SELECT count(*)::int AS n FR
 test("migrar de novo não aplica nada (cada arquivo roda uma vez só)", async () => {
   assert.deepEqual(await migrar(pool), []);
   const { rows } = await pool.query("SELECT nome FROM migracoes ORDER BY nome");
-  assert.deepEqual(rows.map((r) => r.nome), ["001_base.sql", "002_quantidade_quebrada.sql", "003_resultado_das_acoes.sql", "004_painel_ao_vivo.sql", "005_fila_do_separador_e_login_unico.sql", "006_passo_do_item.sql", "007_conferencia.sql", "008_ocorrencias.sql", "009_entrega_da_devolucao.sql", "010_observacao_do_pedido.sql", "011_notas_de_entrada.sql", "012_produto_novo_pela_nota.sql", "013_conferencia_da_nota_no_coletor.sql", "014_conferencia_por_volume.sql", "015_impressoras.sql", "016_transferencia.sql", "017_volume_no_endereco.sql", "018_carga.sql", "019_ordem_separacao.sql", "020_baixa_da_separacao.sql", "021_abastecimento_e_inventario.sql"]);
+  assert.deepEqual(rows.map((r) => r.nome), ["001_base.sql", "002_quantidade_quebrada.sql", "003_resultado_das_acoes.sql", "004_painel_ao_vivo.sql", "005_fila_do_separador_e_login_unico.sql", "006_passo_do_item.sql", "007_conferencia.sql", "008_ocorrencias.sql", "009_entrega_da_devolucao.sql", "010_observacao_do_pedido.sql", "011_notas_de_entrada.sql", "012_produto_novo_pela_nota.sql", "013_conferencia_da_nota_no_coletor.sql", "014_conferencia_por_volume.sql", "015_impressoras.sql", "016_transferencia.sql", "017_volume_no_endereco.sql", "018_carga.sql", "019_ordem_separacao.sql", "020_baixa_da_separacao.sql", "021_abastecimento_e_inventario.sql", "022_cadastro.sql"]);
 });
 
 test("a demonstração do banco é a mesma do app", async () => {

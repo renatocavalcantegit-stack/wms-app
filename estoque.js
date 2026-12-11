@@ -4,7 +4,7 @@
 // As regras ficam em compartilhado/regras/ e os dados passam por js/dados/.
 import { session, logout, PERFIS } from "./js/sessao.js";
 import { $, $$, esc } from "./js/util.js";
-import { show, openSheet, closeSheets, toast, openCam } from "./js/ui-coletor.js";
+import { show, openSheet, closeSheets, toast, openCam, beep } from "./js/ui-coletor.js";
 import { num, tipoTag, msg, confirmar, cartaoProduto, escolherProduto, MSG_FORA_DO_SERVIDOR } from "./js/ui-estoque.js";
 import { abrirRecepcao, atualizarRecepcao, resumoDoMenu, ligarRecepcaoNoServidor, aoBaixarNotas } from "./estoque-recepcao.js";
 import { baixarNotas, descartarRecusadas, aoMudarRecepcao, BAIXAR_A_CADA_MS } from "./js/dados/recepcao.js";
@@ -15,20 +15,20 @@ import { abrirMovimentacao, atualizarMovimentacao, resumoMovimentacao, aposEnvia
 import { abrirInventario, atualizarInventario, resumoInventario, aposEnviarContagens } from "./estoque-inventario.js";
 import { etiquetaHtml, rolosHtml } from "./js/etiqueta-produto.js";
 import { linhasDoRolo } from "./compartilhado/regras/etiqueta-produto.js";
+import { lerEstoque, aoMudarEstoque, reiniciarDemonstracao } from "./js/dados/estoque.js";
 import {
-  lerEstoque, aoMudarEstoque, reiniciarDemonstracao, saldosDoProduto, embalagensDoProduto, produtosDoEndereco,
-  salvarEmbalagem, excluirEmbalagem, associarProduto, removerAssociacao,
-} from "./js/dados/estoque.js";
-import { acharPorCodigoLido, buscarProdutos, validarEmbalagem, MSG_EXCLUIR_EMBALAGEM } from "./compartilhado/regras/embalagens.js";
+  buscarProdutoLido, consultar, embalagensDe, gravarEmbalagem, apagarEmbalagem, enderecoParaEnderecar, associar, desassociar,
+} from "./js/dados/cadastro.js";
+import { validarEmbalagem, MSG_EXCLUIR_EMBALAGEM } from "./compartilhado/regras/embalagens.js";
+import { podeAssociar, TIPOS_ENDERECO, MSG_REMOVER_ASSOCIACAO, MSG_ENDERECO_INATIVO } from "./compartilhado/regras/enderecos.js";
 import {
-  acharEndereco, compararEnderecos, podeAssociar, TIPOS_ENDERECO,
-  MSG_REMOVER_ASSOCIACAO, MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO,
-} from "./compartilhado/regras/enderecos.js";
+  consultaDoProduto, consultaDoEndereco, consultaDoVolume, modoDaLeitura, MSG_VOLUME_FORA_DO_ENDERECO,
+} from "./compartilhado/regras/consulta.js";
 
 const sess = session();
 let db = null; // lido ao abrir cada tela (com servidor, o Estoque da demonstração nem é lido)
-// com servidor (v78): a sessão tem o token. Só a Recepção (conferência, armazenamento e consulta, v83) já está no servidor.
-const TELAS_NO_SERVIDOR = ["viewRecConf", "viewRecArm", "viewTransf", "viewAbast", "viewInv"]; // v85: Transferência · v93: Abastecimento e Inventário
+// com servidor (v78): a sessão tem o token. v94: todas as telas do estoquista estão no servidor.
+const TELAS_NO_SERVIDOR = ["viewRecConf", "viewRecArm", "viewTransf", "viewAbast", "viewInv", "viewConsulta", "viewEmbalagem", "viewEnderecar"]; // v85: Transferência · v93: Abastecimento e Inventário · v94: Cadastro
 const comServidor = !!sess?.token;
 
 // =====================================================================
@@ -54,8 +54,8 @@ document.addEventListener("voltar-menu", home);
 function abrir(tela) {
   if (comServidor && !TELAS_NO_SERVIDOR.includes(tela)) return toast(`${MSG_FORA_DO_SERVIDOR}. Por enquanto, só a Recepção, a Movimentação e o Inventário.`);
   db = comServidor ? null : lerEstoque();
-  if (tela === "viewConsulta") { $("#cInput").value = ""; $("#cRes").innerHTML = ""; msg($("#cMsg"), ""); }
-  if (tela === "viewEmbalagem") { produtoEmb = null; $("#eInput").value = ""; $("#eRes").innerHTML = ""; msg($("#eMsg"), ""); }
+  if (tela === "viewConsulta") { escolherModoConsulta("produto"); $("#cInput").value = ""; $("#cRes").innerHTML = ""; msg($("#cMsg"), ""); }
+  if (tela === "viewEmbalagem") { produtoEmb = null; embsAtual = []; $("#eInput").value = ""; $("#eRes").innerHTML = ""; msg($("#eMsg"), ""); }
   if (tela === "viewEnderecar") iniciarEnderecar();
   if (["viewRecConf", "viewRecArm"].includes(tela)) abrirRecepcao(tela);
   if (["viewAbast", "viewTransf"].includes(tela)) abrirMovimentacao(tela);
@@ -70,46 +70,125 @@ $$("[data-cam]").forEach((b) => b.addEventListener("click", () => openCam((codig
 })));
 
 // =====================================================================
-// CONSULTA DE PRODUTO (só visualização; não altera nada)
+// CONSULTA: por produto, por endereço ou por volume (só visualização; não altera nada).
+// Com servidor precisa de Wi-Fi: o coletor pergunta na hora e recebe só o pedaço do estoque consultado.
 // =====================================================================
-let produtoConsulta = null;
-$("#cForm").addEventListener("submit", (e) => {
+let produtoConsulta = null, embsConsulta = [], modoConsulta = "produto";
+const PLACEHOLDER_DO_MODO = {
+  produto: "Bipe o código de barras ou digite o código",
+  endereco: "QR do endereço ou código (R3001-P1-A100-AP101)",
+  volume: "Etiqueta do volume (V000123)",
+};
+function escolherModoConsulta(modo) {
+  modoConsulta = modo;
+  $$("#cModos .chip").forEach((c) => c.classList.toggle("active", c.dataset.modo === modo));
+  $("#cInput").placeholder = PLACEHOLDER_DO_MODO[modo];
+}
+$("#cModos").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-modo]"); if (!b) return;
+  escolherModoConsulta(b.dataset.modo); $("#cRes").innerHTML = ""; msg($("#cMsg"), ""); $("#cInput").focus();
+});
+let consultando = false;
+$("#cForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  db = lerEstoque();
-  const lido = $("#cInput").value.trim(); if (!lido) return;
-  const achado = acharPorCodigoLido(db.produtos, db.embalagens, lido);
-  if (achado) return mostrarConsulta(achado.produto.codigo);
-  const lista = buscarProdutos(db.produtos, lido);
-  if (lista.length === 1) return mostrarConsulta(lista[0].codigo);
-  if (!lista.length) { $("#cRes").innerHTML = ""; return msg($("#cMsg"), "Produto não encontrado.", "err"); }
-  msg($("#cMsg"), ""); $("#cRes").innerHTML = escolherProduto(lista, "data-consulta");
+  const lido = $("#cInput").value.trim(); if (!lido || consultando) return;
+  // o código do endereço e a etiqueta do volume se reconhecem sozinhos; número puro fica com o botão escolhido
+  const modo = modoDaLeitura(lido, modoConsulta);
+  if (modo !== modoConsulta) escolherModoConsulta(modo);
+  consultando = true; msg($("#cMsg"), "Consultando…");
+  try {
+    if (modo !== "produto") return await mostrarConsulta(modo, lido);
+    const r = await buscarProdutoLido(sess, lido);
+    if (!r.ok) { $("#cRes").innerHTML = ""; return msg($("#cMsg"), r.msg, "err"); }
+    if (r.produto) return await mostrarConsulta("produto", r.produto.codigo);
+    msg($("#cMsg"), ""); $("#cRes").innerHTML = escolherProduto(r.lista, "data-consulta");
+  } finally { consultando = false; }
 });
 $("#cRes").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-consulta]"); if (b) return mostrarConsulta(b.dataset.consulta);
+  const b = e.target.closest("[data-consulta]"); if (b) return mostrarConsulta("produto", b.dataset.consulta);
+  const end = e.target.closest("[data-consend]"); if (end) { escolherModoConsulta("endereco"); return mostrarConsulta("endereco", end.dataset.consend); }
+  const vol = e.target.closest("[data-consvol]"); if (vol) { escolherModoConsulta("volume"); return mostrarConsulta("volume", vol.dataset.consvol); }
+  const prod = e.target.closest("[data-consprod]"); if (prod) { escolherModoConsulta("produto"); return mostrarConsulta("produto", prod.dataset.consprod); }
   if (e.target.closest("#cEtiqueta")) abrirEtiqueta();
 });
 
-function mostrarConsulta(codigo) {
-  db = lerEstoque();
-  produtoConsulta = db.produtos.find((p) => p.codigo === codigo);
-  // só endereços com saldo maior que zero, com o tipo (Picking/Aéreo) e o saldo de cada um
-  const saldos = saldosDoProduto(db, codigo).filter((s) => s.endereco).sort((a, b) => compararEnderecos(a.endereco.codigo, b.endereco.codigo));
-  const total = saldos.reduce((t, s) => t + s.qtd, 0);
-  msg($("#cMsg"), "Produto encontrado", "ok");
+const tipoDoVolume = (t) => (t === "palete" ? "Palete" : "Caixa");
+async function mostrarConsulta(modo, valor) {
+  const r = await consultar(sess, modo, valor);
+  if (!r.ok) { $("#cRes").innerHTML = ""; return msg($("#cMsg"), r.msg, "err"); }
   $("#cInput").value = ""; $("#cInput").focus();
+  if (modo === "produto") return desenharProduto(r.db, r.id);
+  if (modo === "endereco") return desenharEndereco(r.db, r.id);
+  return desenharVolume(r.db, r.id);
+}
+
+// o produto: onde está (o padrão primeiro), solto e em volume, mínimo/máximo, tarefa pendente e o total
+function desenharProduto(dbConsulta, codigo) {
+  const c = consultaDoProduto(dbConsulta, codigo);
+  if (!c) { $("#cRes").innerHTML = ""; return msg($("#cMsg"), "Produto não encontrado.", "err"); }
+  produtoConsulta = c.produto;
+  embsConsulta = dbConsulta.embalagens.filter((x) => x.produto === codigo);
+  msg($("#cMsg"), "Produto encontrado", "ok");
+  const linha = (e) => {
+    const extras = [
+      e.limite ? `Mín ${num(e.limite.minimo)} / máx ${num(e.limite.maximo)}` : "",
+      e.tarefa ? `<span class="es-aviso">Abastecimento pendente${e.tarefa.prioridade === "urgente" ? " (urgente)" : ""}</span>` : "",
+      e.volumes.length ? `Solto ${num(e.solto)}` : "",
+    ].filter(Boolean).join(" · ");
+    return `<button class="line" data-consend="${e.endereco.id}">${tipoTag(e.endereco.tipo)}<span class="line-desc"><span class="line-addr">${e.endereco.codigo}</span>${e.padrao ? `<span class="es-padrao">Padrão</span>` : ""}
+      ${extras ? `<span class="es-sub">${extras}</span>` : ""}
+      ${e.volumes.map((v) => `<span class="es-vol">${tipoDoVolume(v.tipo)} <b>${esc(v.codigo)}</b> · ${num(v.qtd)}</span>`).join("")}</span>
+      <span class="line-q">${num(e.qtd)}</span></button>`;
+  };
   $("#cRes").innerHTML = `
-    ${cartaoProduto(produtoConsulta)}
-    <p class="es-h">Endereços com saldo</p>
-    <div class="es-lista">${saldos.map((s) => `<div class="line">${tipoTag(s.endereco.tipo)}<span class="line-addr">${s.endereco.codigo}</span><span class="line-desc"></span><span class="line-q">${num(s.qtd)}</span></div>`).join("")
-      || `<p class="empty">Sem saldo em nenhum endereço.</p>`}</div>
-    <div class="es-total"><span>Saldo total</span><b>${num(total)}</b></div>
+    ${cartaoProduto(c.produto)}
+    <p class="es-h">Onde está</p>
+    <div class="es-lista">${c.enderecos.map(linha).join("") || `<p class="empty">Sem saldo e sem endereço padrão.</p>`}</div>
+    <div class="es-total"><span>Saldo total</span><b>${num(c.total)}</b></div>
     <button id="cEtiqueta" class="btn ghost block">Gerar etiqueta</button>`;
+}
+
+// o endereço: o que está solto, os volumes com o conteúdo e os produtos padrão
+function desenharEndereco(dbConsulta, id) {
+  const c = consultaDoEndereco(dbConsulta, id);
+  const e = c.endereco;
+  msg($("#cMsg"), e.ativo ? "Endereço encontrado" : MSG_ENDERECO_INATIVO, e.ativo ? "ok" : "err");
+  const prod = (p) => `<button class="line" data-consprod="${esc(p.produto)}"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.produto)}</small></span>${p.qtd != null ? `<span class="line-q">${num(p.qtd)}</span>` : ""}</button>`;
+  $("#cRes").innerHTML = `
+    <div class="addr es-addr">
+      <span class="addr-label">${TIPOS_ENDERECO[e.tipo]} · ID ${e.id}${e.ativo ? "" : " · INATIVO"}</span>
+      <div class="addr-parts">${[["Rua", e.rua], ["Prédio", e.predio], ["Andar", e.andar], ["Apto", e.apto]]
+        .map(([l, v]) => `<div class="addr-part${String(v).length > 3 ? " long" : ""}"><b>${v}</b><small>${l}</small></div>`).join("")}</div>
+    </div>
+    <p class="es-h">Solto no endereço</p>
+    <div class="es-lista">${c.soltos.map(prod).join("") || `<p class="empty">Nada solto.</p>`}</div>
+    ${c.volumes.length ? `<p class="es-h">Volumes</p><div class="es-lista">${c.volumes.map((v) => `<button class="line" data-consvol="${esc(v.codigo)}"><span class="line-desc"><b>${tipoDoVolume(v.tipo)} ${esc(v.codigo)}</b>
+      ${v.itens.map((i) => `<span class="es-vol">${esc(i.produto)} · ${esc(i.descricao)} · <b>${num(i.qtd)}</b></span>`).join("")}</span></button>`).join("")}</div>` : ""}
+    <p class="es-h">Produtos padrão deste endereço</p>
+    <div class="es-lista">${c.padroes.map((p) => prod({ ...p, qtd: null })).join("") || `<p class="empty">Nenhum.</p>`}</div>
+    <div class="es-total"><span>Saldo total</span><b>${num(c.total)}</b></div>`;
+}
+
+// o volume: onde está, o que tem dentro e de qual nota veio
+function desenharVolume(dbConsulta, codigo) {
+  const c = consultaDoVolume(dbConsulta, codigo);
+  msg($("#cMsg"), "Volume encontrado", "ok");
+  const dia = c.volume.dia ? new Date(c.volume.dia + "T12:00").toLocaleDateString("pt-BR") : "";
+  $("#cRes").innerHTML = `
+    <div class="product es-prod"><div class="product-info"><p class="product-desc">${tipoDoVolume(c.volume.tipo)} ${esc(c.volume.codigo)}</p>
+      <p class="product-meta">${c.nota ? `NF ${esc(c.nota.numero)}${c.nota.fornecedor ? ` · ${esc(c.nota.fornecedor)}` : ""}` : "Sem nota"}${dia ? ` · recebido em ${dia}` : ""}</p></div></div>
+    <p class="es-h">Onde está</p>
+    <div class="es-lista">${c.endereco ? `<button class="line" data-consend="${c.endereco.id}">${tipoTag(c.endereco.tipo)}<span class="line-desc"><span class="line-addr">${c.endereco.codigo}</span></span></button>`
+      : `<p class="empty">${MSG_VOLUME_FORA_DO_ENDERECO}</p>`}</div>
+    <p class="es-h">O que tem dentro</p>
+    <div class="es-lista">${c.itens.map((i) => `<button class="line" data-consprod="${esc(i.produto)}"><span class="line-desc">${esc(i.descricao)}<small>${esc(i.produto)}</small></span><span class="line-q">${num(i.qtd)}</span></button>`).join("")
+      || `<p class="empty">Volume vazio.</p>`}</div>`;
 }
 
 // ---------- etiqueta com QR (rolo 90 × 20 mm, 3 por linha) ----------
 let embsEtiqueta = [], embalagemEtiqueta = null; // embalagem escolhida: decide o que vai no QR
 function abrirEtiqueta() {
-  embsEtiqueta = embalagensDoProduto(db, produtoConsulta.codigo);
+  embsEtiqueta = embsConsulta;
   // cada embalagem vira uma opção; sem embalagem, a etiqueta leva o código interno no QR
   embalagemEtiqueta = embsEtiqueta[0] || null;
   $("#etEmbs").innerHTML = embsEtiqueta.length > 1 ? embsEtiqueta.map((e, i) =>
@@ -135,30 +214,27 @@ $("#etGo").addEventListener("click", () => {
 });
 
 // =====================================================================
-// CADASTRO DE EMBALAGEM
+// CADASTRO DE EMBALAGEM (com servidor: grava na hora, com Wi-Fi)
 // =====================================================================
-let produtoEmb = null, embEditando = null;
-$("#eForm").addEventListener("submit", (e) => {
+let produtoEmb = null, embEditando = null, embsAtual = [];
+$("#eForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  db = lerEstoque();
   const lido = $("#eInput").value.trim(); if (!lido) return;
-  const achado = acharPorCodigoLido(db.produtos, db.embalagens, lido);
-  const lista = achado ? [achado.produto] : buscarProdutos(db.produtos, lido);
-  if (lista.length === 1) return mostrarEmbalagens(lista[0].codigo);
-  if (!lista.length) { $("#eRes").innerHTML = ""; return msg($("#eMsg"), "Produto não encontrado.", "err"); }
-  msg($("#eMsg"), ""); $("#eRes").innerHTML = escolherProduto(lista, "data-embprod");
+  const r = await buscarProdutoLido(sess, lido);
+  if (!r.ok) { $("#eRes").innerHTML = ""; return msg($("#eMsg"), r.msg, "err"); }
+  if (r.produto) return mostrarEmbalagens(r.produto.codigo);
+  msg($("#eMsg"), ""); $("#eRes").innerHTML = escolherProduto(r.lista, "data-embprod");
 });
 
-function mostrarEmbalagens(codigo) {
-  db = lerEstoque();
-  produtoEmb = codigo;
-  const p = db.produtos.find((x) => x.codigo === codigo);
-  const embs = embalagensDoProduto(db, codigo);
+async function mostrarEmbalagens(codigo) {
+  const r = await embalagensDe(sess, codigo);
+  if (!r.ok) return msg($("#eMsg"), r.msg, "err");
+  produtoEmb = codigo; embsAtual = r.embalagens;
   msg($("#eMsg"), ""); $("#eInput").value = "";
   $("#eRes").innerHTML = `
-    ${cartaoProduto(p)}
+    ${cartaoProduto(r.produto)}
     <p class="es-h">Embalagens</p>
-    <div class="es-lista">${embs.map((e) => `<div class="line">
+    <div class="es-lista">${embsAtual.map((e) => `<div class="line">
       <span class="line-desc">${esc(e.descricao)} <b class="es-qtd">× ${num(e.qtd)}</b><small>${e.codigo ? esc(e.codigo) : "sem código de barras"}</small></span>
       <button class="es-mini" data-editemb="${e.id}">Editar</button><button class="es-mini red" data-delemb="${e.id}">Excluir</button>
     </div>`).join("") || `<p class="empty">Nenhuma embalagem cadastrada.</p>`}</div>
@@ -171,53 +247,66 @@ $("#eRes").addEventListener("click", (e) => {
   if (t.dataset.novaemb !== undefined) return abrirFormEmb(null);
   if (t.dataset.editemb) return abrirFormEmb(+t.dataset.editemb);
   if (t.dataset.delemb) {
-    const emb = db.embalagens.find((x) => x.id === +t.dataset.delemb);
-    return confirmar("Excluir embalagem", MSG_EXCLUIR_EMBALAGEM, `${esc(emb.descricao)} · ${emb.codigo ? esc(emb.codigo) : "sem código"}`, () => {
-      excluirEmbalagem(emb.id); toast("Embalagem excluída"); mostrarEmbalagens(produtoEmb);
+    const emb = embsAtual.find((x) => x.id === +t.dataset.delemb);
+    return confirmar("Excluir embalagem", MSG_EXCLUIR_EMBALAGEM, `${esc(emb.descricao)} · ${emb.codigo ? esc(emb.codigo) : "sem código"}`, async () => {
+      const r = await apagarEmbalagem(sess, emb.id);
+      if (!r.ok) return toast(r.msg);
+      toast("Embalagem excluída"); mostrarEmbalagens(produtoEmb);
     });
   }
 });
 
 function abrirFormEmb(id) {
   embEditando = id;
-  const e = id ? db.embalagens.find((x) => x.id === id) : { codigo: "", descricao: "", qtd: "" };
+  const e = id ? embsAtual.find((x) => x.id === id) : { codigo: "", descricao: "", qtd: "" };
   const f = $("#sbForm");
   $("#sbTitulo").textContent = id ? "Editar embalagem" : "Adicionar embalagem";
-  f.codigo.value = e.codigo; f.descricao.value = e.descricao; f.qtd.value = e.qtd === "" ? "" : String(e.qtd).replace(".", ",");
+  f.codigo.value = e.codigo || ""; f.descricao.value = e.descricao; f.qtd.value = e.qtd === "" ? "" : String(e.qtd).replace(".", ",");
   $("#sbErr").textContent = "";
   openSheet("sheetEmb"); setTimeout(() => f.codigo.focus(), 50);
 }
 // o leitor "digita" o código e manda Enter: no campo de código, o Enter só pula para a descrição
 $("#sbForm").codigo.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#sbForm").descricao.focus(); } });
-// código repetido é avisado na hora (validação em tempo real) e de novo ao salvar
+// código repetido é avisado na hora (validação em tempo real) e de novo ao salvar.
+// Com servidor, a conferência na hora vale para as embalagens deste produto; a de todo o WMS vem ao salvar.
 $("#sbForm").addEventListener("input", () => {
   const f = $("#sbForm");
-  const r = validarEmbalagem({ codigo: f.codigo.value, descricao: "x", qtd: 1 }, lerEstoque().embalagens, embEditando);
+  const r = validarEmbalagem({ codigo: f.codigo.value, descricao: "x", qtd: 1 }, comServidor ? embsAtual : lerEstoque().embalagens, embEditando);
   $("#sbErr").textContent = r.ok ? "" : r.msg;
 });
-$("#sbForm").addEventListener("submit", (e) => {
+let salvandoEmb = false;
+$("#sbForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const r = salvarEmbalagem(produtoEmb, Object.fromEntries(new FormData(e.target)), embEditando);
-  if (!r.ok) { $("#sbErr").textContent = r.msg; beep(false); return; }
-  beep(true); closeSheets(); toast("Embalagem salva"); mostrarEmbalagens(produtoEmb);
+  if (salvandoEmb) return;
+  salvandoEmb = true;
+  try {
+    const r = await gravarEmbalagem(sess, produtoEmb, Object.fromEntries(new FormData(e.target)), embEditando);
+    if (!r.ok) { $("#sbErr").textContent = r.msg; beep(false); return; }
+    beep(true); closeSheets(); toast("Embalagem salva"); mostrarEmbalagens(produtoEmb);
+  } finally { salvandoEmb = false; }
 });
 
 // =====================================================================
-// ENDEREÇAR PRODUTO: 1) lê o endereço  2) lê o produto  3) CONFIRMAR
+// ENDEREÇAR PRODUTO: 1) lê o endereço  2) lê o produto  3) CONFIRMAR (com servidor: grava na hora, com Wi-Fi)
 // =====================================================================
-let endSel = null, prodSel = null;
+let endSel = null, prodSel = null, produtosDoEnd = [];
 function iniciarEnderecar() {
-  endSel = null; prodSel = null;
+  endSel = null; prodSel = null; produtosDoEnd = [];
   $("#aPasso").textContent = "1 · Leia o QR do endereço";
   $("#aInput").placeholder = "QR do endereço ou código (R3001-P1-A100-AP101)";
   $("#aInput").value = ""; $("#aEnd").innerHTML = ""; $("#aRes").innerHTML = ""; msg($("#aMsg"), "");
   $("#aFoot").hidden = true;
 }
 
-function desenharEndereco() {
-  db = lerEstoque();
+// relê os produtos do endereço (outro coletor pode ter mudado) e desenha
+async function recarregarEndereco() {
+  const r = await enderecoParaEnderecar(sess, String(endSel.id));
+  if (r.ok) produtosDoEnd = r.produtos;
+  else msg($("#aMsg"), r.msg, "err");
+  desenharEnderecar();
+}
+function desenharEnderecar() {
   const e = endSel;
-  const produtos = produtosDoEndereco(db, e.id).filter(Boolean);
   $("#aEnd").innerHTML = `<div class="addr es-addr">
     <span class="addr-label">${TIPOS_ENDERECO[e.tipo]} · ID ${e.id}</span>
     <div class="addr-parts">${[["Rua", e.rua], ["Prédio", e.predio], ["Andar", e.andar], ["Apto", e.apto]]
@@ -225,50 +314,57 @@ function desenharEndereco() {
   </div>`;
   $("#aRes").innerHTML = (prodSel ? cartaoProduto(prodSel, `<p class="es-pronto">Pronto para associar · toque em CONFIRMAR</p>`) : "")
     + `<p class="es-h">Produtos já associados a este endereço</p>
-    <div class="es-lista">${produtos.map((p) => `<div class="line"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)}</small></span>
+    <div class="es-lista">${produtosDoEnd.map((p) => `<div class="line"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)}</small></span>
       <button class="es-mini red" data-remover="${esc(p.codigo)}">Remover</button></div>`).join("") || `<p class="empty">Nenhum ainda.</p>`}</div>`;
   $("#aConfirmar").disabled = !prodSel;
 }
 
-$("#aForm").addEventListener("submit", (e) => {
+let lendoEnd = false;
+$("#aForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  db = lerEstoque();
-  const lido = $("#aInput").value.trim(); if (!lido) return;
+  const lido = $("#aInput").value.trim(); if (!lido || lendoEnd) return;
   $("#aInput").value = "";
-  if (!endSel) {
-    // passo 1: endereço — tem que existir e estar ativo (QR de endereço desativado fica bloqueado)
-    const end = acharEndereco(db.enderecos, lido);
-    if (!end) return msg($("#aMsg"), MSG_ENDERECO_NAO_ENCONTRADO, "err");
-    if (!end.ativo) return msg($("#aMsg"), MSG_ENDERECO_INATIVO, "err");
-    endSel = end;
-    msg($("#aMsg"), "Endereço validado", "ok");
-    $("#aPasso").textContent = "2 · Leia o código de barras do produto";
-    $("#aInput").placeholder = "Bipe o produto (ou digite o código interno)";
-    $("#aFoot").hidden = false;
-    return desenharEndereco();
-  }
-  // passo 2: produto (sem quantidade: só diz que ele mora neste endereço)
-  const achado = acharPorCodigoLido(db.produtos, db.embalagens, lido);
-  if (!achado) return msg($("#aMsg"), "Produto não encontrado.", "err");
-  const r = podeAssociar(db.associacoes, achado.produto.codigo, endSel);
-  if (!r.ok) { prodSel = null; desenharEndereco(); return msg($("#aMsg"), r.msg, "err"); }
-  prodSel = achado.produto;
-  msg($("#aMsg"), "Produto identificado", "ok");
-  desenharEndereco();
+  lendoEnd = true;
+  try {
+    if (!endSel) {
+      // passo 1: endereço — tem que existir e estar ativo (QR de endereço desativado fica bloqueado)
+      const r = await enderecoParaEnderecar(sess, lido);
+      if (!r.ok) return msg($("#aMsg"), r.msg, "err");
+      if (!r.endereco.ativo) return msg($("#aMsg"), MSG_ENDERECO_INATIVO, "err");
+      endSel = r.endereco; produtosDoEnd = r.produtos;
+      msg($("#aMsg"), "Endereço validado", "ok");
+      $("#aPasso").textContent = "2 · Leia o código de barras do produto";
+      $("#aInput").placeholder = "Bipe o produto (ou digite o código interno)";
+      $("#aFoot").hidden = false;
+      return desenharEnderecar();
+    }
+    // passo 2: produto (sem quantidade: só diz que ele mora neste endereço). Aqui vale só o código, não a descrição.
+    const r = await buscarProdutoLido(sess, lido);
+    if (!r.ok || !r.produto) return msg($("#aMsg"), r.ok ? "Produto não encontrado." : r.msg, "err");
+    const pode = podeAssociar(produtosDoEnd.map((p) => ({ produto: p.codigo, enderecoId: endSel.id })), r.produto.codigo, endSel);
+    if (!pode.ok) { prodSel = null; desenharEnderecar(); return msg($("#aMsg"), pode.msg, "err"); }
+    prodSel = r.produto;
+    msg($("#aMsg"), "Produto identificado", "ok");
+    desenharEnderecar();
+  } finally { lendoEnd = false; }
 });
 
-$("#aConfirmar").addEventListener("click", () => {
-  const r = associarProduto(prodSel.codigo, endSel.id);
-  if (!r.ok) return msg($("#aMsg"), r.msg, "err");
+$("#aConfirmar").addEventListener("click", async () => {
+  if (!prodSel) return;
+  $("#aConfirmar").disabled = true;
+  const r = await associar(sess, prodSel.codigo, endSel.id);
+  if (!r.ok) { $("#aConfirmar").disabled = false; return msg($("#aMsg"), r.msg, "err"); }
   msg($("#aMsg"), `${prodSel.codigo} associado a ${endSel.codigo}`, "ok");
-  prodSel = null; desenharEndereco();
+  prodSel = null; await recarregarEndereco();
   $("#aInput").focus();
 });
 $("#aTrocar").addEventListener("click", () => { iniciarEnderecar(); $("#aInput").focus(); });
 $("#aRes").addEventListener("click", (e) => {
   const b = e.target.closest("[data-remover]"); if (!b) return;
-  confirmar("Remover associação", MSG_REMOVER_ASSOCIACAO, `${esc(b.dataset.remover)} · ${endSel.codigo}`, () => {
-    removerAssociacao(b.dataset.remover, endSel.id); toast("Associação removida"); desenharEndereco();
+  confirmar("Remover associação", MSG_REMOVER_ASSOCIACAO, `${esc(b.dataset.remover)} · ${endSel.codigo}`, async () => {
+    const r = await desassociar(sess, b.dataset.remover, endSel.id);
+    if (!r.ok) return toast(r.msg);
+    toast("Associação removida"); recarregarEndereco();
   });
 });
 
@@ -344,7 +440,7 @@ aoMudarEstoque(() => {
   if (comServidor) return; // com servidor, o Estoque da demonstração não é usado
   db = lerEstoque();
   if (!$("#viewEmbalagem").hidden && produtoEmb) mostrarEmbalagens(produtoEmb);
-  if (!$("#viewEnderecar").hidden && endSel) desenharEndereco();
+  if (!$("#viewEnderecar").hidden && endSel) recarregarEndereco();
   atualizarRecepcao();
   atualizarMovimentacao();
   atualizarInventario();

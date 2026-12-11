@@ -152,3 +152,20 @@ export function podeAssociar(associacoes, produto, endereco) {
   if (associacoes.some((a) => a.produto === produto && a.enderecoId === endereco.id)) return { ok: false, msg: MSG_JA_ASSOCIADO };
   return { ok: true };
 }
+
+// ---------- seta da etiqueta (v94) ----------
+// A etiqueta do endereço leva uma seta grande apontando para onde ele está na prateleira (decisão de 11/12/2026).
+// A direção fica gravada no endereço: na reimpressão, a seta sai igual. Vazio = sem seta.
+export const DIRECOES = { baixo: "Baixo", cima: "Cima", esquerda: "Esquerda", direita: "Direita" };
+export const SIMBOLO_DA_DIRECAO = { baixo: "↓", cima: "↑", esquerda: "←", direita: "→" };
+export const MSG_DIRECAO_INVALIDA = "Escolha a direção da seta: baixo, cima, esquerda, direita ou sem seta.";
+// "" ou null = sem seta. Devolve a direção limpa ou undefined se não vale.
+export function lerDirecao(valor) {
+  if (valor === null || valor === undefined || valor === "") return null;
+  return DIRECOES[valor] ? valor : undefined;
+}
+// a direção que a janela de impressão mostra marcada: a de todos, se for a mesma; senão, "cada um com a sua"
+export const direcaoDoLote = (enderecos) => {
+  const d = new Set(enderecos.map((e) => e.direcao || ""));
+  return d.size === 1 ? [...d][0] : "manter";
+};

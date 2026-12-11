@@ -40,6 +40,7 @@ db/migracoes/002_...sql     mudanças depois da 001: 002 quantidade quebrada · 
                             · 018 carga (conferência em lote de várias notas) · 019 ordem da separação (ruas na ordem)
                             · 020 baixa do estoque na separação (divergências de saldo)
                             · 021 abastecimento (mínimo/máximo, tarefas e origens) e inventário rotativo (v93)
+                            · 022 cadastro: seta da etiqueta do endereço, número automático do endereço, quem mudou o checkout (v94)
 db/migrar.js                cria o banco e aplica os .sql de db/migracoes/ que ainda não rodaram
 db/semear.js                apaga e carrega a demonstração (os mesmos js/demo-*.js do app). Pelo terminal, sem pedidos
                             na conferência (o teste operacional começa na Separação); os testes carregam também os já separados
@@ -61,6 +62,7 @@ src/consultas/              TODO o SQL, separado por assunto
   devolucoes.js             a devolução ao estoque: entrada pendente "DEV PV-…" com o que saiu da caixa
   abastecimento.js          (v93) mínimo/máximo, tarefa automática, passos do coletor e a planilha
   inventario.js             (v93) inventário rotativo (criar, contar, decidir, sincronizar) e as divergências de saldo
+  cadastro.js               (v94) consulta (produto, endereço, volume), embalagens, endereço padrão, endereços e checkout
 src/rotas-api/              os endereços da API (validam a entrada e chamam as consultas)
 src/tempo-real.js           canal SSE: avisa as telas conectadas na hora
 src/telas.js                entrega as telas do app (só a lista do que é do app: nunca server/, .env, .git...)
@@ -306,6 +308,12 @@ npm test
 | `GET /api/inventario` · `GET …/pares` · `GET …/:id` · `POST /api/inventario` · `POST …/:id/decidir` · `…/finalizar` · `…/sincronizar` | gestor de estoque | (v93) o inventário rotativo: lista, pares para escolher, painel, criar, aprovar/rejeitar, finalizar e sincronizar |
 | `GET /api/abastecimento/produto?lido=` | gestor ou estoquista | (v93) o produto (código ou código de barras) e os pickings dele, com saldo e mínimo/máximo |
 | `GET /api/abastecimento/coletor` · `POST /api/abastecimento/solicitar` · `GET /api/inventario/coletor` | estoquista | (v93) com Wi-Fi: as tarefas pendentes, "Solicitar abastecimento" e os inventários em aberto (contagem cega) |
+| `GET /api/cadastro/produto?lido=` · `GET /api/cadastro/consulta/produto?codigo=` · `…/consulta/endereco?lido=` · `…/consulta/volume?codigo=` | gestor ou estoquista | (v94) achar o produto lido (ou a lista da busca) e a CONSULTA: o pedaço do estoque do produto, do endereço ou do volume, no formato da demonstração |
+| `GET /api/cadastro/embalagens?produto=` · `POST /api/cadastro/embalagens` · `PUT …/:id` · `DELETE …/:id` | gestor ou estoquista | (v94) as embalagens do produto; criar, editar, excluir (código de barras único no WMS) |
+| `GET /api/cadastro/enderecar?lido=` · `POST /api/cadastro/associacoes` · `DELETE /api/cadastro/associacoes?produto=&endereco=` | gestor ou estoquista | (v94) Endereçar produto: o endereço lido e os produtos dele; associar e remover |
+| `GET /api/cadastro/gestao` | gestor de estoque | (v94) o cadastro inteiro (endereços, produtos, embalagens, associações) em listas compactas, para as abas da Gestão |
+| `POST /api/cadastro/enderecos` · `…/enderecos/lote` · `…/enderecos/:id/desativar` · `…/enderecos/:id/reativar` · `…/enderecos/direcao` | gestor de estoque | (v94) novo endereço, criar em lote, desativar (vazio e sem tarefa), reativar (ID e QR novos) e a seta da etiqueta |
+| `POST /api/cadastro/produtos/:codigo/checkout` | gestor de estoque | (v94) liga/desliga a conferência por checkout (grava quem e quando) |
 | `GET /modo.json` | não | `{ servidor: true }`: diz ao app que ele está sendo servido pelo servidor |
 | `GET /` e os arquivos do app | não | as telas (index.html, js/, compartilhado/, assets/, vendor/...) |
 
@@ -702,3 +710,24 @@ o aparelho ainda não tinha enviado. O aparelho desconectado volta para o login 
 "O coordenador desconectou este aparelho", e guarda a fila dele.
 
 Para testar dois coletores, a demonstração tem um segundo separador (`separador2`, PIN em `js/sessao.js`).
+
+## Cadastro no servidor (v94)
+
+Aprovado em 11/12/2026 ("pode implementar"). Regras puras (as mesmas da demonstração): `compartilhado/regras/consulta.js`,
+`enderecos.js` e `embalagens.js`. No banco: `src/consultas/cadastro.js`; rotas em `src/rotas-api/cadastro.js`. Migração `022`.
+
+- **Consulta** no coletor (Produto | Endereço | Volume): o servidor manda só o pedaço do estoque consultado, no formato da
+  demonstração, e a tela monta a resposta com `consulta.js`. O código do endereço (R…-P…-A…-AP…) e a etiqueta do volume
+  (V000123, V3FA2C-0001) trocam o botão sozinhos; número puro fica com o botão escolhido.
+  Por produto: onde está (o padrão primeiro, também sem saldo), solto e em volume, mínimo/máximo e tarefa pendente.
+  Por endereço: o solto, os volumes com o conteúdo e os produtos padrão. Por volume: onde está, o conteúdo e a nota.
+- **Cadastro de embalagem** e **Endereçar produto** no coletor: os mesmos fluxos da demonstração, gravando no servidor.
+- **Com Wi-Fi e na hora, sem fila:** a resposta precisa vir no momento (código repetido, produto já associado). A operação
+  que não pode parar (separação, conferência, recepção) continua sem esperar a rede.
+- **Gestão:** Endereços, Produtos e Endereçamento recebem o cadastro inteiro de uma vez (`GET /api/cadastro/gestao`,
+  ~1 MB) e filtram/paginam na tela; pedem de novo depois de cada mudança e quando chega o evento `cadastro`. A gaveta do
+  produto ganhou **Onde está** (a mesma consulta do coletor). "Importar do ERP" some com servidor (vem com o Sankhya).
+- **Seta da etiqueta do endereço** (`enderecos.direcao`: baixo, cima, esquerda, direita ou vazio): escolhida na janela do
+  **Imprimir QR** e gravada nos endereços (a reimpressão sai igual; reativar leva a seta junto). O QR continua só com o ID.
+- **Tempo real:** evento `cadastro`.
+- **No PC do servidor:** depois de atualizar o código, rodar `npm run migrar` antes de reiniciar.
