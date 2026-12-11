@@ -737,6 +737,8 @@ Aprovada em 11/12/2026 ("pode implementar"). Regras puras: `compartilhado/regras
     pedido, com a etiqueta "ACRÉSCIMO de PV-…". As telas e a regra de liberar o faturamento vêm na v97.
   - **Remessa de produção**: as notas 1224 (uma por OP) juntam no pedido da remessa 1231 (`RP-<1231>`) na Montagem.
     Se a remessa já começou, a nota nova vira uma parte nova (`RP-<1231>-2`).
+  - **Produção avulsa** (exceção): a OP que o coordenador de produção lança sem remessa cai como nota 1224 sem 1231.
+    É um documento único (`RP-<NUNOTA da 1224>`, "Produção avulsa" na Montagem) e nunca junta com nada.
   - **Nota de compra**: TOPs 1301 e 1246 com data de recebimento (`AD_DTREC`, inclusive futura) → aba Entrada.
   - **Nota de produção**: TOP 1901, só os itens com USOPROD V (a bike pronta) → aba Entrada ("PROD <número>").
   - Produto que o WMS não tem nasce do cadastro do Sankhya (com códigos de barras e checkout ligado).

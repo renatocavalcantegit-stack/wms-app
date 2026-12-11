@@ -144,6 +144,19 @@ test("remessa de produção: as notas 1224 da mesma 1231 viram um pedido; depois
   assert.equal(Number((await pool.query("SELECT qtd FROM itens_pedido WHERE pedido_id = 'RP-900-2'")).rows[0].qtd), 4);
 });
 
+test("OP avulsa (1224 sem remessa): documento único, nunca junta com outra", async () => {
+  sk.remessas.push(cab(1013, { top: 1224, op: 7, remessa: null }), cab(1014, { top: 1224, op: 8, remessa: null }));
+  sk.itens.push(
+    { nunota: 1013, sequencia: 1, produto: picking.produto, qtd: 2, grupo: 5000000, uso: "R" },
+    { nunota: 1014, sequencia: 1, produto: picking.produto, qtd: 5, grupo: 5000000, uso: "R" },
+  );
+  await integradorAgora();
+  const avulsas = (await pool.query("SELECT id, cliente, top, nunota FROM pedidos WHERE id IN ('RP-1013', 'RP-1014') ORDER BY id")).rows;
+  assert.deepEqual(avulsas.map((p) => [p.id, p.cliente, p.top, p.nunota]),
+    [["RP-1013", "Produção avulsa", 1224, 1013], ["RP-1014", "Produção avulsa", 1224, 1014]]);
+  assert.equal(Number((await pool.query("SELECT qtd FROM itens_pedido WHERE pedido_id = 'RP-1013'")).rows[0].qtd), 2, "não somou com a outra avulsa");
+});
+
 test("notas de compra e de produção; a compra que já tinha data na ligação fica de fora", async () => {
   sk.compras.push(cab(500, { top: 1301, recebimento: "2026-12-11" }), cab(501, { top: 1301, recebimento: "2026-12-14", parceiroNome: "FORNECEDOR X" }));
   sk.producoes.push(cab(1020, { top: 1901, parceiroNome: "PRODUÇÃO" }));

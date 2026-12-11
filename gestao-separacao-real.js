@@ -356,7 +356,7 @@ function htmlDoPedido(p) {
   const r = rotaPeloId(p.rota);
   const travada = p.status !== "pendente" || !!p.lote || !!p.pedido_pai;
   const grade = MONT() ? `
-      <div class="dr-f"><small>Tipo de operação</small><b>Remessa de produção</b><span>${p.nunota ? `Remessa ${p.nunota} no Sankhya` : "Pedido do Sankhya"} · não entra na expedição</span></div>
+      <div class="dr-f"><small>Tipo de operação</small><b>${p.top === 1224 ? "Produção avulsa" : "Remessa de produção"}</b><span>${p.top === 1224 ? `nota 1224 nº ${p.nunota}, sem remessa` : p.nunota ? `Remessa ${p.nunota} no Sankhya` : "Pedido do Sankhya"} · não entra na expedição</span></div>
       <div class="dr-f"><small>Chegou</small><b>${hora(p.chegada)}</b><span>${ha(p.chegada)}${p.prioridade === "alta" ? " · prioridade" : ""}</span></div>` : `
       <div class="dr-f"><small>Cliente</small><b>${esc(p.cliente)}</b><span>${esc(p.cidade)}${p.cliente_codigo ? ` · parceiro ${p.cliente_codigo}` : ""}</span></div>
       <div class="dr-f"><small>Vendedor</small><b>${esc(p.vendedor || "—")}</b><span>Chegou ${ha(p.chegada)} · ${hora(p.chegada)}</span></div>
@@ -389,7 +389,7 @@ function htmlDoPedido(p) {
       <td class="r">${i.qtd}</td><td class="r">${i.status === "pendente" && !i.qtd_separada ? 0 : i.qtd_separada}</td></tr>`).join("");
   return `
     <header class="dr-head">
-      <div><p class="dr-k">${p.pedido_pai ? "Parte de pedido dividido" : MONT() ? "Remessa de produção" : p.acrescimo_de ? `Acréscimo de ${esc(p.acrescimo_de)}` : "Pedido"}</p><h2>${esc(p.id)}</h2></div>
+      <div><p class="dr-k">${p.pedido_pai ? "Parte de pedido dividido" : MONT() ? (p.top === 1224 ? "Produção avulsa" : "Remessa de produção") : p.acrescimo_de ? `Acréscimo de ${esc(p.acrescimo_de)}` : "Pedido"}</p><h2>${esc(p.id)}</h2></div>
       <span class="stage ${etapa.cls}">${esc(etapa.txt)}</span>
       <button class="dr-x" data-gqfechar="1" aria-label="Fechar">×</button>
     </header>

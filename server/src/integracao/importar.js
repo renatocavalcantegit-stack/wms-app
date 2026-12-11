@@ -244,7 +244,9 @@ async function trazerPedidos(pool, fonte, marco, resumo) {
 
 // ---------- 2) remessas de produção ----------
 // As notas 1224 (uma por OP) entram no pedido da remessa 1231 (RP-<1231>). Se a remessa ainda não começou, a nota nova
-// soma nela; se já começou, vira uma parte nova (RP-<1231>-2...). Nota 1224 sem OP vinculada entra sozinha.
+// soma nela; se já começou, vira uma parte nova (RP-<1231>-2...).
+// Exceção: OP lançada avulsa pelo coordenador de produção (nota 1224 sem remessa 1231) é um documento único: entra
+// sozinha como "Produção avulsa" (RP-<NUNOTA da 1224>) e nunca junta com nada.
 async function trazerRemessas(pool, fonte, marco, resumo) {
   const notas = (await fonte.remessas(marco.nunota)).filter((n) => entraPeloMarco({ tipo: "remessa", nunota: n.nunota }, marco));
   const conhecidos = await jaTrazidos(pool, notas.map((n) => n.nunota));
@@ -255,7 +257,8 @@ async function trazerRemessas(pool, fonte, marco, resumo) {
   const cadastros = await produtosQueFaltam(pool, fonte, [...daNota.values()].flat().map((l) => l.produto));
 
   for (const n of novas) {
-    const numero = n.remessa || n.nunota;
+    const avulsa = !n.remessa;
+    const numero = avulsa ? n.nunota : n.remessa;
     await emTransacao(pool, async (c) => {
       await c.query("SELECT pg_advisory_xact_lock(hashtext('remessa'), $1)", [numero]);
       if ((await c.query("SELECT 1 FROM integracao_documentos WHERE nunota = $1", [n.nunota])).rowCount) return;
@@ -267,8 +270,8 @@ async function trazerRemessas(pool, fonte, marco, resumo) {
         return;
       }
       await cadastrarProdutos(c, cadastros, suas.map((l) => l.produto));
-      // a parte mais nova desta remessa; se ninguém começou, soma nela
-      const partes = (await c.query(
+      // a parte mais nova desta remessa; se ninguém começou, soma nela (a avulsa não procura: é sempre nova)
+      const partes = avulsa ? [] : (await c.query(
         `SELECT p.*, EXISTS (SELECT 1 FROM conferencias x WHERE x.pedido = p.id) AS na_conferencia
            FROM pedidos p WHERE p.setor = 'mont' AND p.nunota = $1 ORDER BY p.importado_em DESC, p.id DESC`, [numero],
       )).rows;
@@ -283,16 +286,17 @@ async function trazerRemessas(pool, fonte, marco, resumo) {
         id = idDaRemessa(numero, partes.length + 1);
         await c.query(
           `INSERT INTO pedidos (id, setor, cliente, cidade, prioridade, chegada, status, nunota, top, dtmov, dtneg, importado_em)
-           VALUES ($1, 'mont', 'Remessa de produção', '', 'normal', now(), 'pendente', $2, $3, $4, $5, now())`,
-          [id, numero, n.remessa ? 1231 : n.top, n.dtmov, n.dtneg],
+           VALUES ($1, 'mont', $6, '', 'normal', now(), 'pendente', $2, $3, $4, $5, now())`,
+          [id, numero, avulsa ? n.top : 1231, n.dtmov, n.dtneg, avulsa ? "Produção avulsa" : "Remessa de produção"],
         );
         await gravarItens(c, id, await montarItens(c, suas));
       }
       await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, 'remessa', $2, $3, $4)",
         [n.nunota, id, n.dtalter, assinaturaDosItens(suas)]);
       await pedirEscrita(c, n.nunota, marcaDeImportado("AGSEP"));
-      await registrar(c, "importado", `Remessa de produção ${id} · nota ${n.nunota} (OP ${n.op ?? "sem OP"}) · ${suas.length} material(is).`
-        + (n.remessa ? "" : " Nota sem remessa 1231 vinculada: entrou sozinha."), { documento: id, nunota: n.nunota });
+      await registrar(c, "importado", avulsa
+        ? `Produção avulsa ${id} · nota ${n.nunota} (OP ${n.op ?? "—"}, sem remessa 1231) · ${suas.length} material(is). Documento único.`
+        : `Remessa de produção ${id} · nota ${n.nunota} (OP ${n.op ?? "—"}) · ${suas.length} material(is).`, { documento: id, nunota: n.nunota });
       resumo.importados++;
     });
   }
