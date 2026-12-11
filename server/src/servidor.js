@@ -14,6 +14,7 @@ import { rotasDoQuadro } from "./rotas-api/quadro.js";
 import { rotasDasOcorrencias } from "./rotas-api/ocorrencias.js";
 import { rotasDoEstoque } from "./rotas-api/estoque.js";
 import { rotasDasImpressoras } from "./rotas-api/impressoras.js";
+import { rotasDaMovimentacao } from "./rotas-api/movimentacao.js";
 import { rotasDasTelas } from "./telas.js";
 
 // https = { key, cert }: o servidor fala HTTPS (v88; ver certificado.js). Sem ele, HTTP como antes (e nos testes).
@@ -53,6 +54,7 @@ export function criarServidor({ pool, registrarLog = false, https = null }) {
   rotasDasOcorrencias(app, contexto);
   rotasDoEstoque(app, contexto);
   rotasDasImpressoras(app, contexto); // v81: impressoras de etiqueta da rede
+  rotasDaMovimentacao(app, contexto); // v93: abastecimento, divergências de saldo e inventário rotativo
   rotasDasTelas(app); // por último: o que não for /api/... é tela
 
   // ao desligar o servidor, fecha ANTES as conexões de tempo real: elas não terminam sozinhas

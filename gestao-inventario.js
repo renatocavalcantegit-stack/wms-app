@@ -2,6 +2,8 @@
 // O gestor cria (completo ou rotativo), acompanha a contagem em tempo real, aprova/rejeita divergências,
 // finaliza e sincroniza. A contagem em si é no coletor. Histórico dos sincronizados só para consulta.
 // O relatório de Inventário (PDF/Excel) fica para quando os relatórios entrarem.
+// Com servidor (v93): só o ROTATIVO (o completo fica para depois da virada). Lista, painel e "Novo inventário" vêm do
+// servidor (js/dados/inventario-servidor.js); a tela é a mesma, montada a partir do que o servidor mandou.
 import { $, esc } from "./js/util.js";
 import { session } from "./js/sessao.js";
 import { enderecoPorId, produtoPorCodigo } from "./js/dados/estoque.js";
@@ -11,6 +13,11 @@ import {
   TIPOS_INVENTARIO, STATUS_INVENTARIO, STATUS_ITEM, MAXIMO_CONTAGENS, enderecoInventariavel, statusDoItem, quantidadeConsiderada,
   diferenca, indicadores, itemEncerrado, planejarSincronizacao,
 } from "./compartilhado/regras/inventario.js";
+import {
+  listarInventariosNoServidor, inventarioNoServidor, paresNoServidor, criarInventarioNoServidor, decidirNoServidor,
+  finalizarInventarioNoServidor, sincronizarInventarioNoServidor,
+} from "./js/dados/inventario-servidor.js";
+import { ouvirMovimentacao } from "./js/dados/abastecimento.js";
 
 export const FILTROS_INVENTARIO = { sub: "abertos", invId: null, busca: "", endereco: "", rua: "", status: "", situacao: "", operador: "", ordem: "endereco" };
 
@@ -24,15 +31,62 @@ export function iniciarInventario(funcoes) {
     if (t.name === "tipo") { novo.tipo = t.value; return modalNovo(tela.db()); }
     if (t.name === "rua") return t.checked ? novo.ruas.add(+t.value) : novo.ruas.delete(+t.value);
     if (t.name === "par") return t.checked ? novo.marcados.add(t.value) : novo.marcados.delete(t.value);
-    if (t.name === "todos") { paresFiltrados(tela.db()).forEach((p) => (t.checked ? novo.marcados.add(p.chave) : novo.marcados.delete(p.chave))); return modalNovo(tela.db()); }
-    if (["fRua", "fTipo"].includes(t.name)) { novo[t.name] = t.value; return modalNovo(tela.db()); }
+    if (t.name === "todos") return marcarTodos(t.checked);
+    if (["fRua", "fTipo"].includes(t.name)) { novo[t.name] = t.value; return servidor ? buscarPares() : modalNovo(tela.db()); }
   });
   $("#modal").addEventListener("input", (ev) => {
     if (ev.target.form?.id !== "fNovoInv") return;
     if (ev.target.name === "descricao") novo.descricao = ev.target.value;
-    if (ev.target.name === "fBusca") { novo.fBusca = ev.target.value; clearTimeout(novo.t); novo.t = setTimeout(() => modalNovo(tela.db(), "fBusca"), 250); }
+    if (ev.target.name === "fBusca") {
+      novo.fBusca = ev.target.value; clearTimeout(novo.t);
+      novo.t = setTimeout(() => (servidor ? buscarPares("fBusca") : modalNovo(tela.db(), "fBusca")), 250);
+    }
   });
 }
+
+// =====================================================================
+// com servidor: o que veio do servidor fica guardado até mudar a consulta (ou chegar aviso de mudança)
+// =====================================================================
+let servidor = null;
+export function ligarInventarioNoServidor(sess) {
+  servidor = { sess, lista: null, chaveLista: "", pedindo: "", detalhe: null, pedindoDetalhe: null, erro: "" };
+  // o coletor contou, outro gestor decidiu…: relê o que está na tela
+  ouvirMovimentacao(sess, () => { servidor.chaveLista = ""; if (servidor.detalhe) carregarDetalhe(servidor.detalhe.inventario.id); else tela.render(); });
+}
+function pedirLista(sub) {
+  const { pagina, porPagina } = tela.paginaDe("inventario");
+  const chave = JSON.stringify({ sub, pagina, porPagina });
+  if (chave === servidor.chaveLista || chave === servidor.pedindo) return;
+  servidor.pedindo = chave;
+  listarInventariosNoServidor(servidor.sess, sub, pagina, porPagina).then((r) => {
+    if (servidor.pedindo !== chave) return;
+    servidor.pedindo = ""; servidor.chaveLista = chave;
+    servidor.erro = r.ok ? "" : r.erro;
+    if (r.ok) servidor.lista = r;
+    tela.render();
+  });
+}
+async function carregarDetalhe(id) {
+  servidor.pedindoDetalhe = id;
+  const r = await inventarioNoServidor(servidor.sess, id);
+  if (servidor.pedindoDetalhe !== id) return;
+  servidor.pedindoDetalhe = null;
+  servidor.erro = r.ok ? "" : r.erro;
+  servidor.detalhe = r.ok ? r : null;
+  tela.render();
+}
+// o painel com o que veio do servidor, no formato da demonstração (as mesmas regras e o mesmo desenho)
+function montarDoServidor(d) {
+  const inv = { ...d.inventario, ruas: [], itens: d.itens, rascunhos: {}, novosPadrao: [] };
+  const db = {
+    enderecos: d.enderecos,
+    produtos: d.itens.map((i) => ({ codigo: i.produto, descricao: i.descricao })),
+    saldos: d.itens.map((i) => ({ enderecoId: i.enderecoId, produto: i.produto, qtd: i.saldoAgora })),
+  };
+  return { db, inv };
+}
+const carregando = (texto = "Carregando…") => `<div class="ge-card"><p class="ge-vazio">${servidor?.erro ? esc(servidor.erro) : texto}</p></div>`;
+const sairDoPainel = () => { if (servidor) { servidor.detalhe = null; servidor.pedindoDetalhe = null; } };
 
 const num = (n) => Number(n).toLocaleString("pt-BR");
 const hora = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -47,12 +101,19 @@ function itensDetalhados(db, inv) {
     // depois de sincronizado, o "sistema" é o saldo do momento da sincronização (o de hoje já mudou com a operação)
     const saldo = saldoComparado(db, inv, i);
     const ult = i.contagens[i.contagens.length - 1];
-    return { ...i, idx, saldo, st: statusDoItem(i, saldo), e: enderecoPorId(db, i.enderecoId), p: produtoPorCodigo(db, i.produto), ult };
+    // idx: a posição na demonstração; com servidor, o id do item
+    return { ...i, idx: i.id ?? idx, saldo, st: statusDoItem(i, saldo), e: enderecoPorId(db, i.enderecoId), p: produtoPorCodigo(db, i.produto), ult };
   });
 }
 
 export function telaInventario(db, f) {
-  const inv = f.invId ? inventarioPorId(db, f.invId) : null;
+  if (servidor && f.invId) {
+    const d = servidor.detalhe;
+    if (!d || d.inventario.id !== f.invId) { if (servidor.pedindoDetalhe !== f.invId) carregarDetalhe(f.invId); return carregando(); }
+    const m = montarDoServidor(d);
+    return telaPainel(m.db, f, m.inv);
+  }
+  const inv = f.invId && !servidor ? inventarioPorId(db, f.invId) : null;
   if (inv) return telaPainel(db, f, inv);
   const abas = `<div class="ge-subabas">
     <button class="${f.sub === "abertos" ? "on" : ""}" data-sub="abertos">Inventários</button>
@@ -65,9 +126,20 @@ export function telaInventario(db, f) {
 // =====================================================================
 const saldoComparado = (db, inv, i) => (inv.status === "sincronizado" && i.saldoSinc != null ? i.saldoSinc : saldoDoItem(db, i));
 const resumo = (db, inv) => indicadores(inv.itens, inv.enderecos, (i) => saldoComparado(db, inv, i), inv.contados);
+// as linhas da lista: na demonstração, calculadas aqui; com servidor, já vêm com o resumo, paginadas lá
+function linhasDaLista(db, f, sincronizados) {
+  if (servidor) {
+    pedirLista(f.sub);
+    const r = servidor.lista;
+    return r ? { itens: r.itens, rodape: tela.rodape(r.total, "inventario") } : { itens: null, rodape: "" };
+  }
+  const lista = db.inventarios.filter((i) => (i.status === "sincronizado") === sincronizados).sort((a, b) => b.id - a.id)
+    .map((inv) => ({ ...inv, resumo: resumo(db, inv), produtos: inv.itens.length, enderecos: inv.enderecos.length,
+      ajustes: inv.itens.filter((i) => i.ajuste).length }));
+  return tela.paginar(lista, "inventario");
+}
 function telaLista(db, f, abas) {
-  const lista = db.inventarios.filter((i) => i.status !== "sincronizado").sort((a, b) => b.id - a.id);
-  const { itens, rodape } = tela.paginar(lista, "inventario");
+  const { itens, rodape } = linhasDaLista(db, f, false);
   return `
   <div class="ge-head">
     <div><h1>Inventário</h1><p class="ge-sub">A contagem não altera o estoque. Divergências vão para aprovação, e o saldo só muda na sincronização.</p></div>
@@ -78,11 +150,11 @@ function telaLista(db, f, abas) {
     <table class="ge-tab">
       <thead><tr><th class="r">Nº</th><th>Descrição</th><th>Tipo</th><th>Abrangência</th><th class="r">Concluído</th><th class="r">Endereços</th>
         <th class="r">Aguardando aprovação</th><th>Status</th><th>Criado</th></tr></thead>
-      <tbody>${itens.map((inv) => {
-        const k = resumo(db, inv);
+      <tbody>${itens === null ? `<tr><td colspan="9" class="ge-vazio">${servidor.erro ? esc(servidor.erro) : "Carregando…"}</td></tr>` : itens.map((inv) => {
+        const k = inv.resumo;
         return `<tr class="ge-click" data-inv="${inv.id}">
           <td class="r mono">${inv.id}</td><td><b>${esc(inv.descricao)}</b></td><td>${TIPOS_INVENTARIO[inv.tipo]}</td>
-          <td>${inv.tipo === "completo" ? `Rua ${inv.ruas.join(", ")}` : `${num(inv.itens.length)} produto(s) selecionado(s)`}</td>
+          <td>${inv.tipo === "completo" ? `Rua ${inv.ruas.join(", ")}` : `${num(inv.produtos)} produto(s) selecionado(s)`}</td>
           <td class="r"><div class="iv-barra"><i style="width:${k.pct}%"></i></div>${k.pct}%</td>
           <td class="r">${num(k.concluidos)} / ${num(k.enderecos)}</td>
           <td class="r ${k.aguardando ? "ge-neg" : ""}">${num(k.aguardando)}</td>
@@ -98,8 +170,7 @@ function telaLista(db, f, abas) {
 // HISTÓRICO (sincronizados, só consulta)
 // =====================================================================
 function telaHistorico(db, f, abas) {
-  const lista = db.inventarios.filter((i) => i.status === "sincronizado").sort((a, b) => b.id - a.id);
-  const { itens, rodape } = tela.paginar(lista, "inventario");
+  const { itens, rodape } = linhasDaLista(db, f, true);
   return `
   <div class="ge-head">
     <div><h1>Inventário</h1><p class="ge-sub">Inventários sincronizados. Somente consulta: clique para ver C1 a C5, decisões e ajustes.</p></div>
@@ -109,14 +180,14 @@ function telaHistorico(db, f, abas) {
     <table class="ge-tab">
       <thead><tr><th class="r">Nº</th><th>Descrição</th><th>Tipo</th><th>Criado</th><th>Finalizado</th><th>Sincronizado</th>
         <th class="r">Endereços / produtos</th><th class="r">Divergências</th><th class="r">Aprov. / rejeit.</th><th class="r">Ajustes</th><th>Resultado</th></tr></thead>
-      <tbody>${itens.map((inv) => {
-        const k = resumo(db, inv), ajustes = inv.itens.filter((i) => i.ajuste).length;
+      <tbody>${itens === null ? `<tr><td colspan="11" class="ge-vazio">${servidor.erro ? esc(servidor.erro) : "Carregando…"}</td></tr>` : itens.map((inv) => {
+        const k = inv.resumo, ajustes = inv.ajustes;
         return `<tr class="ge-click" data-inv="${inv.id}">
           <td class="r mono">${inv.id}</td><td><b>${esc(inv.descricao)}</b></td><td>${TIPOS_INVENTARIO[inv.tipo]}</td>
           <td class="ge-quando">${hora(inv.criado)}<small>${esc(inv.criadoPor || "")}</small></td>
           <td class="ge-quando">${hora(inv.finalizado)}<small>${esc(inv.finalizadoPor || "")}</small></td>
           <td class="ge-quando">${hora(inv.sincronizado)}<small>${esc(inv.sincronizadoPor || "")}</small></td>
-          <td class="r">${num(inv.enderecos.length)} / ${num(inv.itens.length)}</td>
+          <td class="r">${num(inv.enderecos)} / ${num(inv.produtos)}</td>
           <td class="r">${num(k.divergencias)}</td><td class="r">${num(k.aprovados)} / ${num(k.rejeitados)}</td><td class="r">${num(ajustes)}</td>
           <td>${pilula("v", "Sincronizado")}</td></tr>`;
       }).join("") || `<tr><td colspan="11" class="ge-vazio">Nenhum inventário sincronizado ainda.</td></tr>`}</tbody>
@@ -255,15 +326,37 @@ function paresFiltrados(db) {
     && (!b || x.produto.toLowerCase().includes(b) || x.p.descricao.toLowerCase().includes(b) || x.e.codigo.includes(b.toUpperCase())));
 }
 
+// com servidor: os pares filtrados vêm do servidor (até 200 na tela; "Selecionar todos" pede só as chaves)
+async function buscarPares(foco) {
+  const r = await paresNoServidor(servidor.sess, { busca: novo.fBusca, rua: novo.fRua, tipo: novo.fTipo });
+  novo.servidor = r.ok ? { ...r, itens: r.itens.map((x) => ({ chave: x.chave, e: { codigo: x.codigo, tipo: x.tipo }, produto: x.produto, p: { descricao: x.descricao } })) }
+    : { itens: [], total: 0, ruas: novo.servidor?.ruas || [], erro: r.erro };
+  if (!$("#modal").hidden && $("#fNovoInv")) modalNovo(null, foco);
+}
+async function marcarTodos(marcar) {
+  let chaves;
+  if (servidor) {
+    const r = await paresNoServidor(servidor.sess, { busca: novo.fBusca, rua: novo.fRua, tipo: novo.fTipo }, true);
+    if (!r.ok) return tela.toast(r.erro);
+    chaves = r.chaves;
+  } else chaves = paresFiltrados(tela.db()).map((p) => p.chave);
+  chaves.forEach((c) => (marcar ? novo.marcados.add(c) : novo.marcados.delete(c)));
+  modalNovo(servidor ? null : tela.db());
+}
+
 function modalNovo(db, foco) {
-  const ruas = [...new Set(db.enderecos.filter(enderecoInventariavel).map((e) => e.rua))].sort((a, b) => a - b);
+  const ruas = servidor ? novo.servidor?.ruas || [] : [...new Set(db.enderecos.filter(enderecoInventariavel).map((e) => e.rua))].sort((a, b) => a - b);
   const contaRua = (r) => db.enderecos.filter((e) => enderecoInventariavel(e) && e.rua === r).length;
-  const pares = novo.tipo === "rotativo" ? paresFiltrados(db) : [];
+  const pares = novo.tipo !== "rotativo" ? [] : servidor ? novo.servidor?.itens || [] : paresFiltrados(db);
+  const totalPares = servidor ? novo.servidor?.total || 0 : pares.length;
   const mostra = pares.slice(0, 200);
-  const todosMarcados = pares.length && pares.every((p) => novo.marcados.has(p.chave));
+  // com servidor, "todos marcados" vale para os que estão na tela (o total pode passar de 200)
+  const todosMarcados = pares.length && totalPares <= pares.length && pares.every((p) => novo.marcados.has(p.chave));
+  // com servidor só o rotativo (o completo, por rua, fica para depois da virada)
+  const tipos = Object.entries(TIPOS_INVENTARIO).filter(([k]) => !servidor || k === "rotativo");
   tela.abrirModal(`<h2>Novo inventário</h2>
     <form id="fNovoInv" class="ge-form iv-novo">
-      <div class="iv-tipos">${Object.entries(TIPOS_INVENTARIO).map(([k, l]) => `<label class="iv-tipo ${novo.tipo === k ? "on" : ""}">
+      <div class="iv-tipos">${tipos.map(([k, l]) => `<label class="iv-tipo ${novo.tipo === k ? "on" : ""}">
         <input type="radio" name="tipo" value="${k}" ${novo.tipo === k ? "checked" : ""}><b>${l}</b>
         <small>${k === "completo" ? "Todos os produtos e endereços das ruas escolhidas. Aceita produto não previsto." : "Você seleciona os produtos/endereços. Só aceita o produto previsto."}</small></label>`).join("")}</div>
       <label class="field"><span>Descrição</span><input name="descricao" value="${esc(novo.descricao)}" placeholder="Ex.: Inventário geral da rua 3001" autocomplete="off"></label>
@@ -275,10 +368,11 @@ function modalNovo(db, foco) {
           <select name="fTipo"><option value="">Tipo: todos</option><option value="picking" ${novo.fTipo === "picking" ? "selected" : ""}>Picking</option><option value="aereo" ${novo.fTipo === "aereo" ? "selected" : ""}>Aéreo</option></select>
         </div>
         <div class="iv-pares">
-          <label class="iv-par iv-todos"><input type="checkbox" name="todos" ${todosMarcados ? "checked" : ""}> Selecionar todos os ${num(pares.length)} filtrados</label>
+          <label class="iv-par iv-todos"><input type="checkbox" name="todos" ${todosMarcados ? "checked" : ""}> Selecionar todos os ${num(totalPares)} filtrados</label>
+          ${novo.servidor?.erro ? `<p class="ge-msg">${esc(novo.servidor.erro)}</p>` : ""}
           ${mostra.map((x) => `<label class="iv-par"><input type="checkbox" name="par" value="${x.chave}" ${novo.marcados.has(x.chave) ? "checked" : ""}>
             <span class="gaddr">${x.e.codigo}</span> <b class="mono">${esc(x.produto)}</b> <span class="ge-desc">${esc(x.p.descricao)}</span></label>`).join("")}
-          ${pares.length > mostra.length ? `<p class="ge-sub">Mostrando 200 de ${num(pares.length)}. Filtre para ver os outros (ou use Selecionar todos).</p>` : ""}
+          ${totalPares > mostra.length ? `<p class="ge-sub">Mostrando 200 de ${num(totalPares)}. Filtre para ver os outros (ou use Selecionar todos).</p>` : ""}
         </div>
         <p class="ge-sub"><b>${num(novo.marcados.size)}</b> selecionado(s)</p>`}
       <p id="novoInvErr" class="ge-msg" hidden></p>
@@ -290,22 +384,38 @@ function modalNovo(db, foco) {
 // =====================================================================
 // cliques e formulários (chamados por gestao-estoque.js); devolvem true quando trataram
 // =====================================================================
+// o inventário aberto no painel (com servidor, o que veio do servidor)
+const doPainel = (db, id) => (servidor ? montarDoServidor(servidor.detalhe) : { db, inv: inventarioPorId(db, id) });
+// com servidor: grava, relê o painel e avisa (a mensagem de recusa vem do servidor)
+async function noServidor(promessa, ok, invId) {
+  const r = await promessa;
+  if (invId) await carregarDetalhe(invId); else { servidor.chaveLista = ""; tela.render(); }
+  tela.toast(r.ok ? ok(r) : r.erro);
+  return r;
+}
+
 export function cliqueInventario(t, db, f) {
   if (t.dataset.sub) { f.sub = t.dataset.sub; tela.voltarPagina(); tela.render(); return true; }
-  if (t.dataset.inv) { Object.assign(f, structuredClone(FILTROS_INVENTARIO), { sub: f.sub, invId: +t.dataset.inv }); tela.voltarPagina(); tela.render(); return true; }
-  if (t.dataset.voltarinv !== undefined) { Object.assign(f, structuredClone(FILTROS_INVENTARIO), { sub: f.sub }); tela.voltarPagina(); tela.render(); return true; }
+  if (t.dataset.inv) { sairDoPainel(); Object.assign(f, structuredClone(FILTROS_INVENTARIO), { sub: f.sub, invId: +t.dataset.inv }); tela.voltarPagina(); tela.render(); return true; }
+  if (t.dataset.voltarinv !== undefined) {
+    sairDoPainel(); if (servidor) servidor.chaveLista = "";
+    Object.assign(f, structuredClone(FILTROS_INVENTARIO), { sub: f.sub }); tela.voltarPagina(); tela.render(); return true;
+  }
   if (t.id === "btNovoInv") {
-    Object.assign(novo, { tipo: "completo", descricao: "", ruas: new Set(), marcados: new Set(), fRua: "", fTipo: "", fBusca: "" });
-    modalNovo(db); return true;
+    Object.assign(novo, { tipo: servidor ? "rotativo" : "completo", descricao: "", ruas: new Set(), marcados: new Set(), fRua: "", fTipo: "", fBusca: "", servidor: null });
+    if (servidor) { modalNovo(null); buscarPares(); } else modalNovo(db);
+    return true;
   }
   if (t.dataset.aprovar || t.dataset.rejeitar) {
-    const aprovar = !!t.dataset.aprovar;
-    const r = decidir(f.invId, +(t.dataset.aprovar || t.dataset.rejeitar), aprovar ? "aprovado" : "rejeitado", session()?.login);
-    tela.render(); tela.toast(r.ok ? (aprovar ? "Ajuste aprovado · aplica na sincronização" : "Ajuste rejeitado · o saldo fica como está") : r.msg);
+    const aprovar = !!t.dataset.aprovar, item = +(t.dataset.aprovar || t.dataset.rejeitar), decisao = aprovar ? "aprovado" : "rejeitado";
+    const msgOk = aprovar ? "Ajuste aprovado · aplica na sincronização" : "Ajuste rejeitado · o saldo fica como está";
+    if (servidor) { noServidor(decidirNoServidor(servidor.sess, f.invId, item, decisao), () => msgOk, f.invId); return true; }
+    const r = decidir(f.invId, item, decisao, session()?.login);
+    tela.render(); tela.toast(r.ok ? msgOk : r.msg);
     return true;
   }
   if (t.dataset.finalizarinv) {
-    const inv = inventarioPorId(db, +t.dataset.finalizarinv), k = resumo(db, inv);
+    const { db: dbI, inv } = doPainel(db, +t.dataset.finalizarinv), k = resumo(dbI, inv);
     tela.abrirModal(`<h2>Finalizar inventário ${inv.id}?</h2>
       <p>Novas contagens ficam bloqueadas na hora e o inventário some do coletor.</p>
       ${k.pendentes ? `<p class="ge-msg">${num(k.pendentes)} endereço(s) ainda pendente(s). Os itens sem contagem encerrada não geram ajuste e mantêm o saldo.</p>` : ""}
@@ -314,8 +424,8 @@ export function cliqueInventario(t, db, f) {
     return true;
   }
   if (t.dataset.sincinv) {
-    const inv = inventarioPorId(db, +t.dataset.sincinv);
-    const det = itensDetalhados(db, inv);
+    const { db: dbI, inv } = doPainel(db, +t.dataset.sincinv);
+    const det = itensDetalhados(dbI, inv);
     const plano = planejarSincronizacao(inv, det.map((i) => ({ ...i, endereco: i.e })));
     const semDecisao = det.filter((i) => i.st === "divergente").length;
     tela.abrirModal(`<h2>Sincronizar inventário ${inv.id}?</h2>
@@ -329,6 +439,18 @@ export function cliqueInventario(t, db, f) {
 }
 
 export function cliqueModalInventario(t) {
+  if (servidor && t.dataset.conffinalizarinv) {
+    const id = +t.dataset.conffinalizarinv;
+    tela.fecharModal();
+    noServidor(finalizarInventarioNoServidor(servidor.sess, id), () => "Inventário finalizado · contagens bloqueadas", id);
+    return true;
+  }
+  if (servidor && t.dataset.confsincinv) {
+    const id = +t.dataset.confsincinv;
+    tela.fecharModal();
+    noServidor(sincronizarInventarioNoServidor(servidor.sess, id), (r) => `Sincronizado · ${r.ajustes} ajuste(s) aplicado(s)`, id);
+    return true;
+  }
   if (t.dataset.conffinalizarinv) {
     const r = finalizarInventario(+t.dataset.conffinalizarinv, session()?.login);
     tela.fecharModal(); tela.render(); tela.toast(r.ok ? "Inventário finalizado · contagens bloqueadas" : r.msg);
@@ -346,6 +468,19 @@ export function cliqueModalInventario(t) {
 export function enviarModalInventario(form, db, f) {
   if (form.id !== "fNovoInv") return false;
   const pares = [...novo.marcados].map((c) => { const [enderecoId, produto] = c.split("|"); return { enderecoId: +enderecoId, produto }; });
+  if (servidor) {
+    const err = form.querySelector("#novoInvErr");
+    const erro = !novo.descricao.trim() ? "Informe a descrição do inventário." : !pares.length ? "Selecione pelo menos um produto/endereço." : "";
+    if (erro) { err.hidden = false; err.textContent = erro; return true; }
+    criarInventarioNoServidor(servidor.sess, novo.descricao, pares).then((r) => {
+      if (!r.ok) { err.hidden = false; err.textContent = r.erro; return; }
+      tela.fecharModal(); sairDoPainel(); servidor.chaveLista = "";
+      Object.assign(f, structuredClone(FILTROS_INVENTARIO), { invId: r.inventario });
+      tela.voltarPagina(); tela.render();
+      tela.toast(`Inventário ${r.inventario} criado · já aparece no coletor`);
+    });
+    return true;
+  }
   const r = criarInventario({ tipo: novo.tipo, descricao: novo.descricao, ruas: [...novo.ruas], pares, usuario: session()?.login });
   if (!r.ok) { const err = form.querySelector("#novoInvErr"); err.hidden = false; err.textContent = r.msg; return true; }
   tela.fecharModal();

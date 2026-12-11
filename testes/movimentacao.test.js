@@ -104,3 +104,29 @@ test("quantidade quebrada no abastecimento: origens, planejado e o passo aceitam
   assert.equal(validarAbastecimento(t, { ...ok, qtd: "0,61" }), MSG_ACIMA_DO_PLANEJADO);
   assert.match(validarAbastecimento(t, { ...ok, qtd: "0,0001" }), /quantidade/);
 });
+
+// v93: a planilha do mínimo e máximo
+import { lerPlanilhaDeLimites, planilhaDeLimites } from "../compartilhado/regras/movimentacao.js";
+test("planilha do mínimo e máximo: baixar e ler de volta (títulos, ID, vírgula, aspas)", () => {
+  const csv = planilhaDeLimites([
+    { produto: "3757", codigo: "R3001-P5-A100-AP101", id: 12, descricao: 'PNEU 26"; ARO', minimo: 2, maximo: 10.5 },
+    { produto: "1797", codigo: "R502-P9-A3-AP303", id: 40, descricao: "CAMARA", minimo: null, maximo: null },
+  ]);
+  assert.equal(csv.split("\r\n")[1], '3757;R3001-P5-A100-AP101;12;"PNEU 26""; ARO";2;10,5');
+  const r = lerPlanilhaDeLimites("﻿" + csv);
+  // com a coluna id preenchida, vale o ID (o código pode se repetir na base); sem mínimo e sem máximo fica de fora
+  assert.deepEqual(r.linhas, [{ linha: 2, produto: "3757", endereco: "12", minimo: "2", maximo: "10,5" }]);
+  // só um dos dois preenchido: entra (e o servidor aponta o erro na linha)
+  assert.deepEqual(lerPlanilhaDeLimites("produto;endereco;minimo;maximo\n1;R1;;5").linhas, [{ linha: 2, produto: "1", endereco: "R1", minimo: "", maximo: "5" }]);
+});
+test("planilha do mínimo e máximo: sem títulos, com vírgula, linhas vazias e faltando coluna", () => {
+  assert.deepEqual(lerPlanilhaDeLimites("3757,R1-P1-A1-AP1,1,5\n\n1797,R2,2,8\n").linhas, [
+    { linha: 1, produto: "3757", endereco: "R1-P1-A1-AP1", minimo: "1", maximo: "5" },
+    { linha: 3, produto: "1797", endereco: "R2", minimo: "2", maximo: "8" },
+  ]);
+  assert.deepEqual(lerPlanilhaDeLimites("Máximo;Produto;Endereço;Mínimo\n9;10;R1;3").linhas,
+    [{ linha: 2, produto: "10", endereco: "R1", minimo: "3", maximo: "9" }]);
+  assert.match(lerPlanilhaDeLimites("produto;endereco\n1;R1").erro, /Faltam colunas/);
+  assert.match(lerPlanilhaDeLimites("").erro, /vazia/);
+  assert.match(lerPlanilhaDeLimites("produto;endereco;minimo;maximo\n").erro, /Nenhuma linha/);
+});

@@ -67,6 +67,8 @@ export function rotasDeSincronizacao(app, { pool, exigirLogin, tempoReal }) {
     // v78: a conferência da nota no coletor mudou as notas de entrada (a aba Entrada da Gestão se atualiza)
     const novasDaRecepcao = new Set(novas);
     if (acoes.some((a) => novasDaRecepcao.has(a.id) && a.tipo.startsWith("recepcao."))) tempoReal.avisar("estoque", { notas: true });
+    // v93: o que muda saldo, tarefa ou inventário avisa a Movimentação e o Inventário da Gestão
+    if (acoes.some((a) => novasDaRecepcao.has(a.id) && /^(separacao\.item|estoque\.|abastecimento\.|inventario\.)/.test(a.tipo))) tempoReal.avisar("movimentacao", {});
     // o aparelho tira da fila tudo o que está em "novas" e em "repetidas": as duas já estão no servidor.
     // "recusadas" diz quais NÃO mudaram o pedido (conflito, recusada, desconhecida) e por quê.
     return { novas, repetidas, recusadas };

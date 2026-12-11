@@ -7,7 +7,7 @@
 //   volumes_conteudo    o que saiu de dentro de um volume (o solto vai primeiro)
 //   movimentos          tipo "separacao", origem = o endereço, pedido = o pedido
 //   divergencias_saldo  o separador pegou mais do que o sistema tinha (o saldo para em zero)
-// A tarefa automática de abastecimento (picking no mínimo) entra com o Abastecimento no servidor.
+// Devolve o ID do endereço de onde saiu (v93: aplicar-acoes.js confere se o picking chegou no mínimo).
 import { enderecoDaBaixa, planejarBaixa } from "../../../compartilhado/regras/baixa-separacao.js";
 import { arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
 
@@ -23,7 +23,7 @@ async function candidatos(conexao, { idLido, codigo, produto }) {
 }
 
 // o produto dentro dos volumes armazenados no endereço, travado até o fim da transação: [{ codigo, qtd }]
-async function produtoNosVolumes(conexao, enderecoId, produto) {
+export async function produtoNosVolumes(conexao, enderecoId, produto) {
   const { rows } = await conexao.query(
     `SELECT c.volume_codigo AS codigo, c.qtd FROM volumes_conteudo c JOIN volumes_entrada v ON v.codigo = c.volume_codigo
       WHERE v.endereco_id = $1 AND c.produto = $2 ORDER BY c.volume_codigo FOR UPDATE OF c`,
@@ -34,12 +34,12 @@ async function produtoNosVolumes(conexao, enderecoId, produto) {
 
 // conexao: a da transação · { pedido, produto, codigo (o endereço do pedido), idLido?, qtd, usuario, quando }
 export async function baixarDaSeparacao(conexao, { pedido, produto, codigo, idLido = null, qtd, usuario, quando }) {
-  if (!(qtd > 0)) return;
+  if (!(qtd > 0)) return null;
   const endereco = enderecoDaBaixa({ idLido, codigo, candidatos: await candidatos(conexao, { idLido, codigo, produto }) });
   if (!endereco) {
     // o endereço do pedido não existe no WMS: nada a tirar, e o gestor fica sabendo
     await registrarDivergencia(conexao, { enderecoId: null, codigo, produto, pedido, usuario, quando, sistema: 0, separado: qtd });
-    return;
+    return null;
   }
   const saldo = Number((await conexao.query(
     "SELECT qtd FROM saldos WHERE endereco_id = $1 AND produto = $2 FOR UPDATE", [endereco.id, produto],
@@ -51,7 +51,7 @@ export async function baixarDaSeparacao(conexao, { pedido, produto, codigo, idLi
     const resta = arredondarQtd(saldo - plano.tirar);
     if (resta > 0) await conexao.query("UPDATE saldos SET qtd = $3 WHERE endereco_id = $1 AND produto = $2", [endereco.id, produto, resta]);
     else await conexao.query("DELETE FROM saldos WHERE endereco_id = $1 AND produto = $2", [endereco.id, produto]);
-    for (const v of plano.dosVolumes) await tirarDoVolume(conexao, v.codigo, produto, v.qtd, volumes.find((x) => x.codigo === v.codigo).qtd);
+    for (const v of plano.dosVolumes) await tirarDoVolumeNoBanco(conexao, v.codigo, produto, v.qtd, volumes.find((x) => x.codigo === v.codigo).qtd);
     await conexao.query(
       `INSERT INTO movimentos (tipo, produto, qtd, origem_id, usuario, feito_em, pedido, volume_codigo)
        VALUES ('separacao', $1, $2, $3, $4, $5, $6, $7)`,
@@ -61,11 +61,12 @@ export async function baixarDaSeparacao(conexao, { pedido, produto, codigo, idLi
   if (plano.divergencia > 0) {
     await registrarDivergencia(conexao, { enderecoId: endereco.id, codigo: endereco.codigo, produto, pedido, usuario, quando, sistema: saldo, separado: qtd });
   }
+  return endereco.id;
 }
 
 // parte do produto sai do volume; o produto que zerou sai do volume, e o volume vazio deixa de estar no endereço
 // tinha = quanto do produto estava no volume (lido e travado em produtoNosVolumes)
-async function tirarDoVolume(conexao, codigo, produto, qtd, tinha) {
+export async function tirarDoVolumeNoBanco(conexao, codigo, produto, qtd, tinha) {
   const resta = arredondarQtd(tinha - qtd);
   if (resta > 0) await conexao.query("UPDATE volumes_conteudo SET qtd = $3 WHERE volume_codigo = $1 AND produto = $2", [codigo, produto, resta]);
   else await conexao.query("DELETE FROM volumes_conteudo WHERE volume_codigo = $1 AND produto = $2", [codigo, produto]);

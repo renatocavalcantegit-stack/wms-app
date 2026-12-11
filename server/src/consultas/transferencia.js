@@ -8,7 +8,7 @@
 //   3) aqui o servidor aplica com as MESMAS regras da demonstração (compartilhado/regras/movimentacao.js). Se outro
 //      coletor tirou o saldo antes, a transferência é recusada INTEIRA e o coletor avisa.
 // Da doca, só sai o que NÃO espera armazenamento (o pendente fica para Recepção › Armazenamento).
-// A tarefa automática de abastecimento (picking no mínimo) entra com o Abastecimento no servidor.
+// v93: depois de tirar de um picking, confere se ele chegou no mínimo (nasce a tarefa de abastecimento).
 //
 // v86: o VOLUME armazenado continua existindo no endereço (volumes_entrada.endereco_id + volumes_conteudo).
 //   "estoque.transferirVolume"  o volume inteiro vai para o destino e continua sendo volume lá;
@@ -18,6 +18,7 @@ import {
   validarTransferencia, validarVolumeInteiro, validarParcialDoVolume, soltoNoEndereco, tirarDoVolume,
 } from "../../../compartilhado/regras/movimentacao.js";
 import { lerQuantidade, arredondarQtd, somarQtd } from "../../../compartilhado/regras/quantidade.js";
+import { verificarAutomatico } from "./abastecimento.js";
 
 const PERFIS_DA_TRANSFERENCIA = ["estq"];
 const TIPOS = ["estoque.transferir", "estoque.transferirVolume"];
@@ -105,6 +106,7 @@ async function moverSaldo(conexao, usuario, acao, { origemId, destinoId, produto
      VALUES ('transferencia', $1, $2, $3, $4, $5, $6, $7)`,
     [produto, qtd, origemId, destinoId, usuario.login, acao.feitaEm, volume],
   );
+  await verificarAutomatico(conexao, produto, origemId);
 }
 
 // conexao: a da transação do lote · usuario: { login, perfil } · acao: { id, tipo, dados, feitaEm }

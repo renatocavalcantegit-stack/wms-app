@@ -22,10 +22,15 @@ import { buscarOrigem, transferirNaFila, transferirDoVolumeNaFila, transferirVol
 import { TIPOS_DE_VOLUME } from "./compartilhado/regras/recebimento.js";
 import { lerEnderecosDoColetor } from "./js/dados/enderecos-coletor.js";
 import { aoMudarFila } from "./js/dados/fila.js";
+import {
+  buscarTarefasDoColetor, abastecerNaFila, parcialNaFila, cancelarNaFila, abastecimentosAEnviar, produtoParaSolicitar,
+  solicitarNoServidor,
+} from "./js/dados/abastecimento.js";
 
 let db = null; // lido ao abrir (com servidor, o Estoque da demonstração nem é lido)
 const usuario = () => session()?.login || "";
-// com servidor (v85): só a Transferência; o Abastecimento ainda é só da demonstração
+// com servidor: a Transferência (v85) e o Abastecimento (v93). No abastecimento, `db` é o que veio do servidor
+// (js/dados/abastecimento.js) com o que este coletor fez e ainda está na fila.
 const comServidor = () => !!session()?.token;
 const linhaEndereco = (e, extra = "") => `<div class="rc-doca">${tipoTag(e.tipo)}<span class="line-addr">${e.codigo}</span>${extra}</div>`;
 const pilulaPrioridade = (t) => `<span class="rc-st ${t.prioridade === "urgente" ? "r" : "g"}">${PRIORIDADES[t.prioridade]}</span>`;
@@ -39,7 +44,15 @@ function enderecoLido(lido) {
 }
 
 // número do menu: tarefas pendentes e urgentes
-export function resumoMovimentacao() {
+export async function resumoMovimentacao() {
+  if (comServidor()) {
+    $("#mnAbast").textContent = "Do aéreo para o picking";
+    const r = await buscarTarefasDoColetor(session());
+    if (!r.ok) return;
+    const ts = tarefasPendentes(r.db), urg = ts.filter((t) => t.prioridade === "urgente").length;
+    $("#mnAbast").textContent = ts.length ? `${ts.length} tarefa(s)${urg ? ` · ${urg} urgente(s)` : ""}` : "Nenhuma tarefa pendente";
+    return;
+  }
   db = lerEstoque();
   const ts = tarefasPendentes(db);
   const urg = ts.filter((t) => t.prioridade === "urgente").length;
@@ -70,14 +83,39 @@ $$("[data-mvvoltar]").forEach((b) => b.addEventListener("click", () => {
 // =====================================================================
 // ABASTECIMENTO: tarefa → QR da origem (aéreo) → produto → quantidade → QR do picking → CONFIRMAR ABASTECIMENTO
 // =====================================================================
-const ab = { tarefaId: null, origemId: null, produtoOk: false, qtd: null, destinoOk: false, solicitar: false, solProduto: null };
+const ab = { tarefaId: null, origemId: null, produtoOk: false, qtd: null, destinoOk: false, solicitar: false, solProduto: null, solInfo: null };
 const limparPasso = () => Object.assign(ab, { origemId: null, produtoOk: false, qtd: null, destinoOk: false });
 
-function iniciarAbastecimento() {
-  Object.assign(ab, { tarefaId: null, solicitar: false, solProduto: null }); limparPasso();
+// com servidor, abrir a lista pergunta ao servidor (precisa de Wi-Fi); recarregar = false redesenha o que já tem
+async function iniciarAbastecimento(recarregar = true) {
+  Object.assign(ab, { tarefaId: null, solicitar: false, solProduto: null, solInfo: null }); limparPasso();
   msg($("#abMsg"), ""); $("#abInput").value = "";
+  if (comServidor() && (recarregar || !db)) return recarregarTarefas();
   desenharAbastecimento();
 }
+let lendoTarefas = false;
+async function recarregarTarefas() {
+  if (lendoTarefas) return;
+  lendoTarefas = true;
+  $("#abPasso").textContent = "Tarefas"; $("#abTopo").innerHTML = ""; $("#abForm").hidden = true; $("#abFoot").hidden = true;
+  $("#abRes").innerHTML = `<p class="muted rc-dica">Lendo as tarefas no servidor…</p>`;
+  const r = await buscarTarefasDoColetor(session());
+  lendoTarefas = false;
+  if (!r.ok) {
+    db = null;
+    msg($("#abMsg"), r.msg, "err");
+    $("#abRes").innerHTML = `${aEnviarAb()}<button class="btn primary block" data-recarregar>Tentar de novo</button>`;
+    return;
+  }
+  db = r.db;
+  desenharAbastecimento();
+}
+// dados do abastecimento: na demonstração relê o Estoque do aparelho; com servidor, usa o que veio (db)
+const lerDadosA = () => { if (!comServidor()) db = lerEstoque(); return !!db; };
+const aEnviarAb = () => {
+  const n = comServidor() ? abastecimentosAEnviar(usuario()) : 0;
+  return n ? `<p class="mv-envio">${n} passo(s) de abastecimento aguardando envio</p>` : "";
+};
 
 // voltar um passo: destino → quantidade → produto → origem → lista
 function voltarAbastecimento() {
@@ -112,8 +150,9 @@ function desenharTarefas() {
     return `<button class="line mv-tarefa" data-tarefa="${t.id}"><span class="line-desc">${esc(p.descricao)}
       <small>${esc(p.codigo)} · ${pk.codigo}</small><small>${num(abastecidoDaTarefa(t))} de ${num(planejadoDaTarefa(t))} · ${t.origens.length} origem(ns)</small></span>
       <span class="mv-pills">${pilulaPrioridade(t)}${t.status === "andamento" ? pilulaStatus(t) : ""}</span></button>`;
-  }).join("") || `<p class="empty">Nenhuma tarefa de abastecimento pendente.</p>`}</div>
-  <button class="btn ghost block" data-solicitar>Solicitar abastecimento</button>`;
+  }).join("") || `<p class="empty">Nenhuma tarefa de abastecimento pendente.</p>`}</div>${aEnviarAb()}
+  <button class="btn ghost block" data-solicitar>Solicitar abastecimento</button>
+  ${comServidor() ? `<button class="btn ghost block" data-recarregar>Atualizar lista</button>` : ""}`;
 }
 
 // solicitação manual: bipa o produto; com mais de um picking padrão, lê o QR do picking
@@ -127,13 +166,25 @@ function desenharSolicitar() {
   }
   $("#abPasso").textContent = "Solicitar · bipe o picking";
   $("#abInput").placeholder = "Bipe o QR do picking ou digite o ID";
-  $("#abRes").innerHTML = cartaoProduto(produtoPorCodigo(db, ab.solProduto)) + `<p class="es-h">Pickings deste produto</p>
-    <div class="es-lista">${pickingsDoProduto(ab.solProduto).map((e) => `<div class="line">${tipoTag("picking")}<span class="line-addr">${e.codigo}</span><span class="line-desc"></span><span class="line-q">${num(saldoNoEndereco(db, e.id, ab.solProduto))}</span></div>`).join("")}</div>`;
+  const produto = comServidor() ? ab.solInfo.produto : produtoPorCodigo(db, ab.solProduto);
+  $("#abRes").innerHTML = cartaoProduto(produto) + `<p class="es-h">Pickings deste produto</p>
+    <div class="es-lista">${pickingsDoProduto(ab.solProduto).map((e) => `<div class="line">${tipoTag("picking")}<span class="line-addr">${e.codigo}</span><span class="line-desc"></span><span class="line-q">${num(e.saldo ?? saldoNoEndereco(db, e.id, ab.solProduto))}</span></div>`).join("")}</div>`;
 }
-const pickingsDoProduto = (codigo) => enderecosPadraoDoProduto(db, codigo).filter((e) => e && e.ativo && e.tipo === "picking")
-  .sort((a, b) => compararEnderecos(a.codigo, b.codigo));
+// com servidor, os pickings vêm junto com o produto lido (ab.solInfo)
+const pickingsDoProduto = (codigo) => (comServidor() ? ab.solInfo?.pickings || []
+  : enderecosPadraoDoProduto(db, codigo).filter((e) => e && e.ativo && e.tipo === "picking")
+    .sort((a, b) => compararEnderecos(a.codigo, b.codigo)));
 
-function solicitar(produto, pickingId) {
+async function solicitar(produto, pickingId) {
+  if (comServidor()) {
+    msg($("#abMsg"), "Criando a tarefa no servidor…");
+    const r = await solicitarNoServidor(session(), produto, pickingId);
+    if (!r.ok) return msg($("#abMsg"), r.msg, "err");
+    toast(`Tarefa criada · ${num(r.tarefa.planejado)} un`);
+    ab.solicitar = false; ab.solProduto = null; ab.solInfo = null;
+    await recarregarTarefas();
+    return msg($("#abMsg"), "Tarefa de abastecimento criada", "ok");
+  }
   const r = criarTarefa(produto, pickingId, { quem: "coletor", usuario: usuario() });
   if (!r.ok) return msg($("#abMsg"), r.msg, "err");
   db = lerEstoque();
@@ -195,12 +246,21 @@ function desenharTarefa(t) {
     <button class="btn primary block" data-confabast>Confirmar abastecimento</button>`;
 }
 
-$("#abForm").addEventListener("submit", (e) => {
+$("#abForm").addEventListener("submit", async (e) => {
   e.preventDefault();
-  db = lerEstoque();
+  if (!lerDadosA()) return;
   const lido = $("#abInput").value.trim(); if (!lido) return;
   $("#abInput").value = "";
   if (ab.solicitar) {
+    if (!ab.solProduto && comServidor()) {
+      // com servidor: o produto e os pickings dele vêm do servidor (precisa de Wi-Fi)
+      const r = await produtoParaSolicitar(session(), lido);
+      if (!r.ok) return msg($("#abMsg"), r.msg, "err");
+      if (!r.pickings.length) return msg($("#abMsg"), "PRODUTO SEM PICKING PADRÃO. ASSOCIE EM ENDEREÇAR PRODUTO.", "err");
+      if (r.pickings.length === 1) return solicitar(r.produto.codigo, r.pickings[0].id);
+      ab.solProduto = r.produto.codigo; ab.solInfo = r; msg($("#abMsg"), "Produto identificado", "ok");
+      return desenharAbastecimento();
+    }
     if (!ab.solProduto) {
       const achado = acharPorCodigoLido(db.produtos, db.embalagens, lido);
       if (!achado) return msg($("#abMsg"), "Produto não encontrado.", "err");
@@ -238,14 +298,17 @@ $("#abForm").addEventListener("submit", (e) => {
 
 $("#abRes").addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
-  db = lerEstoque();
+  if (b.dataset.recarregar !== undefined) { msg($("#abMsg"), ""); return recarregarTarefas(); }
+  if (!lerDadosA()) return;
   if (b.dataset.tarefa) { ab.tarefaId = +b.dataset.tarefa; limparPasso(); msg($("#abMsg"), ""); desenharAbastecimento(); return $("#abInput").focus(); }
   if (b.dataset.solicitar !== undefined) { ab.solicitar = true; msg($("#abMsg"), ""); desenharAbastecimento(); return $("#abInput").focus(); }
   if (b.dataset.confabast !== undefined) {
     const t = tarefaPorId(db, ab.tarefaId);
-    const r = abastecer(t.id, { origemId: ab.origemId, produto: t.produto, qtd: ab.qtd, destinoId: t.pickingId, usuario: usuario() });
+    const passo = { origemId: ab.origemId, produto: t.produto, qtd: ab.qtd, destinoId: t.pickingId };
+    // com servidor: vai para a fila (não espera a rede); o servidor confere de novo ao receber
+    const r = comServidor() ? abastecerNaFila(session(), db, t.id, passo) : abastecer(t.id, { ...passo, usuario: usuario() });
     if (!r.ok) return msg($("#abMsg"), r.msg, "err");
-    db = lerEstoque();
+    lerDadosA();
     msg($("#abMsg"), `${num(ab.qtd)} abastecido(s) em ${enderecoPorId(db, t.pickingId).codigo}`, "ok");
     limparPasso();
     // todas as origens feitas: a tarefa conclui e volta para a lista; senão, segue para a próxima origem
@@ -255,7 +318,7 @@ $("#abRes").addEventListener("click", (e) => {
 });
 $("#abRes").addEventListener("submit", (e) => {
   e.preventDefault();
-  db = lerEstoque();
+  if (!lerDadosA()) return;
   const t = tarefaPorId(db, ab.tarefaId), o = t.origens.find((x) => x.enderecoId === ab.origemId);
   const qtd = Number(e.target.qtd.value);
   if (!(qtd > 0)) return msg($("#abMsg"), "Informe a quantidade (maior que zero).", "err");
@@ -266,19 +329,19 @@ $("#abRes").addEventListener("submit", (e) => {
 });
 
 $("#abParcial").addEventListener("click", () => {
-  db = lerEstoque();
+  if (!lerDadosA()) return;
   const t = tarefaPorId(db, ab.tarefaId);
   confirmar("Finalizar como parcial", "DESEJA FINALIZAR A TAREFA COMO PARCIAL?", `${num(abastecidoDaTarefa(t))} de ${num(planejadoDaTarefa(t))} abastecido(s). O restante não gera nova tarefa automática.`, () => {
-    const r = finalizarParcial(t.id);
+    const r = comServidor() ? parcialNaFila(session(), db, t.id) : finalizarParcial(t.id);
     if (!r.ok) return msg($("#abMsg"), r.msg, "err");
-    toast("Tarefa finalizada como parcial"); db = lerEstoque(); iniciarAbastecimento();
+    toast("Tarefa finalizada como parcial"); lerDadosA(); iniciarAbastecimento(false);
   });
 });
 $("#abCancelar").addEventListener("click", () => {
   confirmar("Cancelar tarefa", "DESEJA REALMENTE CANCELAR ESTA TAREFA?", "O que já foi abastecido continua no picking.", () => {
-    const r = cancelarTarefa(ab.tarefaId);
+    const r = comServidor() ? cancelarNaFila(session(), db, ab.tarefaId) : cancelarTarefa(ab.tarefaId);
     if (!r.ok) return msg($("#abMsg"), r.msg, "err");
-    toast("Tarefa cancelada"); db = lerEstoque(); iniciarAbastecimento();
+    toast("Tarefa cancelada"); lerDadosA(); iniciarAbastecimento(false);
   });
 });
 
@@ -540,5 +603,9 @@ $("#trRes").addEventListener("click", (e) => {
 // com servidor: a fila mudou (enviou ou recusou) → o "aguardando envio" do passo 1 se atualiza
 export function aposEnviarTransferencias() {
   if (comServidor() && !$("#viewTransf").hidden && !tr.origemId) desenharTransferencia();
+}
+// v93: a fila mandou passos do abastecimento (ou o servidor recusou algum): na lista, relê as tarefas do servidor
+export function aposEnviarAbastecimentos() {
+  if (comServidor() && !$("#viewAbast").hidden && db && !ab.tarefaId && !ab.solicitar) recarregarTarefas();
 }
 aoMudarFila(aposEnviarTransferencias); // outra aba

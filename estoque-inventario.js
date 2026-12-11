@@ -16,32 +16,77 @@ import { acharEndereco, MSG_ENDERECO_NAO_ENCONTRADO } from "./compartilhado/regr
 import { acharPorCodigoLido } from "./compartilhado/regras/embalagens.js";
 import {
   TIPOS_INVENTARIO, contagemDoEndereco, itemEncerrado, validarProdutoNaContagem, validarQuantidadeContada, MSG_ENDERECO_FORA_DA_RUA,
+  MSG_PRODUTO_FORA_DO_ENDERECO,
 } from "./compartilhado/regras/inventario.js";
+import {
+  buscarInventariosDoColetor, incluirNoColetor, removerNoColetor, finalizarNoColetor, contagensAEnviar, MSG_AGUARDANDO_ENVIO,
+} from "./js/dados/inventario-servidor.js";
 
-let db = null; // lido ao abrir (com servidor, o Estoque da demonstração nem é lido)
+let db = null; // lido ao abrir. Com servidor (v93), é o que veio do servidor (js/dados/inventario-servidor.js)
 const usuario = () => session()?.login || "";
+const comServidor = () => !!session()?.token;
+// dados: na demonstração relê o Estoque do aparelho; com servidor, usa o que veio (db)
+const lerDados = () => { if (!comServidor()) db = lerEstoque(); return !!db; };
 // estado da tela: inventário escolhido, rua (completo), endereço lido e produto bipado esperando a quantidade
 const iv = { invId: null, rua: null, enderecoId: null, produto: null };
 const inv = () => (iv.invId ? inventarioPorId(db, iv.invId) : null);
-const SIT = { pendente: ["Pendente", "g"], recontagem: ["Recontagem", "y"], concluido: ["Concluído", "v"] };
+const SIT = { pendente: ["Pendente", "g"], recontagem: ["Recontagem", "y"], concluido: ["Concluído", "v"], aguardando: ["Aguardando envio", "y"] };
+// com servidor, o endereço finalizado e ainda não enviado fica "aguardando envio" (só o servidor sabe se a contagem bateu)
+const situacao = (i, id) => (i.aguardando?.[id] ? "aguardando" : situacaoDoEndereco(i, id));
 const pilulaSit = (s) => `<span class="rc-st ${SIT[s][1]}">${SIT[s][0]}</span>`;
 // endereços do inventário que ainda pedem contagem (na rua escolhida, no completo)
 const aContar = (i) => i.enderecos.map((id) => enderecoPorId(db, id))
-  .filter((e) => (i.tipo === "rotativo" || e.rua === iv.rua) && situacaoDoEndereco(i, e.id) !== "concluido")
+  .filter((e) => (i.tipo === "rotativo" || e.rua === iv.rua) && situacao(i, e.id) !== "concluido")
   .sort((a, b) => a.codigo.localeCompare(b.codigo));
 
 // número no menu: inventários em aberto
-export function resumoInventario() {
+export async function resumoInventario() {
+  if (comServidor()) {
+    $("#mnInv").textContent = "Contagem dos endereços";
+    const r = await buscarInventariosDoColetor(session());
+    if (!r.ok) return;
+    const n = r.db.inventarios.length;
+    $("#mnInv").textContent = n ? `${n} inventário(s) em aberto` : "Nenhum inventário em aberto";
+    return;
+  }
   db = lerEstoque();
   const n = inventariosAbertos(db).length;
   $("#mnInv").textContent = n ? `${n} inventário(s) em aberto` : "Nenhum inventário em aberto";
 }
 
 export function abrirInventario() {
-  db = lerEstoque();
+  db = comServidor() ? null : lerEstoque();
   Object.assign(iv, { invId: null, rua: null, enderecoId: null, produto: null });
   msg($("#ivMsg"), ""); $("#ivInput").value = "";
+  if (comServidor()) return recarregar();
   desenhar();
+}
+// com servidor: a lista vem do servidor (precisa de Wi-Fi); o que está salvo no aparelho e na fila continua valendo
+let lendo = false;
+async function recarregar() {
+  if (lendo) return;
+  lendo = true;
+  $("#ivPasso").textContent = "Inventários em aberto"; $("#ivTopo").innerHTML = ""; $("#ivForm").hidden = true; $("#ivFoot").hidden = true;
+  $("#ivRes").innerHTML = `<p class="muted rc-dica">Lendo os inventários no servidor…</p>`;
+  const r = await buscarInventariosDoColetor(session());
+  lendo = false;
+  if (!r.ok) {
+    db = null;
+    msg($("#ivMsg"), r.msg, "err");
+    $("#ivRes").innerHTML = `${aEnviar()}<button class="btn primary block" data-recarregar>Tentar de novo</button>`;
+    return;
+  }
+  db = r.db;
+  // o inventário aberto na tela foi finalizado pelo gestor: desenhar() avisa
+  desenhar();
+}
+const aEnviar = () => {
+  const n = comServidor() ? contagensAEnviar(usuario()) : 0;
+  return n ? `<p class="mv-envio">${n} contagem(ns) aguardando envio</p>` : "";
+};
+// a fila mandou as contagens: na lista, atualiza a situação dos endereços
+export function aposEnviarContagens() {
+  if (comServidor() && !$("#viewInv").hidden && db && !iv.enderecoId) recarregar();
 }
 
 // o gestor finalizou no WEB (ou outro coletor contou): a tela se redesenha
@@ -83,12 +128,13 @@ function desenharLista() {
   $("#ivTopo").innerHTML = "";
   const lista = inventariosAbertos(db);
   $("#ivRes").innerHTML = `<div class="es-lista">${lista.map((i) => {
-    const pend = i.enderecos.filter((id) => situacaoDoEndereco(i, id) !== "concluido").length;
+    const pend = i.enderecos.filter((id) => situacao(i, id) !== "concluido").length;
     return `<button class="line" data-inv="${i.id}"><span class="line-desc">${esc(i.descricao)}
       <small>INV ${i.id} · ${TIPOS_INVENTARIO[i.tipo]}${i.tipo === "completo" ? ` · rua ${i.ruas.join(", ")}` : ""}</small>
       <small>${num(pend)} de ${num(i.enderecos.length)} endereço(s) a contar</small></span>
       <span class="rc-st ${i.tipo === "completo" ? "b" : "g"}">${TIPOS_INVENTARIO[i.tipo]}</span></button>`;
-  }).join("") || `<p class="empty">Nenhum inventário em aberto. O gestor cria no WEB.</p>`}</div>`;
+  }).join("") || `<p class="empty">Nenhum inventário em aberto. O gestor cria no WEB.</p>`}</div>${aEnviar()}
+  ${comServidor() ? `<button class="btn ghost block" data-recarregar>Atualizar lista</button>` : ""}`;
 }
 
 // 2 · completo: escolher a rua
@@ -115,8 +161,9 @@ function desenharLerEndereco() {
     <div class="es-lista">${lista.slice(0, 40).map((e) => {
       const previsto = i.tipo === "rotativo" ? itensDoEndereco(i, e.id).filter((x) => !itemEncerrado(x.contagens)).map((x) => esc(produtoPorCodigo(db, x.produto).descricao)).join(", ") : "";
       const salvos = incluidosNoEndereco(i, e.id).length;
-      return `<div class="line">${tipoTag(e.tipo)}<span class="line-desc"><span class="line-addr">${e.codigo}</span>${previsto ? `<small>${previsto}</small>` : ""}${salvos ? `<small>${salvos} inclusão(ões) salvas</small>` : ""}</span>${pilulaSit(situacaoDoEndereco(i, e.id))}</div>`;
-    }).join("") || `<p class="empty">Todos os endereços ${i.tipo === "completo" ? "desta rua " : ""}foram contados.</p>`}</div>`;
+      return `<div class="line">${tipoTag(e.tipo)}<span class="line-desc"><span class="line-addr">${e.codigo}</span>${previsto ? `<small>${previsto}</small>` : ""}${salvos ? `<small>${salvos} inclusão(ões) salvas</small>` : ""}</span>${pilulaSit(situacao(i, e.id))}</div>`;
+    }).join("") || `<p class="empty">Todos os endereços ${i.tipo === "completo" ? "desta rua " : ""}foram contados.</p>`}</div>${aEnviar()}
+    ${comServidor() ? `<button class="btn ghost block" data-recarregar>Atualizar situação</button>` : ""}`;
   setTimeout(() => $("#ivInput").focus(), 50);
 }
 
@@ -148,21 +195,22 @@ function desenharContagem() {
 // leituras (endereço ou produto)
 $("#ivForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  db = lerEstoque();
+  if (!lerDados()) return;
   const lido = $("#ivInput").value.trim(); if (!lido) return;
   $("#ivInput").value = "";
   const i = inv();
   if (!iv.enderecoId) {
     const e = acharEndereco(db.enderecos, lido);
     if (!e) return msg($("#ivMsg"), MSG_ENDERECO_NAO_ENCONTRADO, "err");
-    const erro = validarEnderecoDaContagem(i, e.id);
+    const erro = validarEnderecoDaContagem(i, e.id) || (i.aguardando?.[e.id] ? MSG_AGUARDANDO_ENVIO : null);
     if (erro) return msg($("#ivMsg"), erro, "err");
     if (i.tipo === "completo" && e.rua !== iv.rua) return msg($("#ivMsg"), MSG_ENDERECO_FORA_DA_RUA, "err");
     iv.enderecoId = e.id; msg($("#ivMsg"), "Endereço confirmado", "ok");
     return desenhar();
   }
   const achado = acharPorCodigoLido(db.produtos, db.embalagens, lido);
-  if (!achado) return msg($("#ivMsg"), "Produto não encontrado.", "err");
+  // com servidor o coletor só conhece os produtos previstos (o rotativo só aceita eles)
+  if (!achado) return msg($("#ivMsg"), comServidor() ? MSG_PRODUTO_FORA_DO_ENDERECO : "Produto não encontrado.", "err");
   const erro = validarProdutoNaContagem(i, itensDoEndereco(i, iv.enderecoId), achado.produto.codigo);
   if (erro) return msg($("#ivMsg"), erro, "err");
   iv.produto = achado.produto.codigo; msg($("#ivMsg"), "Produto identificado", "ok");
@@ -175,8 +223,10 @@ $("#ivRes").addEventListener("submit", (ev) => {
   const qtd = ev.target.qtd.value;
   const erro = validarQuantidadeContada(qtd);
   if (erro) return msg($("#ivMsg"), erro, "err");
-  const r = incluir(iv.invId, iv.enderecoId, { produto: iv.produto, qtd: Number(qtd), operador: usuario() });
-  db = lerEstoque();
+  const r = comServidor()
+    ? incluirNoColetor(session(), db, iv.invId, iv.enderecoId, { produto: iv.produto, qtd })
+    : incluir(iv.invId, iv.enderecoId, { produto: iv.produto, qtd: Number(qtd), operador: usuario() });
+  lerDados();
   if (!r.ok) return msg($("#ivMsg"), r.msg, "err");
   msg($("#ivMsg"), `${num(qtd)} incluído(s)`, "ok");
   iv.produto = null;
@@ -185,7 +235,8 @@ $("#ivRes").addEventListener("submit", (ev) => {
 
 $("#ivRes").addEventListener("click", (ev) => {
   const b = ev.target.closest("button"); if (!b) return;
-  db = lerEstoque();
+  if (b.dataset.recarregar !== undefined) { msg($("#ivMsg"), ""); return recarregar(); }
+  if (!lerDados()) return;
   if (b.dataset.inv) {
     iv.invId = +b.dataset.inv; msg($("#ivMsg"), "");
     const i = inv();
@@ -194,8 +245,9 @@ $("#ivRes").addEventListener("click", (ev) => {
   }
   if (b.dataset.rua) { iv.rua = +b.dataset.rua; msg($("#ivMsg"), ""); return desenhar(); }
   if (b.dataset.tirar) {
-    const r = removerIncluido(iv.invId, iv.enderecoId, +b.dataset.tirar);
-    db = lerEstoque();
+    const r = comServidor() ? removerNoColetor(session(), db, iv.invId, iv.enderecoId, +b.dataset.tirar)
+      : removerIncluido(iv.invId, iv.enderecoId, +b.dataset.tirar);
+    lerDados();
     if (!r.ok) return msg($("#ivMsg"), r.msg, "err");
     msg($("#ivMsg"), "Inclusão removida"); desenhar();
   }
@@ -210,15 +262,17 @@ $("#ivProximo").addEventListener("click", () => {
 
 // FINALIZAR CONTAGEM: só aqui o endereço conta como contado
 $("#ivFinalizar").addEventListener("click", () => {
-  db = lerEstoque();
+  if (!lerDados()) return;
   const i = inv(), e = enderecoPorId(db, iv.enderecoId);
   const semBipar = itensDoEndereco(i, e.id).filter((x) => !itemEncerrado(x.contagens) && !incluidosNoEndereco(i, e.id).some((y) => y.produto === x.produto)).length;
   confirmar("Finalizar contagem", `${e.codigo}`,
     `${incluidosNoEndereco(i, e.id).length} inclusão(ões).${semBipar ? ` <b>${semBipar} produto(s) previsto(s) não bipado(s) contam ZERO.</b>` : ""}`, () => {
-      const r = finalizarContagem(iv.invId, e.id, usuario());
-      db = lerEstoque();
+      // com servidor: vai para a fila; a situação nova (bateu ou volta para outra contagem) vem ao atualizar
+      const r = comServidor() ? finalizarNoColetor(session(), db, iv.invId, e.id) : finalizarContagem(iv.invId, e.id, usuario());
+      lerDados();
       if (!r.ok) return msg($("#ivMsg"), r.msg, "err");
       Object.assign(iv, { enderecoId: null, produto: null });
+      if (r.situacao === "aguardando") { toast("Contagem registrada"); msg($("#ivMsg"), `${e.codigo}: contagem registrada. Será enviada ao servidor.`, "ok"); return desenhar(); }
       // divergência entre as contagens: o endereço volta para nova contagem (com outro operador ou o mesmo)
       if (r.situacao === "concluido") { toast("Contagem concluída"); msg($("#ivMsg"), `${e.codigo} concluído`, "ok"); }
       else { toast("Contagem registrada"); msg($("#ivMsg"), `${e.codigo}: contagem registrada. O endereço volta para a próxima contagem.`, "ok"); }

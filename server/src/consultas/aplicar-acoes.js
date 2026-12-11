@@ -8,6 +8,8 @@ import { aplicarCiencia } from "./observacao.js";
 import { aplicarAcaoDaRecepcao } from "./recepcao.js";
 import { aplicarTransferencia } from "./transferencia.js";
 import { baixarDaSeparacao } from "./baixa-separacao.js";
+import { aplicarAcaoDoAbastecimento, verificarAutomatico } from "./abastecimento.js";
+import { aplicarAcaoDoInventario } from "./inventario.js";
 import { quantoBaixar } from "../../../compartilhado/regras/baixa-separacao.js";
 
 // quais perfis podem mandar cada grupo de ações
@@ -34,6 +36,8 @@ export async function aplicarAcao(conexao, usuario, acao) {
   if (acao.tipo.startsWith("conferencia.")) return aplicarAcaoDaConferencia(conexao, usuario, acao); // Fase 2
   if (acao.tipo.startsWith("recepcao.")) return aplicarAcaoDaRecepcao(conexao, usuario, acao); // v78: conferência da nota
   if (acao.tipo.startsWith("estoque.")) return aplicarTransferencia(conexao, usuario, acao); // v85: transferência
+  if (acao.tipo.startsWith("abastecimento.")) return aplicarAcaoDoAbastecimento(conexao, usuario, acao); // v93
+  if (acao.tipo.startsWith("inventario.")) return aplicarAcaoDoInventario(conexao, usuario, acao); // v93: contagem
   if (!acao.tipo.startsWith("separacao.")) return { resultado: "desconhecida", motivo: `TIPO DE AÇÃO DESCONHECIDO: ${acao.tipo}` };
   if (!PERFIS_DA_SEPARACAO.includes(usuario.perfil)) return { resultado: "recusada", motivo: "PERFIL SEM PERMISSÃO PARA SEPARAR." };
 
@@ -72,8 +76,10 @@ export async function aplicarAcao(conexao, usuario, acao) {
         .map((m) => ({ sequencia: m.sequencia, qtd: quantoBaixar(itens.find((i) => i.sequencia === m.sequencia).qtdSeparada, m.qtdSeparada) }));
     for (const b of baixas) {
       const item = itens.find((i) => i.sequencia === b.sequencia);
-      await baixarDaSeparacao(conexao, { pedido: pedidoId, produto: item.produto, codigo: item.enderecoCodigo, idLido: acao.dados.endereco ?? null,
+      const enderecoId = await baixarDaSeparacao(conexao, { pedido: pedidoId, produto: item.produto, codigo: item.enderecoCodigo, idLido: acao.dados.endereco ?? null,
         qtd: b.qtd, usuario: usuario.login, quando: acao.feitaEm });
+      // v93: o picking chegou no mínimo → nasce a tarefa de abastecimento (na mesma transação)
+      await verificarAutomatico(conexao, item.produto, enderecoId);
     }
   }
   // v75: o que saiu da caixa (o separador confirmou o pedido do gestor, ou pegou sem rede um item de pedido cancelado)

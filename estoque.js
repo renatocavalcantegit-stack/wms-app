@@ -11,8 +11,8 @@ import { baixarNotas, descartarRecusadas, aoMudarRecepcao, BAIXAR_A_CADA_MS } fr
 import { baixarEnderecosSePreciso } from "./js/dados/enderecos-coletor.js";
 import { totalPendente, lerEstadoDaSincronizacao, gravarEstadoDaSincronizacao, aoMudarFila } from "./js/dados/fila.js";
 import { iniciarSincronizacao } from "./js/sincronizacao.js";
-import { abrirMovimentacao, atualizarMovimentacao, resumoMovimentacao, aposEnviarTransferencias } from "./estoque-movimentacao.js";
-import { abrirInventario, atualizarInventario, resumoInventario } from "./estoque-inventario.js";
+import { abrirMovimentacao, atualizarMovimentacao, resumoMovimentacao, aposEnviarTransferencias, aposEnviarAbastecimentos } from "./estoque-movimentacao.js";
+import { abrirInventario, atualizarInventario, resumoInventario, aposEnviarContagens } from "./estoque-inventario.js";
 import { etiquetaHtml, rolosHtml } from "./js/etiqueta-produto.js";
 import { linhasDoRolo } from "./compartilhado/regras/etiqueta-produto.js";
 import {
@@ -28,7 +28,7 @@ import {
 const sess = session();
 let db = null; // lido ao abrir cada tela (com servidor, o Estoque da demonstração nem é lido)
 // com servidor (v78): a sessão tem o token. Só a Recepção (conferência, armazenamento e consulta, v83) já está no servidor.
-const TELAS_NO_SERVIDOR = ["viewRecConf", "viewRecArm", "viewTransf"]; // v85: e a Transferência
+const TELAS_NO_SERVIDOR = ["viewRecConf", "viewRecArm", "viewTransf", "viewAbast", "viewInv"]; // v85: Transferência · v93: Abastecimento e Inventário
 const comServidor = !!sess?.token;
 
 // =====================================================================
@@ -39,8 +39,8 @@ function home() {
   const dt = new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
   $("#helloDate").textContent = dt.charAt(0).toUpperCase() + dt.slice(1);
   resumoDoMenu();
-  if (comServidor) { $("#mnAbast").textContent = MSG_FORA_DO_SERVIDOR; $("#mnInv").textContent = MSG_FORA_DO_SERVIDOR; renderSinc(); }
-  else { resumoMovimentacao(); resumoInventario(); }
+  resumoMovimentacao(); resumoInventario(); // com servidor, perguntam ao servidor (sem Wi-Fi, fica o texto padrão)
+  if (comServidor) renderSinc();
   show("viewEstHome");
 }
 $$(".es-op").forEach((b) => b.addEventListener("click", () => {
@@ -52,7 +52,7 @@ $$("[data-voltar]").forEach((b) => b.addEventListener("click", () => { closeShee
 document.addEventListener("voltar-menu", home);
 
 function abrir(tela) {
-  if (comServidor && !TELAS_NO_SERVIDOR.includes(tela)) return toast(`${MSG_FORA_DO_SERVIDOR}. Por enquanto, só a Recepção e a Transferência.`);
+  if (comServidor && !TELAS_NO_SERVIDOR.includes(tela)) return toast(`${MSG_FORA_DO_SERVIDOR}. Por enquanto, só a Recepção, a Movimentação e o Inventário.`);
   db = comServidor ? null : lerEstoque();
   if (tela === "viewConsulta") { $("#cInput").value = ""; $("#cRes").innerHTML = ""; msg($("#cMsg"), ""); }
   if (tela === "viewEmbalagem") { produtoEmb = null; $("#eInput").value = ""; $("#eRes").innerHTML = ""; msg($("#eMsg"), ""); }
@@ -306,6 +306,8 @@ function aposEnvio(r) {
   }
   renderSinc();
   aposEnviarTransferencias(); // v85: o "aguardando envio" da Transferência
+  // v93: o que foi enviado (ou recusado) muda a lista de tarefas e a situação dos endereços do inventário
+  if (r.enviadas || r.recusadas.length) { aposEnviarAbastecimentos(); aposEnviarContagens(); }
   if (r.enviadas) baixar();
 }
 // a linha de estado do menu: tudo enviado, enviando, sem rede há X min, sessão vencida

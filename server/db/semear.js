@@ -90,7 +90,7 @@ export async function semear(pool, { conferencia = false } = {}) {
 
   await emTransacao(pool, async (c) => {
     // começa do zero (a ordem não importa com CASCADE)
-    await c.query("TRUNCATE divergencias_saldo, ordem_ruas, movimentos, volumes_recebimento, recebimentos, volumes_entrada, cargas_entrada, notas_entrada_itens, notas_entrada, observacao_ciencias, devolucao_itens, devolucoes, ocorrencias, conferencia_itens, conferencias, acoes_recebidas, sessoes, usuarios, itens_pedido, pedidos, associacoes, saldos, embalagens, enderecos, produtos CASCADE");
+    await c.query("TRUNCATE inventario_contagens, inventario_itens, inventario_enderecos, tarefas_origens, limites_picking, divergencias_saldo, inventarios, tarefas_abastecimento, ordem_ruas, movimentos, volumes_recebimento, recebimentos, volumes_entrada, cargas_entrada, notas_entrada_itens, notas_entrada, observacao_ciencias, devolucao_itens, devolucoes, ocorrencias, conferencia_itens, conferencias, acoes_recebidas, sessoes, usuarios, itens_pedido, pedidos, associacoes, saldos, embalagens, enderecos, produtos CASCADE");
 
     await inserirLista(c, "usuarios", ["login text", "nome text", "perfil text", "pin_hash text"],
       USERS.map((u) => ({ login: u.login, nome: u.nome, perfil: u.perfil, pin_hash: gerarHash(u.pin) })));
@@ -124,6 +124,10 @@ export async function semear(pool, { conferencia = false } = {}) {
 
     await inserirLista(c, "associacoes", ["produto text", "endereco_id integer"],
       estoque.associacoes.map((a) => ({ produto: a.produto, endereco_id: a.enderecoId })));
+
+    // v93: o mínimo e o máximo da demonstração (os do catálogo). No banco real eles entram pela planilha da Gestão.
+    await inserirLista(c, "limites_picking", ["produto text", "endereco_id integer", "minimo numeric", "maximo numeric"],
+      estoque.limites.map((l) => ({ produto: l.produto, endereco_id: l.enderecoId, minimo: l.minimo, maximo: l.maximo })));
 
     // Estoque no servidor (v77): o saldo de hoje é o começo do histórico (um movimento "saldo_inicial" por saldo)
     await inserirLista(c, "movimentos", ["tipo text", "produto text", "qtd numeric", "destino_id integer"],

@@ -162,3 +162,62 @@ export function validarParcialDoVolume({ volume, origem, destino, produto, qtd, 
 export const tirarDoVolume = (conteudo, produto, qtd) => conteudo
   .map((c) => (c.produto === produto ? { ...c, qtd: arredondarQtd(c.qtd - lerQuantidade(qtd)) } : c))
   .filter((c) => c.qtd > 0);
+
+// =====================================================================
+// PLANILHA DO MÍNIMO E MÁXIMO (v93): baixar, preencher no Excel e importar (CSV)
+// =====================================================================
+// Colunas: produto; endereco (código do picking); id (o ID do endereço: use quando o código se repete); descricao;
+// minimo; maximo. Na importação vale a linha de títulos (em qualquer ordem); sem títulos, a ordem é
+// produto; endereco; minimo; maximo. Separador ";" (o do Excel em português) ou ",". Linha sem mínimo e sem máximo
+// fica de fora (a planilha baixada traz todos os pickings; só o que foi preenchido é importado).
+const semAcento = (t) => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+function separarCampos(linha, sep) {
+  const campos = []; let atual = "", aspas = false;
+  for (let i = 0; i < linha.length; i++) {
+    const c = linha[i];
+    if (aspas) {
+      if (c === '"' && linha[i + 1] === '"') { atual += '"'; i++; }
+      else if (c === '"') aspas = false;
+      else atual += c;
+    } else if (c === '"') aspas = true;
+    else if (c === sep) { campos.push(atual); atual = ""; }
+    else atual += c;
+  }
+  campos.push(atual);
+  return campos.map((x) => x.trim());
+}
+const TITULOS = { produto: ["produto", "codigo", "cod produto", "codigo do produto"], endereco: ["endereco", "picking", "codigo do endereco"],
+  id: ["id", "id do endereco"], minimo: ["minimo", "min"], maximo: ["maximo", "max"] };
+// devolve { linhas: [{ linha, produto, endereco, minimo, maximo }] } ou { erro }
+export function lerPlanilhaDeLimites(texto) {
+  const brutas = String(texto || "").replace(/^﻿/, "").split(/\r?\n/);
+  const primeira = brutas.find((l) => l.trim()) || "";
+  if (!primeira) return { erro: "A planilha está vazia." };
+  const sep = (primeira.match(/;/g) || []).length >= (primeira.match(/,/g) || []).length ? ";" : ",";
+  const cab = separarCampos(primeira, sep).map(semAcento);
+  const coluna = (chave) => cab.findIndex((t) => TITULOS[chave].includes(t));
+  const comTitulos = coluna("produto") >= 0;
+  const pos = comTitulos
+    ? { produto: coluna("produto"), endereco: coluna("endereco"), id: coluna("id"), minimo: coluna("minimo"), maximo: coluna("maximo") }
+    : { produto: 0, endereco: 1, id: -1, minimo: 2, maximo: 3 };
+  if (comTitulos && (pos.minimo < 0 || pos.maximo < 0 || (pos.endereco < 0 && pos.id < 0)))
+    return { erro: "Faltam colunas na planilha: produto, endereco (ou id), minimo e maximo." };
+  const linhas = [];
+  brutas.forEach((bruta, k) => {
+    if (!bruta.trim() || (comTitulos && bruta === primeira && k === brutas.indexOf(primeira))) return;
+    const c = separarCampos(bruta, sep), campo = (i) => (i >= 0 ? c[i] ?? "" : "");
+    if (c.every((x) => !x)) return;
+    // a planilha baixada traz todos os pickings: a linha sem mínimo e sem máximo é "não mexer", não é erro
+    if (!campo(pos.minimo) && !campo(pos.maximo)) return;
+    linhas.push({ linha: k + 1, produto: campo(pos.produto), endereco: campo(pos.id) || campo(pos.endereco), minimo: campo(pos.minimo), maximo: campo(pos.maximo) });
+  });
+  if (!linhas.length) return { erro: "Nenhuma linha preenchida na planilha." };
+  return { linhas };
+}
+// a planilha para baixar (CSV com ";", números com vírgula): [{ produto, codigo, id, descricao, minimo, maximo }]
+export function planilhaDeLimites(linhas) {
+  const campo = (v) => { const t = v == null ? "" : String(v); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const numero = (n) => (n == null ? "" : String(n).replace(".", ","));
+  return ["produto;endereco;id;descricao;minimo;maximo",
+    ...linhas.map((l) => [campo(l.produto), campo(l.codigo), l.id, campo(l.descricao), numero(l.minimo), numero(l.maximo)].join(";"))].join("\r\n") + "\r\n";
+}

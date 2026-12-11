@@ -17,11 +17,13 @@ import {
 import { buscarProdutos, validarEmbalagem, MSG_EXCLUIR_EMBALAGEM } from "./compartilhado/regras/embalagens.js";
 import { FILTROS_ENTRADA, iniciarEntrada, telaEntrada, cliqueEntrada, cliqueModalEntrada, sairDaEntrada, ligarEntradaNoServidor } from "./gestao-entrada.js";
 import {
-  FILTROS_MOVIMENTACAO, iniciarMovimentacao, telaMovimentacao, cliqueMovimentacao, cliqueModalMovimentacao, enviarModalMovimentacao,
+  FILTROS_MOVIMENTACAO, iniciarMovimentacao, telaMovimentacao, cliqueMovimentacao, cliqueModalMovimentacao, enviarModalMovimentacao, ligarMovimentacaoNoServidor,
 } from "./gestao-movimentacao.js";
 import { iniciarOrdem, telaOrdem, cliqueOrdem, mudancaOrdem, ligarOrdemNoServidor, sairDaOrdem } from "./gestao-ordem.js";
 import { iniciarImpressoras, telaImpressoras, cliqueImpressoras, cliqueModalImpressoras, enviarModalImpressoras, ligarImpressorasNoServidor, escolherImpressora } from "./gestao-impressoras.js";
-import { FILTROS_INVENTARIO, iniciarInventario, telaInventario, cliqueInventario, cliqueModalInventario, enviarModalInventario } from "./gestao-inventario.js";
+import {
+  FILTROS_INVENTARIO, iniciarInventario, telaInventario, cliqueInventario, cliqueModalInventario, enviarModalInventario, ligarInventarioNoServidor,
+} from "./gestao-inventario.js";
 
 const sess = session();
 let db = lerEstoque();
@@ -421,12 +423,16 @@ iniciarOrdem({ render, toast });
 // Com servidor (v77): a aba Entrada usa as notas do banco. As outras abas ainda não estão no servidor
 // (decisão de 25/11/2026: o Estoque vai para o servidor por etapas) e mostram o aviso abaixo.
 let comServidor = false;
-const ABAS_NO_SERVIDOR = ["entrada", "impressoras", "ordem"]; // v90: e a Ordem da separação
+const ABAS_NO_SERVIDOR = ["entrada", "impressoras", "ordem", "movimentacao", "inventario"]; // v90: Ordem · v93: Movimentação e Inventário
 const avisoForaDoServidor = () => (comServidor && !ABAS_NO_SERVIDOR.includes(aba)
   ? `<p class="ge-fora-servidor"><b>Ainda não está no servidor.</b> Esta aba mostra a demonstração guardada neste computador; o que mudar aqui não vale para os coletores.</p>`
   : "");
-iniciarMovimentacao({ paginar, render, abrirModal, fecharModal, toast, voltarPagina: () => (pagina.movimentacao = 1) });
-iniciarInventario({ paginar, render, abrirModal, fecharModal, toast, voltarPagina: () => (pagina.inventario = 1), db: () => db });
+// com servidor, a página vem de lá: as telas usam rodape (só o total), paginaDe e corrigirPagina
+const paginacaoNoServidor = {
+  rodape, paginaDe: (chave) => ({ pagina: pagina[chave], porPagina }), corrigirPagina: (chave, p) => { pagina[chave] = p; },
+};
+iniciarMovimentacao({ paginar, render, abrirModal, fecharModal, toast, voltarPagina: () => (pagina.movimentacao = 1), ...paginacaoNoServidor });
+iniciarInventario({ paginar, render, abrirModal, fecharModal, toast, voltarPagina: () => (pagina.inventario = 1), db: () => db, ...paginacaoNoServidor });
 
 function render() {
   db = lerEstoque();
@@ -597,5 +603,7 @@ if (sess?.token) temServidor().then((ligou) => {
   ligarEntradaNoServidor(sess);
   ligarImpressorasNoServidor(sess);
   ligarOrdemNoServidor(sess);
+  ligarMovimentacaoNoServidor(sess); // v93
+  ligarInventarioNoServidor(sess);
   render();
 });

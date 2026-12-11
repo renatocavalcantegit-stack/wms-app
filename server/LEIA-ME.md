@@ -37,6 +37,9 @@ db/migracoes/002_...sql     mudanças depois da 001: 002 quantidade quebrada · 
                             · 015 impressoras de etiqueta da rede (não é apagada pelo semear)
                             · 016 transferência (o movimento do tipo transferencia)
                             · 017 o volume continua no endereço depois de armazenado (volumes_conteudo)
+                            · 018 carga (conferência em lote de várias notas) · 019 ordem da separação (ruas na ordem)
+                            · 020 baixa do estoque na separação (divergências de saldo)
+                            · 021 abastecimento (mínimo/máximo, tarefas e origens) e inventário rotativo (v93)
 db/migrar.js                cria o banco e aplica os .sql de db/migracoes/ que ainda não rodaram
 db/semear.js                apaga e carrega a demonstração (os mesmos js/demo-*.js do app). Pelo terminal, sem pedidos
                             na conferência (o teste operacional começa na Separação); os testes carregam também os já separados
@@ -56,6 +59,8 @@ src/consultas/              TODO o SQL, separado por assunto
   quadro.js                 o quadro da Separação: caixa de entrada, fila de cada separador, rota e lotes
   ocorrencias.js            corte de item e cancelamento do pedido (aba Ocorrências da Gestão)
   devolucoes.js             a devolução ao estoque: entrada pendente "DEV PV-…" com o que saiu da caixa
+  abastecimento.js          (v93) mínimo/máximo, tarefa automática, passos do coletor e a planilha
+  inventario.js             (v93) inventário rotativo (criar, contar, decidir, sincronizar) e as divergências de saldo
 src/rotas-api/              os endereços da API (validam a entrada e chamam as consultas)
 src/tempo-real.js           canal SSE: avisa as telas conectadas na hora
 src/telas.js                entrega as telas do app (só a lista do que é do app: nunca server/, .env, .git...)
@@ -295,6 +300,12 @@ npm test
 | `GET /api/recepcao/enderecos` | estoquista | (v83) a lista enxuta de **todos** os endereços: `[[id, código, tipo, ativo (1/0)], ...]` (uns 150 KB). O coletor baixa uma vez e de novo a cada 12 horas |
 | `GET /api/recepcao/sugeridos?produto=` | estoquista | (v83) `[{ enderecoId, qtd }]`: o saldo do produto nos endereços padrão dele (o coletor só mostra com Wi-Fi) |
 | `GET /api/movimentacao/origem?endereco=` | estoquista | (v85) a Transferência: `{ endereco, itens: [{ produto, saldo, transferivel }], produtos, embalagens }` — o que há na origem (só com Wi-Fi). `transferivel` = o produto **solto** (saldo − o que está em volume; na doca, também − o que espera armazenamento). v86: `volumes: [{ codigo, tipo, enderecoId, conteudo: [{ produto, qtd }] }]` = os volumes armazenados nele. **404** endereço não existe |
+| `GET /api/abastecimento/tarefas` · `POST …/tarefas` · `POST …/tarefas/:id/prioridade` · `POST …/tarefas/:id/cancelar` | gestor de estoque | (v93) lista (filtros `status`, `prioridade`, `busca`, paginada, com os números do topo), gerar, prioridade e cancelar |
+| `GET /api/abastecimento/limites` · `PUT …/limites` · `GET …/limites/planilha` · `POST …/limites/importar` | gestor de estoque | (v93) o mínimo e máximo: lista, salvar um, as linhas da planilha e importar (`gravar: false` só confere) |
+| `GET /api/estoque/divergencias` · `POST …/:id/encerrar` · `POST …/:id/inventario` | gestor de estoque | (v93) as divergências de saldo da separação e o que fazer com elas |
+| `GET /api/inventario` · `GET …/pares` · `GET …/:id` · `POST /api/inventario` · `POST …/:id/decidir` · `…/finalizar` · `…/sincronizar` | gestor de estoque | (v93) o inventário rotativo: lista, pares para escolher, painel, criar, aprovar/rejeitar, finalizar e sincronizar |
+| `GET /api/abastecimento/produto?lido=` | gestor ou estoquista | (v93) o produto (código ou código de barras) e os pickings dele, com saldo e mínimo/máximo |
+| `GET /api/abastecimento/coletor` · `POST /api/abastecimento/solicitar` · `GET /api/inventario/coletor` | estoquista | (v93) com Wi-Fi: as tarefas pendentes, "Solicitar abastecimento" e os inventários em aberto (contagem cega) |
 | `GET /modo.json` | não | `{ servidor: true }`: diz ao app que ele está sendo servido pelo servidor |
 | `GET /` e os arquivos do app | não | as telas (index.html, js/, compartilhado/, assets/, vendor/...) |
 
@@ -324,6 +335,9 @@ As ações são aplicadas na ordem em que foram **feitas** no aparelho (`feitaEm
 | `recepcao.enderecarVolume` | `{ nota, rotulo, volume, tipo, doca, itens: [{ produto, qtd }], dia }` | (v80) o volume inteiro (palete ou caixa) da conferência por volume entra na doca: grava o volume (`volumes_entrada`) e **um recebimento por produto** ligado a ele, com o saldo na doca e o movimento, na mesma transação. **Recusada inteira** se algum produto passar do pendente ou não for da nota, se o código já existir, se o tipo for inválido, se o volume estiver vazio ou se o endereço não for doca |
 | `estoque.transferirVolume` | `{ origem, destino, volume, itens, rotulo }` | (v86) o volume inteiro vai para o destino e continua sendo volume lá; `itens` = o conteúdo que o coletor viu. **Recusada inteira** se o volume não está na origem ou mudou (`MSG_VOLUME_TRANSFERENCIA_MUDOU`), ou se o destino não serve |
 | `estoque.transferir` | `{ origem, destino, produto, qtd, rotulo, volume? }` | (v85) a Transferência do coletor: tira da origem, põe no destino e grava o movimento `transferencia`, na mesma transação. v86: com `volume`, a quantidade sai **de dentro do volume** e entra no destino como produto solto (o volume que esvazia deixa o endereço); sem `volume`, só o produto solto sai. **Recusada inteira** se o saldo transferível da origem não der (outro coletor tirou antes; na doca, o que espera armazenamento não sai), se o destino for a origem ou estiver inativo, ou se o perfil não for estoquista |
+| `abastecimento.passo` | `{ tarefa, origem, produto, qtd, destino, rotulo }` | (v93) tirou da origem (aéreo) e pôs no picking da tarefa: saldo, movimento `abastecimento` (com `tarefa_id` e o volume, se saiu de dentro de um) e o feito da origem; todas feitas = `concluida`. **Recusada** se a tarefa não está pendente, a origem não é dela, passa do planejado (outro coletor já retirou), o destino é outro, falta saldo, ou o perfil não é estoquista |
+| `abastecimento.parcial` / `abastecimento.cancelar` | `{ tarefa, rotulo }` | (v93) encerra a tarefa como parcial (precisa ter abastecido algo) ou cancelada |
+| `inventario.contagem` | `{ inventario, endereco, incluidos: [{ produto, qtd }], rotulo }` | (v93) FINALIZAR CONTAGEM do endereço: cada item aberto ganha a contagem da vez (o previsto não bipado conta 0). **Recusada** se o inventário foi finalizado, o endereço não é dele ou já foi concluído, ou o produto não é previsto |
 | `recepcao.finalizar` | `{ nota, rotulo }` | (v78) "Finalizar nota": não recebe mais conferências e não reabre; grava quem e quando. Repetida, não muda nada. Nota de devolução: a devolução passa a `recebida` |
 | `observacao.ciente` | `{ pedido, momento, resposta }` | (v76) quem leu a observação do pedido: `momento` = `inicio` (resposta `li`) ou `fim` (`apliquei` ou `nao_era`). O papel vem do perfil (separador, conferente, embarque). Grava em `observacao_ciencias` no pedido original (a parte do dividido fica na coluna `parte`); respondeu de novo, vale a última. **Recusada** se o pedido não tem observação ou a resposta não combina com o momento |
 
@@ -516,6 +530,35 @@ Plano aprovado em 07/12/2026. Migração 016: o movimento ganha o tipo `transfer
   da v86 continuam como saldo solto; o que fazer quando a separação tirar de um endereço com volume fica para a
   entrega da baixa da separação no servidor.
 
+## Abastecimento e inventário rotativo (v93)
+
+Plano aprovado em 11/12/2026 com o analista de estoque ("pode implementar"). Regras puras (as mesmas da demonstração):
+`compartilhado/regras/movimentacao.js` e `compartilhado/regras/inventario.js`. No banco: `src/consultas/abastecimento.js` e
+`src/consultas/inventario.js`; rotas em `src/rotas-api/movimentacao.js`. Migração `021`.
+
+- **Mínimo e máximo** por produto em cada picking padrão (`limites_picking`), pela **capacidade física**. Na Gestão:
+  digitar na lista ou **importar a planilha** (CSV `produto;endereco;id;descricao;minimo;maximo`, baixada pela própria tela).
+  A importação **confere antes** (erro por linha: produto ou picking que não existe, picking que não é padrão do produto,
+  código repetido na base = use o ID, mínimo ≥ máximo, linha repetida) e grava só as válidas. Linha sem mínimo e sem máximo fica de fora.
+- **Tarefa automática:** quando o saldo do picking chega no mínimo (`saldo <= minimo`), na mesma transação de quem tirou:
+  baixa da separação, transferência para fora do picking, ajuste negativo do inventário, ou ao salvar/importar o mínimo.
+  Precisa (re)abastecer até o máximo e ter saldo no aéreo; uma tarefa pendente por produto + picking (índice único).
+- **Origens:** os aéreos com saldo do produto, **menor saldo primeiro** (esvazia posição), depois o mais perto; desconta o que
+  outras tarefas pendentes já reservaram.
+- **Tarefa livre:** não fica presa a um estoquista. O coletor lê a lista **com Wi-Fi**; cada passo vai pela **fila**
+  (`abastecimento.passo`) e o servidor confere de novo: se outro coletor já retirou aquela origem, recusa.
+- **Palete no aéreo:** o produto sai **solto primeiro, depois de dentro do volume**, sem bipar o volume.
+- **Parcial / cancelar** pelo coletor (fila) ou cancelar e mudar a prioridade pela Gestão. O que já foi abastecido fica no picking.
+- **Divergência de saldo** (v91) na sub-aba Divergências: **Inventário rotativo** (cria o inventário daquele produto no
+  endereço) ou **Encerrar** (fica gravado quem e quando).
+- **Inventário rotativo:** o gestor escolhe os pares produto + endereço. Contagem **cega** no coletor (não vê saldo nem
+  contagens): as inclusões ficam no aparelho; **FINALIZAR CONTAGEM** vai pela fila (`inventario.contagem`). C1 = C2 encerra;
+  diferente, volta para a próxima (até C5); o previsto não bipado conta zero. O gestor aprova/rejeita, finaliza e
+  **sincroniza**: todos os ajustes aprovados de uma vez (tudo ou nada), movimento `inventario` em cada um; ajuste negativo
+  tira o solto primeiro, depois dos volumes. O inventário **completo** (por rua) fica para depois da virada.
+- **Tempo real:** evento `movimentacao` (tarefas, limites, divergências, inventários e saldos mexidos pela fila).
+- **No PC do servidor:** depois de atualizar o código, rodar `npm run migrar` antes de reiniciar.
+
 ## Baixa do estoque na separação (v91)
 
 Plano aprovado em 09/12/2026. Regra pura: `compartilhado/regras/baixa-separacao.js`; no banco: `src/consultas/baixa-separacao.js`,
@@ -532,7 +575,7 @@ chamada por `aplicar-acoes.js` na **mesma transação** da ação `separacao.ite
 - **"Separar novamente" e "Conferir novamente" saíram:** as ações `separacao.reabrir` e `conferencia.reabrir` são sempre recusadas
   (coletor antigo na fila recebe o aviso "fale com o gestor").
 - **Lista enxuta de endereços:** `GET /api/recepcao/enderecos` agora também para o separador (confere o QR do endereço e da doca).
-- Fica para o Abastecimento: a tarefa automática quando o picking chega no mínimo.
+- A tarefa automática quando o picking chega no mínimo entrou na v93 (Abastecimento).
 - **No PC do servidor:** depois de atualizar o código, rodar `npm run migrar` antes de reiniciar.
 
 ## Ordem da separação (v90)
