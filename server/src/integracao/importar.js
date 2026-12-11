@@ -1,0 +1,419 @@
+// O CICLO DA INTEGRAÇÃO (v95): Sankhya → WMS. Roda a cada poucos segundos (integrador.js) e quando o gestor pede
+// "Sincronizar agora". Cada ciclo:
+//   1) traz os pedidos de venda e acréscimos novos;
+//   2) traz as notas 1224 novas e junta na remessa de produção (1231);
+//   3) traz as notas de compra (com data de recebimento) e as notas de produção novas;
+//   4) confere se os pedidos já trazidos mudaram no Sankhya (antes de começar: atualiza; depois: avisa o gestor);
+//   5) grava no Sankhya o que estiver na fila (marca de importado, lixeira...).
+// Primeiro lê tudo no Sankhya (rede), depois grava cada documento numa transação curta do banco do WMS.
+// As regras puras estão em compartilhado/regras/integracao.js; `fonte` é o Sankhya (fonte-sankhya.js) ou, nos testes,
+// uma fonte falsa com as mesmas funções.
+import { emTransacao } from "../banco.js";
+import {
+  linhasQueEntram, juntarPorProduto, enderecoDeSeparacao, enderecoDoCliente, cidadeDoCliente, rotaDoSankhya,
+  podeAtualizarSozinho, assinaturaDosItens, entraPeloMarco, dataHoraParaOSankhya, idDoPedido, idDaRemessa,
+  TIPO_COMPRA, TIPO_PRODUCAO,
+} from "../../../compartilhado/regras/integracao.js";
+import { ROTAS } from "../../../compartilhado/regras/rotas.js";
+import { criarComparador } from "../../../compartilhado/regras/ordem-separacao.js";
+
+const ESCRITAS_POR_CICLO = 20;
+export const MAXIMO_DE_TENTATIVAS = 50;
+const PEDIDOS_CONFERIDOS_POR_CICLO = 500;
+
+// ---------- estado ----------
+export async function lerEstado(conexao) {
+  return (await conexao.query("SELECT dados FROM integracao_estado WHERE id = 1")).rows[0].dados;
+}
+async function gravarEstado(conexao, mudancas) {
+  await conexao.query("UPDATE integracao_estado SET dados = dados || $1::jsonb WHERE id = 1", [JSON.stringify(mudancas)]);
+}
+export async function registrar(conexao, tipo, mensagem, { documento = null, nunota = null } = {}) {
+  await conexao.query("INSERT INTO integracao_registros (tipo, documento, nunota, mensagem) VALUES ($1, $2, $3, $4)",
+    [tipo, documento, nunota, mensagem]);
+}
+export async function pedirEscrita(conexao, nunota, campos) {
+  await conexao.query("INSERT INTO integracao_escritas (nunota, campos) VALUES ($1, $2)", [nunota, JSON.stringify(campos)]);
+}
+const marcaDeImportado = (situacao) => ({
+  AD_DOTEO_IMPORTADO: "S", AD_DOTEO_DHIMPORT: dataHoraParaOSankhya(new Date()), AD_DOTEO_SITUACAO: situacao,
+});
+
+// ---------- ligar e desligar ----------
+// Ligar a primeira vez guarda o MARCO (o maior NUNOTA do Sankhya e as compras que já tinham data de recebimento):
+// só entra o que nascer depois. Religar mantém o marco (retoma de onde parou).
+export async function ligar(pool, fonte, login) {
+  const estado = await lerEstado(pool);
+  const marco = estado.marco || await fonte.marco();
+  await emTransacao(pool, async (c) => {
+    await gravarEstado(c, { ligada: true, ligadaEm: estado.ligadaEm || new Date().toISOString(), ligadaPor: estado.ligadaPor || login, marco });
+    await registrar(c, "ligada", estado.marco
+      ? `Integração religada por ${login} (continua do marco NUNOTA ${marco.nunota}).`
+      : `Integração ligada por ${login}. Entra só o que nascer depois do NUNOTA ${marco.nunota}; ${marco.comprasIgnoradas.length} pedidos de compra que já tinham data de recebimento ficam de fora.`);
+  });
+  return lerEstado(pool);
+}
+export async function desligar(pool, login) {
+  await emTransacao(pool, async (c) => {
+    await gravarEstado(c, { ligada: false });
+    await registrar(c, "desligada", `Integração desligada por ${login}.`);
+  });
+  return lerEstado(pool);
+}
+
+// ---------- o ciclo ----------
+// Devolve { ligada, importados, atualizados, avisos, escritas, erros: [...] }
+export async function ciclo(pool, fonte) {
+  const estado = await lerEstado(pool);
+  const resumo = { ligada: !!estado.ligada, importados: 0, atualizados: 0, avisos: 0, escritas: 0, erros: [] };
+  if (!estado.ligada || !estado.marco) return resumo;
+  const marco = estado.marco;
+  // cada parte roda mesmo que outra falhe (o Sankhya pode recusar uma consulta e aceitar as outras)
+  const parte = async (nome, fn) => {
+    try { await fn(); } catch (e) { resumo.erros.push(`${nome}: ${e.message}`); }
+  };
+  await parte("pedidos", () => trazerPedidos(pool, fonte, marco, resumo));
+  await parte("remessas de produção", () => trazerRemessas(pool, fonte, marco, resumo));
+  await parte("notas de compra", () => trazerNotas(pool, fonte, marco, "compra", resumo));
+  await parte("notas de produção", () => trazerNotas(pool, fonte, marco, "producao", resumo));
+  await parte("pedidos alterados", () => conferirAlteracoes(pool, fonte, resumo));
+  // por último: a marca de importado do que acabou de entrar sai no mesmo ciclo
+  await parte("gravar no Sankhya", () => gravarEscritas(pool, fonte, resumo));
+
+  // o erro só entra no histórico quando muda (o mesmo erro a cada 5 segundos encheria a tela)
+  const erro = resumo.erros.join(" · ") || null;
+  if (erro && erro !== estado.ultimoErro) await registrar(pool, "erro", erro);
+  await gravarEstado(pool, { ultimoCiclo: new Date().toISOString(), ultimoErro: erro });
+  return resumo;
+}
+
+// ---------- 5) a fila de gravações no Sankhya ----------
+async function gravarEscritas(pool, fonte, resumo) {
+  // quem falhou espera mais a cada tentativa (até 5 minutos), para não martelar o Sankhya fora do ar
+  const { rows } = await pool.query(
+    `SELECT id, nunota, campos, tentativas FROM integracao_escritas
+      WHERE feita_em IS NULL AND tentativas < $1
+        AND (tentada_em IS NULL OR tentada_em < now() - least(tentativas * 10, 300) * interval '1 second')
+      ORDER BY id LIMIT $2`,
+    [MAXIMO_DE_TENTATIVAS, ESCRITAS_POR_CICLO],
+  );
+  for (const e of rows) {
+    try {
+      await fonte.salvarCabecalho(e.nunota, e.campos);
+      await pool.query("UPDATE integracao_escritas SET feita_em = now(), tentada_em = now(), ultimo_erro = NULL WHERE id = $1", [e.id]);
+      resumo.escritas++;
+    } catch (erro) {
+      await pool.query("UPDATE integracao_escritas SET tentativas = tentativas + 1, tentada_em = now(), ultimo_erro = $2 WHERE id = $1",
+        [e.id, erro.message]);
+      if (e.tentativas + 1 >= MAXIMO_DE_TENTATIVAS) {
+        await registrar(pool, "erro", `Desisti de gravar no Sankhya o NUNOTA ${e.nunota} depois de ${MAXIMO_DE_TENTATIVAS} tentativas: ${erro.message}`, { nunota: e.nunota });
+      }
+    }
+  }
+}
+
+// ---------- o que o WMS já trouxe ----------
+async function jaTrazidos(conexao, nunotas) {
+  if (!nunotas.length) return new Set();
+  const { rows } = await conexao.query("SELECT nunota FROM integracao_documentos WHERE nunota = ANY($1)", [nunotas]);
+  return new Set(rows.map((r) => r.nunota));
+}
+
+// ---------- produtos que o WMS ainda não tem: nascem do cadastro do Sankhya (checkout ligado) ----------
+async function produtosQueFaltam(pool, fonte, codigos) {
+  const unicos = [...new Set(codigos)];
+  if (!unicos.length) return new Map();
+  const existentes = new Set((await pool.query("SELECT codigo FROM produtos WHERE codigo = ANY($1)", [unicos])).rows.map((r) => r.codigo));
+  const faltam = unicos.filter((c) => !existentes.has(c));
+  if (!faltam.length) return new Map();
+  return new Map((await fonte.produtos(faltam)).map((p) => [p.codigo, p]));
+}
+// dentro da transação do documento. O código de barras que já é de outro produto fica de fora (com aviso).
+async function cadastrarProdutos(c, cadastros, codigos, { notaId = null } = {}) {
+  const avisos = [];
+  for (const codigo of new Set(codigos)) {
+    const p = cadastros.get(codigo);
+    if (!p) continue;
+    const novo = (await c.query(
+      `INSERT INTO produtos (codigo, descricao, un, checkout, grupo, cadastrado_por_nota, cadastrado_em)
+       VALUES ($1, $2, $3, true, $4, $5, now()) ON CONFLICT (codigo) DO NOTHING RETURNING codigo`,
+      [p.codigo, p.descricao || `PRODUTO ${p.codigo}`, p.un || "UN", p.grupo, notaId],
+    )).rowCount;
+    if (!novo) continue;
+    for (const e of p.embalagens) {
+      let codigoDeBarras = e.codigo || null;
+      if (codigoDeBarras) {
+        const dono = (await c.query("SELECT produto FROM embalagens WHERE codigo = $1", [codigoDeBarras])).rows[0];
+        if (dono) {
+          avisos.push(`Código de barras ${codigoDeBarras} do produto novo ${p.codigo} já pertence ao produto ${dono.produto}: o produto foi cadastrado sem esse código. Corrija no Sankhya.`);
+          codigoDeBarras = null;
+        }
+      }
+      if (!Number.isInteger(e.qtd) || e.qtd < 1) continue;
+      await c.query("INSERT INTO embalagens (produto, codigo, descricao, qtd) VALUES ($1, $2, $3, $4)", [p.codigo, codigoDeBarras, e.descricao, e.qtd]);
+    }
+  }
+  return avisos;
+}
+
+// ---------- itens do pedido: endereço de separação e a ordem da caminhada ----------
+async function montarItens(c, linhas) {
+  const itens = juntarPorProduto(linhas);
+  if (!itens.length) return [];
+  const opcoes = (await c.query(
+    `SELECT a.produto, e.codigo, coalesce(s.qtd, 0) AS saldo
+       FROM associacoes a
+       JOIN enderecos e ON e.id = a.endereco_id AND e.ativo AND e.tipo = 'picking'
+       LEFT JOIN saldos s ON s.endereco_id = e.id AND s.produto = a.produto
+      WHERE a.produto = ANY($1)`,
+    [itens.map((i) => i.produto)],
+  )).rows;
+  const ordem = (await c.query("SELECT rua, decrescente FROM ordem_ruas ORDER BY posicao")).rows;
+  const comparar = criarComparador(ordem);
+  return itens
+    .map((i) => ({ ...i, endereco: enderecoDeSeparacao(opcoes.filter((o) => o.produto === i.produto)) }))
+    .sort((a, b) => comparar(a.endereco, b.endereco));
+}
+// troca os itens de um pedido que ninguém começou (entrada nova ou atualização)
+async function gravarItens(c, pedidoId, itens) {
+  await c.query("DELETE FROM itens_origem WHERE pedido_id = $1", [pedidoId]);
+  await c.query("DELETE FROM itens_pedido WHERE pedido_id = $1", [pedidoId]);
+  const linhas = itens.map((i, n) => ({ sequencia: n + 1, produto: i.produto, endereco: i.endereco, qtd: i.qtd }));
+  await c.query(
+    `INSERT INTO itens_pedido (pedido_id, sequencia, produto, endereco_codigo, qtd, qtd_pedida, qtd_separada, status, motivo)
+     SELECT $1, x.sequencia, x.produto, x.endereco, x.qtd, x.qtd, 0, 'pendente', ''
+       FROM jsonb_to_recordset($2::jsonb) AS x(sequencia int, produto text, endereco text, qtd numeric)`,
+    [pedidoId, JSON.stringify(linhas)],
+  );
+  const origens = itens.flatMap((i) => i.origens.map((o) => ({ ...o, produto: i.produto })));
+  await c.query(
+    `INSERT INTO itens_origem (pedido_id, produto, nunota, sequencia, qtd)
+     SELECT $1, x.produto, x.nunota, x.sequencia, x.qtd
+       FROM jsonb_to_recordset($2::jsonb) AS x(produto text, nunota int, sequencia int, qtd numeric)`,
+    [pedidoId, JSON.stringify(origens)],
+  );
+}
+
+// ---------- 1) pedidos de venda e acréscimos ----------
+async function trazerPedidos(pool, fonte, marco, resumo) {
+  const cabecalhos = (await fonte.pedidos(marco.nunota)).filter((p) => entraPeloMarco({ tipo: "pedido", nunota: p.nunota }, marco));
+  const conhecidos = await jaTrazidos(pool, cabecalhos.map((p) => p.nunota));
+  const novos = cabecalhos.filter((p) => !conhecidos.has(p.nunota));
+  if (!novos.length) return;
+  const linhas = await fonte.itens(novos.map((p) => p.nunota));
+  const clientes = new Map((await fonte.parceiros(novos.map((p) => p.parceiro))).map((x) => [x.codigo, x]));
+  const doPedido = new Map(novos.map((p) => [p.nunota, linhasQueEntram(linhas.filter((l) => l.nunota === p.nunota))]));
+  const cadastros = await produtosQueFaltam(pool, fonte, [...doPedido.values()].flat().map((l) => l.produto));
+
+  for (const p of novos) {
+    const id = idDoPedido(p.nunota), suas = doPedido.get(p.nunota);
+    await emTransacao(pool, async (c) => {
+      if ((await c.query("SELECT 1 FROM integracao_documentos WHERE nunota = $1", [p.nunota])).rowCount) return; // outro ciclo trouxe
+      const tipo = p.acrescimo ? "acrescimo" : "pedido";
+      if (!suas.length) {
+        // só kit (ou tudo cortado): não há o que separar. Fica registrado para o gestor, sem pedido vazio no quadro.
+        await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, $2, '-', $3, '')", [p.nunota, tipo, p.dtalter]);
+        await registrar(c, "aviso", `${id} não entrou: não tem item para separar (só kits ou tudo cortado).`, { documento: id, nunota: p.nunota });
+        resumo.avisos++;
+        return;
+      }
+      if ((await c.query("SELECT 1 FROM pedidos WHERE id = $1", [id])).rowCount) {
+        await registrar(c, "erro", `${id} já existe no WMS: não importei de novo.`, { documento: id, nunota: p.nunota });
+        return;
+      }
+      await cadastrarProdutos(c, cadastros, suas.map((l) => l.produto));
+      const cli = clientes.get(p.parceiro) || { nome: p.parceiroNome };
+      await c.query(
+        `INSERT INTO pedidos (id, setor, cliente, cidade, prioridade, chegada, status, rota, aguardando, observacao_pedido,
+                              nunota, top, dtmov, dtneg, cliente_codigo, endereco_cliente, vendedor, rota_sankhya, acrescimo_de, importado_em)
+         VALUES ($1, 'exp', $2, $3, 'normal', now(), 'pendente', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())`,
+        [id, cli.nome || p.parceiroNome || `Parceiro ${p.parceiro}`, cidadeDoCliente(cli.cidade, cli.uf),
+          p.aguardando ? null : rotaDoSankhya(cli.rota, ROTAS), !!p.aguardando, p.observacao || null,
+          p.nunota, p.top, p.dtmov, p.dtneg, p.parceiro, enderecoDoCliente(cli), p.vendedor || null, cli.rota || null,
+          p.acrescimo && p.original ? idDoPedido(p.original) : null],
+      );
+      await gravarItens(c, id, await montarItens(c, suas));
+      await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, $2, $3, $4, $5)",
+        [p.nunota, tipo, id, p.dtalter, assinaturaDosItens(suas)]);
+      await pedirEscrita(c, p.nunota, marcaDeImportado("AGSEP"));
+      await registrar(c, "importado", `${p.acrescimo ? "Acréscimo" : "Pedido"} ${id} · ${cli.nome || p.parceiroNome} · ${suas.length} linha(s)${p.acrescimo ? ` · original ${p.original ? idDoPedido(p.original) : "não informado"}` : ""}.`, { documento: id, nunota: p.nunota });
+      resumo.importados++;
+    });
+  }
+}
+
+// ---------- 2) remessas de produção ----------
+// As notas 1224 (uma por OP) entram no pedido da remessa 1231 (RP-<1231>). Se a remessa ainda não começou, a nota nova
+// soma nela; se já começou, vira uma parte nova (RP-<1231>-2...). Nota 1224 sem OP vinculada entra sozinha.
+async function trazerRemessas(pool, fonte, marco, resumo) {
+  const notas = (await fonte.remessas(marco.nunota)).filter((n) => entraPeloMarco({ tipo: "remessa", nunota: n.nunota }, marco));
+  const conhecidos = await jaTrazidos(pool, notas.map((n) => n.nunota));
+  const novas = notas.filter((n) => !conhecidos.has(n.nunota));
+  if (!novas.length) return;
+  const linhas = await fonte.itens(novas.map((n) => n.nunota));
+  const daNota = new Map(novas.map((n) => [n.nunota, linhasQueEntram(linhas.filter((l) => l.nunota === n.nunota))]));
+  const cadastros = await produtosQueFaltam(pool, fonte, [...daNota.values()].flat().map((l) => l.produto));
+
+  for (const n of novas) {
+    const numero = n.remessa || n.nunota;
+    await emTransacao(pool, async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock(hashtext('remessa'), $1)", [numero]);
+      if ((await c.query("SELECT 1 FROM integracao_documentos WHERE nunota = $1", [n.nunota])).rowCount) return;
+      const suas = daNota.get(n.nunota);
+      if (!suas.length) {
+        await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, 'remessa', '-', $2, '')", [n.nunota, n.dtalter]);
+        await registrar(c, "aviso", `Nota ${n.nunota} (OP ${n.op ?? "—"}) não entrou: não tem material para separar.`, { nunota: n.nunota });
+        resumo.avisos++;
+        return;
+      }
+      await cadastrarProdutos(c, cadastros, suas.map((l) => l.produto));
+      // a parte mais nova desta remessa; se ninguém começou, soma nela
+      const partes = (await c.query(
+        `SELECT p.*, EXISTS (SELECT 1 FROM conferencias x WHERE x.pedido = p.id) AS na_conferencia
+           FROM pedidos p WHERE p.setor = 'mont' AND p.nunota = $1 ORDER BY p.importado_em DESC, p.id DESC`, [numero],
+      )).rows;
+      const atual = partes[0];
+      let id;
+      if (atual && podeAtualizarSozinho(atual)) {
+        id = atual.id;
+        const antes = (await c.query("SELECT nunota, sequencia, produto, qtd FROM itens_origem WHERE pedido_id = $1", [id])).rows;
+        await gravarItens(c, id, await montarItens(c, [...antes, ...suas]));
+        await c.query("UPDATE pedidos SET dtmov = coalesce(dtmov, $2) WHERE id = $1", [id, n.dtmov]);
+      } else {
+        id = idDaRemessa(numero, partes.length + 1);
+        await c.query(
+          `INSERT INTO pedidos (id, setor, cliente, cidade, prioridade, chegada, status, nunota, top, dtmov, dtneg, importado_em)
+           VALUES ($1, 'mont', 'Remessa de produção', '', 'normal', now(), 'pendente', $2, $3, $4, $5, now())`,
+          [id, numero, n.remessa ? 1231 : n.top, n.dtmov, n.dtneg],
+        );
+        await gravarItens(c, id, await montarItens(c, suas));
+      }
+      await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, 'remessa', $2, $3, $4)",
+        [n.nunota, id, n.dtalter, assinaturaDosItens(suas)]);
+      await pedirEscrita(c, n.nunota, marcaDeImportado("AGSEP"));
+      await registrar(c, "importado", `Remessa de produção ${id} · nota ${n.nunota} (OP ${n.op ?? "sem OP"}) · ${suas.length} material(is).`
+        + (n.remessa ? "" : " Nota sem remessa 1231 vinculada: entrou sozinha."), { documento: id, nunota: n.nunota });
+      resumo.importados++;
+    });
+  }
+}
+
+// ---------- 3) notas de compra e de produção ----------
+async function trazerNotas(pool, fonte, marco, tipo, resumo) {
+  const compra = tipo === "compra";
+  const cabecalhos = compra ? await fonte.compras(marco.ligadaNoSankhya, marco.comprasIgnoradas) : await fonte.producoes(marco.nunota);
+  const validos = cabecalhos.filter((n) => entraPeloMarco({ tipo, nunota: n.nunota }, marco));
+  const conhecidos = await jaTrazidos(pool, validos.map((n) => n.nunota));
+  const novas = validos.filter((n) => !conhecidos.has(n.nunota));
+  if (!novas.length) return;
+  const linhas = await fonte.itens(novas.map((n) => n.nunota));
+  const daNota = new Map(novas.map((n) => [n.nunota, linhasQueEntram(linhas.filter((l) => l.nunota === n.nunota), { tipo })]));
+  const cadastros = await produtosQueFaltam(pool, fonte, [...daNota.values()].flat().map((l) => l.produto));
+
+  for (const n of novas) {
+    await emTransacao(pool, async (c) => {
+      if ((await c.query("SELECT 1 FROM integracao_documentos WHERE nunota = $1", [n.nunota])).rowCount) return;
+      const itens = juntarPorProduto(daNota.get(n.nunota));
+      const nome = compra ? "Nota de compra" : "Nota de produção";
+      if (!itens.length) {
+        await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, $2, '-', $3, '')", [n.nunota, tipo, n.dtalter]);
+        await registrar(c, "aviso", `${nome} ${n.nunota} não entrou: não tem item para receber.`, { nunota: n.nunota });
+        resumo.avisos++;
+        return;
+      }
+      const { id } = (await c.query(
+        `INSERT INTO notas_entrada (numero, tipo, fornecedor_codigo, fornecedor_nome, data, nunota, top)
+         VALUES ($1, $2, $3, $4, $5::date, $6, $7) RETURNING id`,
+        [String(n.nunota), compra ? TIPO_COMPRA : TIPO_PRODUCAO, n.parceiro, n.parceiroNome || (compra ? "Fornecedor" : "Produção"),
+          (compra ? n.recebimento : n.dtmov) || n.dtneg || new Date().toISOString().slice(0, 10), n.nunota, n.top],
+      )).rows[0];
+      const avisos = await cadastrarProdutos(c, cadastros, itens.map((i) => i.produto), { notaId: id });
+      if (avisos.length) await c.query("UPDATE notas_entrada SET avisos = $2 WHERE id = $1", [id, avisos]);
+      await c.query(
+        `INSERT INTO notas_entrada_itens (nota_id, produto, qtd)
+         SELECT $1, x.produto, x.qtd FROM jsonb_to_recordset($2::jsonb) AS x(produto text, qtd numeric)`,
+        [id, JSON.stringify(itens.map((i) => ({ produto: i.produto, qtd: i.qtd })))],
+      );
+      await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, $2, $3, $4, $5)",
+        [n.nunota, tipo, String(id), n.dtalter, assinaturaDosItens(daNota.get(n.nunota))]);
+      await pedirEscrita(c, n.nunota, marcaDeImportado("AGCONF"));
+      await registrar(c, "importado", `${nome} ${n.nunota} · ${n.parceiroNome || "—"} · ${itens.length} produto(s).`, { documento: `${compra ? "NF" : "PROD"} ${n.nunota}`, nunota: n.nunota });
+      resumo.importados++;
+    });
+  }
+}
+
+// ---------- 4) pedidos que mudaram no Sankhya ----------
+// Antes de alguém começar a separar: o WMS atualiza sozinho (itens, observação, aguardando) ou tira o pedido, se ele
+// deixou de valer (desliberado, excluído, mudou para uma TOP que não entra). Depois de começado: só um aviso na gaveta.
+async function conferirAlteracoes(pool, fonte, resumo) {
+  const { rows: abertos } = await pool.query(
+    `SELECT d.nunota, d.tipo, d.wms_id, d.dtalter, d.assinatura, p.status, p.lote, p.pedido_pai, p.cancelado,
+            EXISTS (SELECT 1 FROM conferencias x WHERE x.pedido = p.id) AS na_conferencia
+       FROM integracao_documentos d
+       JOIN pedidos p ON p.id = d.wms_id
+      WHERE d.tipo IN ('pedido', 'acrescimo') AND p.status NOT IN ('concluido', 'cancelado') AND p.aviso_sankhya IS NULL
+      ORDER BY d.nunota LIMIT $1`,
+    [PEDIDOS_CONFERIDOS_POR_CICLO],
+  );
+  if (!abertos.length) return;
+  const agora = new Map((await fonte.situacaoDosPedidos(abertos.map((d) => d.nunota))).map((s) => [s.nunota, s]));
+  const mudaram = abertos.filter((d) => { const s = agora.get(d.nunota); return !s || !s.vale || s.dtalter !== d.dtalter; });
+  if (!mudaram.length) return;
+  const validos = mudaram.filter((d) => agora.get(d.nunota)?.vale);
+  const linhas = validos.length ? await fonte.itens(validos.map((d) => d.nunota)) : [];
+  const cabecalhos = new Map((validos.length && fonte.pedidosPorNumero ? await fonte.pedidosPorNumero(validos.map((d) => d.nunota)) : []).map((p) => [p.nunota, p]));
+  const cadastros = await produtosQueFaltam(pool, fonte, linhasQueEntram(linhas).map((l) => l.produto));
+
+  for (const d of mudaram) {
+    const s = agora.get(d.nunota);
+    await emTransacao(pool, async (c) => {
+      const p = (await c.query(
+        `SELECT p.*, EXISTS (SELECT 1 FROM conferencias x WHERE x.pedido = p.id) AS na_conferencia FROM pedidos p WHERE p.id = $1 FOR UPDATE`, [d.wms_id],
+      )).rows[0];
+      if (!p) return;
+      const sozinho = podeAtualizarSozinho(p);
+      if (!s || !s.vale) {
+        const motivo = !s ? "foi excluído no Sankhya" : `deixou de ser um pedido liberado no Sankhya (TOP ${s.top})`;
+        if (sozinho) {
+          await c.query("DELETE FROM observacao_ciencias WHERE pedido = $1", [p.id]);
+          await c.query("DELETE FROM pedidos WHERE id = $1", [p.id]);
+          await c.query("DELETE FROM integracao_documentos WHERE nunota = $1", [d.nunota]);
+          if (s) await pedirEscrita(c, d.nunota, { AD_DOTEO_IMPORTADO: "N", AD_DOTEO_SITUACAO: "" });
+          await registrar(c, "removido", `${p.id} ${motivo}; ninguém tinha começado: saiu do WMS.`, { documento: p.id, nunota: d.nunota });
+          resumo.atualizados++;
+        } else {
+          await c.query("UPDATE pedidos SET aviso_sankhya = $2 WHERE id = $1", [p.id, `O pedido ${motivo} depois que a separação começou. Siga o processo de corte, devolução ou cancelamento.`]);
+          await registrar(c, "aviso", `${p.id} ${motivo} depois de começado: avisei o gestor.`, { documento: p.id, nunota: d.nunota });
+          resumo.avisos++;
+        }
+        return;
+      }
+      const suas = linhasQueEntram(linhas.filter((l) => l.nunota === d.nunota));
+      const assinatura = assinaturaDosItens(suas);
+      const cab = cabecalhos.get(d.nunota);
+      if (assinatura === d.assinatura) {
+        // só o cabeçalho mudou (ou a nossa própria marca no Sankhya): guarda a data e, se der, a observação e o aguardando
+        if (cab && sozinho) {
+          await c.query("UPDATE pedidos SET observacao_pedido = $2, aguardando = $3 WHERE id = $1", [p.id, cab.observacao || null, !!cab.aguardando]);
+        }
+        await c.query("UPDATE integracao_documentos SET dtalter = $2 WHERE nunota = $1", [d.nunota, s.dtalter]);
+        return;
+      }
+      if (sozinho && suas.length) {
+        await cadastrarProdutos(c, cadastros, suas.map((l) => l.produto));
+        await gravarItens(c, p.id, await montarItens(c, suas));
+        if (cab) await c.query("UPDATE pedidos SET observacao_pedido = $2, aguardando = $3 WHERE id = $1", [p.id, cab.observacao || null, !!cab.aguardando]);
+        await c.query("UPDATE integracao_documentos SET dtalter = $2, assinatura = $3, atualizado_em = now() WHERE nunota = $1", [d.nunota, s.dtalter, assinatura]);
+        await registrar(c, "atualizado", `${p.id} mudou no Sankhya antes de começar: itens atualizados (${suas.length} linha(s)).`, { documento: p.id, nunota: d.nunota });
+        resumo.atualizados++;
+      } else {
+        await c.query("UPDATE pedidos SET aviso_sankhya = $2 WHERE id = $1",
+          [p.id, "Os itens mudaram no Sankhya depois que a separação começou. Siga o processo de corte, devolução ou cancelamento."]);
+        await c.query("UPDATE integracao_documentos SET dtalter = $2 WHERE nunota = $1", [d.nunota, s.dtalter]);
+        await registrar(c, "aviso", `${p.id}: os itens mudaram no Sankhya depois de começado. Avisei o gestor.`, { documento: p.id, nunota: d.nunota });
+        resumo.avisos++;
+      }
+    });
+  }
+}

@@ -41,6 +41,7 @@ db/migracoes/002_...sql     mudanças depois da 001: 002 quantidade quebrada · 
                             · 020 baixa do estoque na separação (divergências de saldo)
                             · 021 abastecimento (mínimo/máximo, tarefas e origens) e inventário rotativo (v93)
                             · 022 cadastro: seta da etiqueta do endereço, número automático do endereço, quem mudou o checkout (v94)
+                            · 023 integração com o Sankhya: dados do Sankhya no pedido, linhas de origem, estado, fila e histórico (v95)
 db/migrar.js                cria o banco e aplica os .sql de db/migracoes/ que ainda não rodaram
 db/semear.js                apaga e carrega a demonstração (os mesmos js/demo-*.js do app). Pelo terminal, sem pedidos
                             na conferência (o teste operacional começa na Separação); os testes carregam também os já separados
@@ -293,6 +294,9 @@ npm test
 | `GET /api/estoque/notas` | gestor de estoque (v89: o estoquista não lê mais; a Consulta de recebimentos saiu do coletor) | `?nf=&fornecedor=&de=&ate=&conferencia=&divergencia=&armazenamento=&pagina=1&porPagina=20` → `{ notas, total, pagina, porPagina, contagens }`: a lista da aba Entrada, **filtrada e paginada no banco** (`porPagina` = 10, 20, 30 ou 50); `contagens` são os indicadores do topo |
 | `GET /api/estoque/notas/:id` | gestor de estoque, estoquista (só lê, v83) | `{ nota, conferencias, volumes, produtos, docas, recusas }`: o detalhe da nota (para a tela e a reimpressão das etiquetas). Cada conferência traz `usuario` (quem conferiu); `recusas` = o que o coletor mandou e o servidor não aplicou (v78). **404** não existe |
 | `POST /api/estoque/notas/:id/cancelar-pendente` | gestor de estoque | `{ produto }` → `{ status }`: o pendente de armazenar vira cancelado (o saldo continua na doca); grava quem e quando. **409** se não havia pendente |
+| `DELETE /api/estoque/notas/:id` | gestor de estoque | (v95) **Lixeira**: exclui a nota do Sankhya ainda sem conferência e fora de carga; ela entra de novo no próximo ciclo |
+| `GET /api/integracao` | gestor de estoque, coordenadores | (v95) a situação da integração: ligada, marco, último ciclo, contagens, fila de gravações e os 200 registros mais recentes (`?tipo=`) |
+| `POST /api/integracao/ligar` · `/desligar` · `/sincronizar` | gestor de estoque, coordenadores | (v95) ligar (guarda o marco), desligar e "Sincronizar agora" (roda um ciclo e devolve o resumo) |
 | `POST /api/estoque/notas/importar` | gestor de estoque | "Buscar notas do ERP" → `{ importadas, bloqueadas }`. **Simulado** até o Sankhya ser ligado (as notas de exemplo da demonstração); a nota repetida é bloqueada. Cada importada traz `produtosNovos` (cadastrados pela nota) e `avisos` |
 | `GET /api/impressoras` | estoquista, gestor de estoque | v81: o gestor recebe todas (com IP, porta, tamanho e se está ativa); o estoquista só as **ativas**, sem o IP (`[{ id, nome, setor }]`) |
 | `POST /api/impressoras` · `PUT /api/impressoras/:id` | gestor de estoque | `{ nome, setor, ip, porta, modelo, larguraMm, alturaMm, ativa }` → a impressora gravada. **400** dado inválido, **409** nome repetido |
@@ -710,6 +714,48 @@ o aparelho ainda não tinha enviado. O aparelho desconectado volta para o login 
 "O coordenador desconectou este aparelho", e guarda a fila dele.
 
 Para testar dois coletores, a demonstração tem um segundo separador (`separador2`, PIN em `js/sessao.js`).
+
+## Integração com o Sankhya (v95)
+
+Aprovada em 11/12/2026 ("pode implementar"). Regras puras: `compartilhado/regras/integracao.js`. No servidor:
+`src/integracao/` (`cliente-sankhya.js` fala com a API, `fonte-sankhya.js` tem as consultas, `importar.js` grava no banco,
+`integrador.js` repete o ciclo). Rotas em `src/rotas-api/integracao.js`. Migração `023`. Tela: **Gestão de Estoque › Integração**.
+
+- **Credencial só no `.env`** (`SANKHYA_CLIENT_ID`, `SANKHYA_CLIENT_SECRET`, `SANKHYA_X_TOKEN`; veja `.env.example`). Nunca no
+  chat nem no GitHub. Sem ela, o servidor sobe normal e a aba mostra "não configurado".
+- **A cada poucos segundos** (`INTEGRACAO_INTERVALO_S`, padrão 5): um ciclo por vez; "Sincronizar agora" entra na mesma fila.
+  Cada busca traz até 200 documentos; o resto vem no ciclo seguinte.
+- **Ligar** guarda o **marco**: o maior NUNOTA do Sankhya naquela hora e os pedidos de compra que já tinham data de
+  recebimento. Só entra o que nascer depois. Desligar e religar continua do mesmo marco.
+- **O que entra:**
+  - **Pedido de venda**: TIPMOV P, liberado (STATUSNOTA L), TOP do grupo "Pedido de Venda" que não é orçamento e está
+    ativa (a última versão da TOP), centro de resultado começando com 1. Todos os itens menos o grupo KIT (7000000),
+    quantidade = negociada − o que já está em QTDCONFERIDA. Vira `PV-<NUNOTA>` na Expedição, com cliente, endereço
+    (nomes das tabelas de endereço), cidade, vendedor, observação, aguardando (`AD_PEDAGUARDANDO`), DTNEG e DTMOV.
+    A **rota** vem da TGFRTP (rota do parceiro) pelo nome; sem par no WMS, o coordenador escolhe, como hoje.
+  - **Acréscimo**: TOP 1314, com o pedido original em `AD_PEDIDOORIGINAL` (ou no orçamento 1303 de origem). Entra como
+    pedido, com a etiqueta "ACRÉSCIMO de PV-…". As telas e a regra de liberar o faturamento vêm na v97.
+  - **Remessa de produção**: as notas 1224 (uma por OP) juntam no pedido da remessa 1231 (`RP-<1231>`) na Montagem.
+    Se a remessa já começou, a nota nova vira uma parte nova (`RP-<1231>-2`).
+  - **Nota de compra**: TOPs 1301 e 1246 com data de recebimento (`AD_DTREC`, inclusive futura) → aba Entrada.
+  - **Nota de produção**: TOP 1901, só os itens com USOPROD V (a bike pronta) → aba Entrada ("PROD <número>").
+  - Produto que o WMS não tem nasce do cadastro do Sankhya (com códigos de barras e checkout ligado).
+  - O item do pedido vai para o picking associado ao produto; sem picking, "SEM PICKING". A ordem é a da separação.
+- **Cada linha de origem** (NUNOTA + SEQUENCIA) fica em `itens_origem`, para devolver o corte ao Sankhya (v98).
+- **Pedido que mudou no Sankhya:** antes de alguém começar, o WMS atualiza sozinho (ou tira, se deixou de valer).
+  Depois de começado, só avisa: alerta "MUDOU NO SANKHYA" no cartão e o aviso na gaveta.
+- **Gravações no Sankhya** (só pelo integrador, depois de ligado): `AD_DOTEO_IMPORTADO` = S, `AD_DOTEO_DHIMPORT` e a
+  situação inicial em `AD_DOTEO_SITUACAO` (AGSEP ou AGCONF). Ficam numa fila no banco (`integracao_escritas`), na mesma
+  transação da importação; se o Sankhya recusar, tenta de novo a cada ciclo, esperando mais a cada falha. O WMS nunca traz
+  o mesmo documento duas vezes (`integracao_documentos`), mesmo que a marca no Sankhya falhe.
+  **Não usar** `AD_IMPORTADOWMS` nem `AD_CONFERIDOWMS`: são de outra integração.
+- **Lixeira** na nota de entrada (só o gestor de estoque, só nota do Sankhya sem conferência e fora de carga): a nota sai
+  do WMS, o Sankhya volta a `AD_DOTEO_IMPORTADO` = N e ela entra de novo no ciclo seguinte.
+- **Histórico** (`integracao_registros`): importados, atualizados, removidos, avisos, erros (o mesmo erro só uma vez), lixeira.
+- **Ainda vêm do user:** mais particularidades da saída e outras TOPs de saída. A volta ao Sankhya (corte em QTDCONFERIDA,
+  observação dos volumes, situação de cada etapa, liberação para faturar, troca de rota do parceiro) é a v98.
+- **Tempo real:** eventos `integracao`, `quadro` e `estoque` quando um ciclo traz algo.
+- **No PC do servidor:** `npm run migrar`, pôr a credencial no `.env`, reiniciar e, na aba Integração, **Ligar**.
 
 ## Cadastro no servidor (v94)
 

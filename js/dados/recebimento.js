@@ -335,6 +335,9 @@ export const importarNotasNoServidor = (sessao, buscar) => chamarServidor(sessao
 export const montarCargaNoServidor = (sessao, notas, buscar) => chamarServidor(sessao, "api/estoque/cargas", { notas }, buscar);
 export const desfazerCargaNoServidor = (sessao, id, buscar) =>
   chamarServidor(sessao, `api/estoque/cargas/${encodeURIComponent(id)}`, null, buscar, "DELETE");
+// v95: lixeira — exclui a nota que veio do Sankhya (ainda sem conferência) para ela entrar de novo
+export const excluirNotaNoServidor = (sessao, id, buscar) =>
+  chamarServidor(sessao, `api/estoque/notas/${encodeURIComponent(id)}`, null, buscar, "DELETE");
 // avisa quando outra tela mudou as notas (canal de tempo real do servidor, evento "estoque")
 export function ouvirNotas(sessao, aoAvisar) {
   const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);

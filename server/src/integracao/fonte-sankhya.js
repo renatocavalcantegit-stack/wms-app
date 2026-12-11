@@ -1,0 +1,173 @@
+// O que o integrador lê do Sankhya (v95): só SELECT, pelo DbExplorer. Cada função devolve linhas simples (nomes do WMS),
+// para o resto do integrador não depender do formato do Sankhya. Nos testes, uma fonte falsa faz o papel desta.
+//
+// Tabelas conferidas no Sankhya em 11/12/2026 (ver compartilhado/regras/integracao.js para as regras):
+//   TGFCAB/TGFITE (documentos), TGFTOP (grupo e "orçamento" da última versão), TGFPRO/TGFBAR/TGFVOA (produto, códigos de
+//   barras e unidades), TGFPAR + TSIEND/TSIBAI/TSICID/TSIUFS (cliente e endereço), TGFRTP/TGFROT (rota do cliente),
+//   TPRIPROC (OP → pedido 1231), TGFVAR (origem do acréscimo).
+import {
+  TOP_ACRESCIMO, TOP_ORCAMENTO_ACRESCIMO, TOPS_DE_COMPRA, TOP_PRODUCAO, TOP_REMESSA_OP,
+  dataDoSankhya, dataHoraDoSankhya,
+} from "../../../compartilhado/regras/integracao.js";
+
+const LIMITE = 200; // documentos por busca (o resto vem no próximo ciclo, segundos depois)
+
+// números que entram direto no SQL: só inteiros positivos (nada de texto vindo de fora)
+const lista = (numeros) => {
+  const ok = [...new Set(numeros.map(Number))].filter((n) => Number.isInteger(n) && n > 0);
+  return ok.length ? ok.join(",") : "-1";
+};
+const inteiro = (n) => { const v = Number(n); if (!Number.isInteger(v) || v < 0) throw new Error(`Número inválido: ${n}`); return v; };
+// "2026-12-11T17:15:03" → '20261211 17:15:03' (formato que o SQL Server lê sem ambiguidade)
+const dataHoraSql = (iso) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(String(iso || ""));
+  if (!m) throw new Error(`Data inválida: ${iso}`);
+  return `'${m[1]}${m[2]}${m[3]} ${m[4]}:${m[5]}:${m[6]}'`;
+};
+const texto = (v) => (v == null ? "" : String(v).trim());
+const naoImportado = "ISNULL(C.AD_DOTEO_IMPORTADO, 'N') <> 'S'";
+
+// a última versão de cada TOP (a configuração vale pela versão mais recente)
+const TOP_ATUAL = `TOP_ATUAL AS (
+  SELECT CODTIPOPER, GRUPO, ORCAMENTO, ATIVO, ROW_NUMBER() OVER (PARTITION BY CODTIPOPER ORDER BY DHALTER DESC) AS RN FROM TGFTOP)`;
+// pedido de venda que cai no WMS: grupo "Pedido de Venda", não orçamento, TOP ativa, CR começando com 1, liberado
+const EH_PEDIDO = `C.TIPMOV = 'P' AND C.STATUSNOTA = 'L'
+  AND UPPER(LTRIM(RTRIM(T.GRUPO))) = 'PEDIDO DE VENDA' AND ISNULL(T.ORCAMENTO, 'N') <> 'S' AND T.ATIVO = 'S'
+  AND CONVERT(varchar(20), C.CODCENCUS) LIKE '1%'`;
+
+export function criarFonteSankhya(cliente) {
+  const q = (sql) => cliente.consultar(sql);
+
+  const cabecalho = (r) => ({
+    nunota: Number(r.NUNOTA), numnota: r.NUMNOTA == null ? null : Number(r.NUMNOTA), top: Number(r.CODTIPOPER),
+    dtmov: dataDoSankhya(r.DTMOV), dtneg: dataDoSankhya(r.DTNEG), dtalter: dataHoraDoSankhya(r.DTALTER),
+    parceiro: r.CODPARC == null ? null : Number(r.CODPARC), parceiroNome: texto(r.NOMEPARC),
+  });
+
+  async function lerPedidos(onde) {
+    const linhas = await q(`WITH ${TOP_ATUAL}
+      SELECT TOP ${LIMITE} C.NUNOTA, C.NUMNOTA, C.CODTIPOPER, C.DTMOV, C.DTNEG, C.DTALTER, C.CODPARC, P.NOMEPARC,
+             C.AD_PEDAGUARDANDO, CONVERT(varchar(4000), C.OBSERVACAO) AS OBSERVACAO, V.APELIDO,
+             COALESCE(C.AD_PEDIDOORIGINAL, (SELECT TOP 1 O.AD_PEDIDOORIGINAL FROM TGFVAR VA JOIN TGFCAB O ON O.NUNOTA = VA.NUNOTAORIG
+                WHERE VA.NUNOTA = C.NUNOTA AND O.CODTIPOPER = ${TOP_ORCAMENTO_ACRESCIMO} AND O.AD_PEDIDOORIGINAL IS NOT NULL)) AS ORIGINAL
+        FROM TGFCAB C
+        JOIN TOP_ATUAL T ON T.CODTIPOPER = C.CODTIPOPER AND T.RN = 1
+        JOIN TGFPAR P ON P.CODPARC = C.CODPARC
+        LEFT JOIN TGFVEN V ON V.CODVEND = C.CODVEND
+       WHERE ${onde}
+       ORDER BY C.NUNOTA`);
+    return linhas.map((r) => ({
+      ...cabecalho(r), aguardando: texto(r.AD_PEDAGUARDANDO).toUpperCase() === "S", observacao: texto(r.OBSERVACAO),
+      vendedor: texto(r.APELIDO), acrescimo: Number(r.CODTIPOPER) === TOP_ACRESCIMO,
+      original: r.ORIGINAL == null ? null : Number(r.ORIGINAL),
+    }));
+  }
+
+  return {
+    // na hora de ligar: o maior NUNOTA, a hora do Sankhya e as compras que já têm data de recebimento (ficam de fora)
+    async marco() {
+      const [m] = await q("SELECT MAX(NUNOTA) AS NUNOTA, CONVERT(varchar(19), GETDATE(), 126) AS AGORA FROM TGFCAB");
+      const compras = await q(`SELECT NUNOTA FROM TGFCAB WHERE CODTIPOPER IN (${lista(TOPS_DE_COMPRA)}) AND AD_DTREC IS NOT NULL`);
+      return { nunota: Number(m.NUNOTA), ligadaNoSankhya: m.AGORA, comprasIgnoradas: compras.map((r) => Number(r.NUNOTA)) };
+    },
+
+    // pedidos de venda e acréscimos ainda não trazidos, acima do marco
+    pedidos: (acimaDe) => lerPedidos(`${EH_PEDIDO} AND C.NUNOTA > ${inteiro(acimaDe)} AND ${naoImportado}`),
+    // os mesmos dados de pedidos já trazidos (para atualizar a observação e o aguardando quando mudam)
+    pedidosPorNumero: (nunotas) => lerPedidos(`C.NUNOTA IN (${lista(nunotas)})`),
+
+    // os itens dos documentos (qtd = negociada menos o corte que já estiver registrado no Sankhya)
+    async itens(nunotas) {
+      const linhas = await q(`SELECT I.NUNOTA, I.SEQUENCIA, I.CODPROD, I.QTDNEG, ISNULL(I.QTDCONFERIDA, 0) AS CORTE, I.USOPROD, P.CODGRUPOPROD
+          FROM TGFITE I JOIN TGFPRO P ON P.CODPROD = I.CODPROD
+         WHERE I.NUNOTA IN (${lista(nunotas)}) ORDER BY I.NUNOTA, I.SEQUENCIA`);
+      return linhas.map((r) => ({
+        nunota: Number(r.NUNOTA), sequencia: Number(r.SEQUENCIA), produto: String(r.CODPROD),
+        qtd: Math.max(0, Number(r.QTDNEG) - Math.max(0, Number(r.CORTE) || 0)), uso: texto(r.USOPROD), grupo: Number(r.CODGRUPOPROD),
+      }));
+    },
+
+    // clientes: nome, endereço principal por extenso (nomes nas tabelas de endereço) e a rota (TGFRTP → TGFROT)
+    async parceiros(codigos) {
+      const linhas = await q(`SELECT P.CODPARC, P.NOMEPARC, E.TIPO, E.NOMEEND, P.NUMEND, P.COMPLEMENTO, B.NOMEBAI, CI.NOMECID, U.UF, P.CEP,
+               R.DESCRROTA
+          FROM TGFPAR P
+          LEFT JOIN TSIEND E ON E.CODEND = P.CODEND
+          LEFT JOIN TSIBAI B ON B.CODBAI = P.CODBAI
+          LEFT JOIN TSICID CI ON CI.CODCID = P.CODCID
+          LEFT JOIN TSIUFS U ON U.CODUF = CI.UF
+          OUTER APPLY (SELECT TOP 1 RT.CODROTA FROM TGFRTP RT WHERE RT.CODPARC = P.CODPARC ORDER BY RT.DTALTER DESC) X
+          LEFT JOIN TGFROT R ON R.CODROTA = X.CODROTA
+         WHERE P.CODPARC IN (${lista(codigos)})`);
+      return linhas.map((r) => ({
+        codigo: Number(r.CODPARC), nome: texto(r.NOMEPARC), tipo: texto(r.TIPO), logradouro: texto(r.NOMEEND), numero: texto(r.NUMEND),
+        complemento: texto(r.COMPLEMENTO), bairro: texto(r.NOMEBAI), cidade: texto(r.NOMECID), uf: texto(r.UF), cep: texto(r.CEP),
+        rota: texto(r.DESCRROTA),
+      }));
+    },
+
+    // o cadastro dos produtos que o WMS ainda não tem: descrição, unidade, grupo e os códigos de barras
+    // (TGFBAR; a quantidade da embalagem vem da unidade alternativa TGFVOA quando o código é de outra unidade)
+    async produtos(codigos) {
+      const prods = await q(`SELECT CODPROD, DESCRPROD, CODVOL, CODGRUPOPROD FROM TGFPRO WHERE CODPROD IN (${lista(codigos)})`);
+      const barras = await q(`SELECT B.CODPROD, B.CODBARRA, B.CODVOL, A.QUANTIDADE
+          FROM TGFBAR B LEFT JOIN TGFVOA A ON A.CODPROD = B.CODPROD AND A.CODVOL = B.CODVOL
+         WHERE B.CODPROD IN (${lista(codigos)})`);
+      return prods.map((p) => {
+        const un = texto(p.CODVOL).toUpperCase();
+        const embalagens = barras.filter((b) => String(b.CODPROD) === String(p.CODPROD)).map((b) => {
+          const outra = texto(b.CODVOL).toUpperCase() && texto(b.CODVOL).toUpperCase() !== un;
+          const qtd = outra ? Number(b.QUANTIDADE) : 1;
+          return { codigo: texto(b.CODBARRA), descricao: outra ? `${texto(b.CODVOL).toUpperCase()} com ${qtd}` : "Unidade", qtd };
+        });
+        if (!embalagens.some((e) => e.qtd === 1)) embalagens.unshift({ codigo: null, descricao: "Unidade", qtd: 1 });
+        return {
+          codigo: String(p.CODPROD), descricao: texto(p.DESCRPROD), un, grupo: p.CODGRUPOPROD == null ? null : String(p.CODGRUPOPROD),
+          embalagens,
+        };
+      });
+    },
+
+    // pedidos de compra com data de recebimento (inclusive futura), alterados depois da ligação e ainda não trazidos.
+    // ignorar = as que já tinham data de recebimento na ligação (ficam de fora já na consulta, para não ocupar o limite)
+    async compras(alteradasDesde, ignorar = []) {
+      const linhas = await q(`SELECT TOP ${LIMITE} C.NUNOTA, C.NUMNOTA, C.CODTIPOPER, C.DTMOV, C.DTNEG, C.DTALTER, C.AD_DTREC, C.CODPARC, P.NOMEPARC
+          FROM TGFCAB C JOIN TGFPAR P ON P.CODPARC = C.CODPARC
+         WHERE C.CODTIPOPER IN (${lista(TOPS_DE_COMPRA)}) AND C.AD_DTREC IS NOT NULL AND C.DTALTER >= ${dataHoraSql(alteradasDesde)}
+           AND ${naoImportado}${ignorar.length ? ` AND C.NUNOTA NOT IN (${lista(ignorar)})` : ""}
+         ORDER BY C.NUNOTA`);
+      return linhas.map((r) => ({ ...cabecalho(r), recebimento: dataDoSankhya(r.AD_DTREC) }));
+    },
+
+    // notas de produção (1901), assim que geradas, acima do marco
+    async producoes(acimaDe) {
+      const linhas = await q(`SELECT TOP ${LIMITE} C.NUNOTA, C.NUMNOTA, C.CODTIPOPER, C.DTMOV, C.DTNEG, C.DTALTER, C.CODPARC, P.NOMEPARC
+          FROM TGFCAB C LEFT JOIN TGFPAR P ON P.CODPARC = C.CODPARC
+         WHERE C.CODTIPOPER = ${TOP_PRODUCAO} AND C.NUNOTA > ${inteiro(acimaDe)} AND ${naoImportado}
+         ORDER BY C.NUNOTA`);
+      return linhas.map(cabecalho);
+    },
+
+    // notas 1224 (uma por OP), com o pedido 1231 de onde a OP nasceu (TGFCAB.IDIPROC → TPRIPROC.NUNOTA)
+    async remessas(acimaDe) {
+      const linhas = await q(`SELECT TOP ${LIMITE} C.NUNOTA, C.NUMNOTA, C.CODTIPOPER, C.DTMOV, C.DTNEG, C.DTALTER, C.CODPARC, C.IDIPROC,
+               OP.NUNOTA AS REMESSA
+          FROM TGFCAB C LEFT JOIN TPRIPROC OP ON OP.IDIPROC = C.IDIPROC
+         WHERE C.CODTIPOPER = ${TOP_REMESSA_OP} AND C.NUNOTA > ${inteiro(acimaDe)} AND ${naoImportado}
+         ORDER BY C.NUNOTA`);
+      return linhas.map((r) => ({ ...cabecalho(r), op: r.IDIPROC == null ? null : Number(r.IDIPROC), remessa: r.REMESSA == null ? null : Number(r.REMESSA) }));
+    },
+
+    // como estão agora os pedidos já trazidos: continuam pedidos liberados? mudaram (data de alteração)?
+    async situacaoDosPedidos(nunotas) {
+      const linhas = await q(`WITH ${TOP_ATUAL}
+        SELECT C.NUNOTA, C.DTALTER, C.CODTIPOPER, CASE WHEN ${EH_PEDIDO} THEN 'S' ELSE 'N' END AS VALE
+          FROM TGFCAB C JOIN TOP_ATUAL T ON T.CODTIPOPER = C.CODTIPOPER AND T.RN = 1
+         WHERE C.NUNOTA IN (${lista(nunotas)})`);
+      return linhas.map((r) => ({ nunota: Number(r.NUNOTA), dtalter: dataHoraDoSankhya(r.DTALTER), top: Number(r.CODTIPOPER), vale: r.VALE === "S" }));
+    },
+
+    salvarCabecalho: (nunota, campos) => cliente.salvarCabecalho(nunota, campos),
+  };
+}
+

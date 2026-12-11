@@ -347,7 +347,7 @@ function htmlDoPedido(c) {
   const confTxt = c.status === "dispensada" ? `dispensada${c.designado_por_nome ? ` por ${esc(c.designado_por_nome)}` : ""} às ${hora(c.fim)}`
     : c.fim ? `conferido às ${hora(c.fim)}` : vivo ? "conferindo agora" : c.designado_para ? "na fila" : "a designar ou dispensar";
   const grade = MONT() ? `
-      <div class="dr-f"><small>Tipo de operação</small><b>Montagem (OP)</b><span>Pedido do Sankhya · não entra na expedição</span></div>
+      <div class="dr-f"><small>Tipo de operação</small><b>Remessa de produção</b><span>Pedido do Sankhya · não entra na expedição</span></div>
       <div class="dr-f"><small>Separação</small><b>${esc(c.separador_nome || "—")}</b><span>${c.separado_em ? `separado às ${hora(c.separado_em)}` : "—"}</span></div>
       <div class="dr-f"><small>Conferência</small><b>${esc(c.conferente_nome || (c.designado_para ? nomeDe(c.designado_para) : "—"))}</b><span>${confTxt}</span></div>
       <div class="dr-f"><small>Chegou</small><b>${hora(c.chegada)}</b><span>${ha(c.chegada)}${c.prioridade === "alta" ? " · prioridade" : ""}</span></div>` : `

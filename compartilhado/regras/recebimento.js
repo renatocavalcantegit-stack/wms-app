@@ -80,7 +80,9 @@ export const TIPO_DEVOLUCAO = "Devolução";
 export const ehDevolucao = (nota) => nota?.tipo === TIPO_DEVOLUCAO;
 // como a nota aparece nas telas: "NF 48230" ou "DEV PV-10421"
 // v87: a carga aparece pelo número dela ("C-12")
-export const rotuloDaNota = (nota) => (nota?.tipo === "Carga" ? nota.numero : `${ehDevolucao(nota) ? "DEV" : "NF"} ${nota.numero}`);
+// v95: a nota de produção (TOP 1901 do Sankhya) vira "PROD <número>"
+export const rotuloDaNota = (nota) => (nota?.tipo === "Carga" ? nota.numero
+  : `${ehDevolucao(nota) ? "DEV" : nota?.tipo === "Produção" ? "PROD" : "NF"} ${nota.numero}`);
 // número da entrada: o do pedido; a segunda devolução do mesmo pedido ganha "-2", e assim por diante
 export function numeroDaDevolucao(notas, pedido) {
   const ja = notas.filter((n) => ehDevolucao(n) && (n.numero === pedido || n.numero.startsWith(`${pedido}-`))).length;

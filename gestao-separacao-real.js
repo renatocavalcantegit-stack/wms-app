@@ -126,7 +126,10 @@ function card(u, { col, pos = "", primeiro = false }) {
   const destinos = [...new Map(u.pedidos.map((x) => [x.aguardando ? "ag" : x.rota, x])).values()].map(destinoTag).join("");
   const topo = `${marcavel ? `<span class="cb" data-gqsel="${esc(p.id)}" title="Marcar para agrupar em lote">${marcado ? CHECK : ""}</span>` : ""}${destinos}`
     + (u.ehLote ? `<span class="c-lote">LOTE</span>` : "") + (p.pedido_pai ? `<span class="c-parte">PARTE ${p.parte_numero}/${p.partes_total}</span>` : "")
-    + (MONT() && p.prioridade === "alta" ? `<span class="c-prio">PRIORIDADE</span>` : "") + (pos ? `<span class="c-pos">${pos}</span>` : "");
+    + (MONT() && p.prioridade === "alta" ? `<span class="c-prio">PRIORIDADE</span>` : "") + (pos ? `<span class="c-pos">${pos}</span>` : "")
+    // v95: o acréscimo mostra de qual pedido é; o pedido que mudou no Sankhya depois de começado ganha o alerta
+    + (!u.ehLote && p.acrescimo_de ? `<span class="c-acrescimo">ACRÉSCIMO de ${esc(p.acrescimo_de)}</span>` : "")
+    + (u.pedidos.some((x) => x.tem_aviso_sankhya) ? `<span class="c-sankhya" title="Mudou no Sankhya depois de começado">MUDOU NO SANKHYA</span>` : "");
   const titulo = u.ehLote ? `${esc(u.id)} · ${u.pedidos.length} pedidos` : esc(p.pedido_pai ? `${p.pedido_pai} · ${p.parte_numero}/${p.partes_total}` : p.id);
   const corpo = u.ehLote
     ? `<div class="c-peds">${u.pedidos.map((x) => `<span><b class="lpos">${esc(x.posicao_lote)}</b>${esc(x.id)}</span>`).join("")}</div>`
@@ -338,6 +341,9 @@ async function desenharGaveta() {
   gaveta().innerHTML = tipo === "l" ? htmlDoLote(id, respostas) : htmlDoPedido(respostas[0]);
 }
 
+// data do banco (dia) → 11/12/2026
+const diaDe = (d) => new Date(d).toLocaleDateString("pt-BR");
+
 function htmlDoPedido(p) {
   const itens = p.itens, un = itens.reduce((t, i) => t + i.qtd, 0), unFeitas = itens.reduce((t, i) => t + (i.status !== "pendente" ? i.qtd_separada : 0), 0);
   const feitos = itens.filter((i) => i.status !== "pendente").length, pc = porcento(unFeitas, un);
@@ -350,10 +356,11 @@ function htmlDoPedido(p) {
   const r = rotaPeloId(p.rota);
   const travada = p.status !== "pendente" || !!p.lote || !!p.pedido_pai;
   const grade = MONT() ? `
-      <div class="dr-f"><small>Tipo de operação</small><b>Montagem (OP)</b><span>Pedido do Sankhya · não entra na expedição</span></div>
+      <div class="dr-f"><small>Tipo de operação</small><b>Remessa de produção</b><span>${p.nunota ? `Remessa ${p.nunota} no Sankhya` : "Pedido do Sankhya"} · não entra na expedição</span></div>
       <div class="dr-f"><small>Chegou</small><b>${hora(p.chegada)}</b><span>${ha(p.chegada)}${p.prioridade === "alta" ? " · prioridade" : ""}</span></div>` : `
-      <div class="dr-f"><small>Cliente</small><b>${esc(p.cliente)}</b><span>${esc(p.cidade)}</span></div>
-      <div class="dr-f"><small>Vendedor</small><b>—</b><span>Chegou ${ha(p.chegada)} · ${hora(p.chegada)}</span></div>
+      <div class="dr-f"><small>Cliente</small><b>${esc(p.cliente)}</b><span>${esc(p.cidade)}${p.cliente_codigo ? ` · parceiro ${p.cliente_codigo}` : ""}</span></div>
+      <div class="dr-f"><small>Vendedor</small><b>${esc(p.vendedor || "—")}</b><span>Chegou ${ha(p.chegada)} · ${hora(p.chegada)}</span></div>
+      ${p.endereco_cliente ? `<div class="dr-f"><small>Endereço do cliente</small><b>${esc(p.endereco_cliente)}</b><span>${esc(p.cidade)}${p.rota_sankhya ? ` · rota no Sankhya: ${esc(p.rota_sankhya)}` : ""}</span></div>` : ""}
       ${p.aguardando ? `
       <div class="dr-f"><small>Rota</small><b>${AGUARDANDO_TAG}</b><span>o cliente retira na empresa</span></div>
       <div class="dr-f"><small>Embarque</small><b>—</b><span>sem horário de corte e sem embarque</span></div>
@@ -362,6 +369,8 @@ function htmlDoPedido(p) {
       <div class="dr-f"><small>Embarque</small><b>—</b><span>${r ? "o horário de corte ainda não vem do servidor" : "Defina a rota"}</span></div>
       <div class="dr-f"><small>Carga</small><b>—</b><span>ainda não faturado</span></div>`}`;
   const extras = [
+    p.nunota ? `<div class="dr-f"><small>Sankhya</small><b>NUNOTA ${p.nunota}${p.top ? ` · TOP ${p.top}` : ""}</b><span>${p.dtneg ? `negociação ${diaDe(p.dtneg)}` : ""}${p.dtneg && p.dtmov ? " · " : ""}${p.dtmov ? `movimento ${diaDe(p.dtmov)}` : ""}</span></div>` : "",
+    p.acrescimo_de ? `<div class="dr-f"><small>Acréscimo</small><b><a href="#" data-gqgoto="${esc(p.acrescimo_de)}">${esc(p.acrescimo_de)}</a></b><span>pedido original</span></div>` : "",
     p.lote ? `<div class="dr-f"><small>Lote</small><b><a href="#" data-gqgoto="${esc(p.lote)}">${esc(p.lote)}</a> · caixa ${esc(p.posicao_lote)}</b><span>${estado.quadro.pedidos.filter((x) => x.lote === p.lote).length || "—"} pedidos numa viagem</span></div>` : "",
     p.pedido_pai ? `<div class="dr-f"><small>Pedido dividido</small><b>Parte ${p.parte_numero} de ${p.partes_total} · ${esc(p.pedido_pai)}</b><span>${esc(p.parte_ruas || "")}</span></div>` : "",
     p.doca ? `<div class="dr-f"><small>Doca de expedição</small><b class="dr-docas"><span class="dchip">${esc(p.doca)}</span></b><span>lida pelo separador ao terminar</span></div>` : "",
@@ -380,11 +389,12 @@ function htmlDoPedido(p) {
       <td class="r">${i.qtd}</td><td class="r">${i.status === "pendente" && !i.qtd_separada ? 0 : i.qtd_separada}</td></tr>`).join("");
   return `
     <header class="dr-head">
-      <div><p class="dr-k">${p.pedido_pai ? "Parte de pedido dividido" : MONT() ? "Pedido de montagem" : "Pedido"}</p><h2>${esc(p.id)}</h2></div>
+      <div><p class="dr-k">${p.pedido_pai ? "Parte de pedido dividido" : MONT() ? "Remessa de produção" : p.acrescimo_de ? `Acréscimo de ${esc(p.acrescimo_de)}` : "Pedido"}</p><h2>${esc(p.id)}</h2></div>
       <span class="stage ${etapa.cls}">${esc(etapa.txt)}</span>
       <button class="dr-x" data-gqfechar="1" aria-label="Fechar">×</button>
     </header>
     <div class="dr-body">
+      ${p.aviso_sankhya ? `<p class="dr-sankhya"><b>Mudou no Sankhya.</b> ${esc(p.aviso_sankhya)}</p>` : ""}
       ${secaoDaObservacao({ texto: p.observacao_pedido, para: p.observacao_para, ciencias: p.ciencias })}
       <div class="dr-grid">${grade}</div>
       ${extras ? `<div class="dr-grid">${extras}</div>` : ""}
@@ -425,7 +435,7 @@ function htmlDoLote(id, membros) {
     : onde && onde.col !== "inbox" ? { txt: `Na fila de ${nomeDe(onde.col)} · ${posicaoNaFila(onde, id)}º`, cls: "wait" } : { txt: "Aguardando separador", cls: "wait" };
   const pedidos = membros.map((p) => {
     const t = p.itens.reduce((s, i) => s + i.qtd, 0), f = p.itens.reduce((s, i) => s + (i.status !== "pendente" ? i.qtd_separada : 0), 0);
-    return `<tr class="click" data-gqgoto="${esc(p.id)}"><td><b class="lpos">${esc(p.posicao_lote)}</b></td><td><b>${esc(p.id)}</b><small>${MONT() ? "Montagem" : esc(p.cliente)}</small></td>
+    return `<tr class="click" data-gqgoto="${esc(p.id)}"><td><b class="lpos">${esc(p.posicao_lote)}</b></td><td><b>${esc(p.id)}</b><small>${MONT() ? "Remessa de produção" : esc(p.cliente)}</small></td>
       <td>${MONT() ? "—" : destinoTag(p)}</td><td class="r">${p.itens.length}</td><td class="r">${f}/${t}</td></tr>`;
   }).join("");
   const paradas = montarParadas(membros.map((p) => ({ id: p.id, itens: p.itens.map((i) => ({ end: i.endereco_codigo, sku: i.produto, desc: i.descricao, qtd: i.qtd, sep: i.status !== "pendente" ? i.qtd_separada : 0, status: i.status })) })), posicoes, criarComparador(ordemRuas));

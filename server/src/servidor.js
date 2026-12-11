@@ -16,12 +16,15 @@ import { rotasDoEstoque } from "./rotas-api/estoque.js";
 import { rotasDasImpressoras } from "./rotas-api/impressoras.js";
 import { rotasDaMovimentacao } from "./rotas-api/movimentacao.js";
 import { rotasDoCadastro } from "./rotas-api/cadastro.js";
+import { rotasDaIntegracao } from "./rotas-api/integracao.js";
 import { rotasDasTelas } from "./telas.js";
 
 // https = { key, cert }: o servidor fala HTTPS (v88; ver certificado.js). Sem ele, HTTP como antes (e nos testes).
-export function criarServidor({ pool, registrarLog = false, https = null }) {
+// integrador = o integrador do Sankhya (v95), quando o .env tem a credencial; sem ele, a tela mostra "não configurado".
+export function criarServidor({ pool, registrarLog = false, https = null, integrador = null }) {
   const app = Fastify({ logger: registrarLog, ...(https ? { https } : {}) });
   const tempoReal = criarCanalTempoReal();
+  if (integrador) integrador.tempoReal = tempoReal; // o integrador avisa as telas quando traz algo
 
   // Rotas protegidas usam esta verificação antes de rodar. O token vem no cabeçalho
   // "Authorization: Bearer <token>" ou, no canal de tempo real, em ?token=<token>.
@@ -44,7 +47,7 @@ export function criarServidor({ pool, registrarLog = false, https = null }) {
     return { ok: true, hora: new Date().toISOString() };
   });
 
-  const contexto = { pool, exigirLogin, tempoReal };
+  const contexto = { pool, exigirLogin, tempoReal, integrador };
   rotasDeLogin(app, contexto);
   rotasDeCatalogo(app, contexto);
   rotasDePedidos(app, contexto);
@@ -57,6 +60,7 @@ export function criarServidor({ pool, registrarLog = false, https = null }) {
   rotasDasImpressoras(app, contexto); // v81: impressoras de etiqueta da rede
   rotasDaMovimentacao(app, contexto); // v93: abastecimento, divergências de saldo e inventário rotativo
   rotasDoCadastro(app, contexto); // v94: consulta, embalagens, endereço padrão e endereços
+  rotasDaIntegracao(app, contexto); // v95: integração com o Sankhya
   rotasDasTelas(app); // por último: o que não for /api/... é tela
 
   // ao desligar o servidor, fecha ANTES as conexões de tempo real: elas não terminam sozinhas

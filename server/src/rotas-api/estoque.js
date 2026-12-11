@@ -6,6 +6,7 @@
 // POST /api/estoque/notas/importar                 — "Buscar notas do ERP" (simulado até o Sankhya ser ligado)
 // POST   /api/estoque/cargas                       — (v87) { notas: [ids] }: "Montar carga" (conferência em lote no coletor)
 // DELETE /api/estoque/cargas/:id                   — (v87) "Desfazer carga" (só enquanto nada foi conferido)
+// DELETE /api/estoque/notas/:id                    — (v95) lixeira: exclui a nota do Sankhya ainda sem conferência; ela entra de novo
 //
 // Só o gestor de estoque. Cada mudança avisa as telas pelo canal de tempo real (evento "estoque").
 //
@@ -17,7 +18,7 @@
 // GET  /api/movimentacao/origem?endereco=          — (v85) a Transferência: o que há na origem (só com Wi-Fi). 404 não existe
 // (v89: a Consulta de recebimentos saiu do coletor; ler as notas voltou a ser só do gestor de estoque.)
 import {
-  listarNotas, detalheDaNota, cancelarPendente, importarNotasDoErp, montarCarga, desfazerCarga, ErroDaNota, POR_PAGINA,
+  listarNotas, detalheDaNota, cancelarPendente, importarNotasDoErp, montarCarga, desfazerCarga, ErroDaNota, POR_PAGINA, excluirNota,
 } from "../consultas/notas-entrada.js";
 import { notasParaOColetor } from "../consultas/recepcao.js";
 import { enderecosParaOColetor, saldosSugeridos } from "../consultas/armazenamento.js";
@@ -77,6 +78,9 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
   }, (request, reply) => executar(reply,
     () => cancelarPendente(pool, { notaId: request.params.id, produto: request.body.produto, login: request.usuario.login }), true));
 
+  // v95: lixeira — exclui a nota do Sankhya (sem conferência) para ela entrar de novo
+  app.delete("/api/estoque/notas/:id", { ...protegida, schema: { params: comId } },
+    (request, reply) => executar(reply, () => excluirNota(pool, { notaId: request.params.id, login: request.usuario.login }), true));
   app.post("/api/estoque/notas/importar", protegida, (request, reply) => executar(reply, () => importarNotasDoErp(pool), true));
 
   // v87: montar e desfazer a carga

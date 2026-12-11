@@ -12,8 +12,9 @@ import { produtoPorCodigo, enderecoPorId } from "./js/dados/estoque.js";
 import {
   notaPorId, volumesDoItem, cancelarPendente, importarNotasDoErp, volumesEntradaDaNota,
   buscarNotasNoServidor, buscarNotaNoServidor, cancelarPendenteNoServidor, importarNotasNoServidor, ouvirNotas,
-  montarCarga, desfazerCarga, montarCargaNoServidor, desfazerCargaNoServidor,
+  montarCarga, desfazerCarga, montarCargaNoServidor, desfazerCargaNoServidor, excluirNotaNoServidor,
 } from "./js/dados/recebimento.js";
+import { nomeDoTipoDeNota } from "./compartilhado/regras/integracao.js";
 import {
   statusDaNota, resumoDaNota, resumoDoItem, STATUS_CONFERENCIA, STATUS_DIVERGENCIA, STATUS_ARMAZENAMENTO, rotuloDaNota, TIPOS_DE_VOLUME,
   statusDaCarga, numeroDaCarga, MINIMO_NOTAS_NA_CARGA, ehDevolucao,
@@ -225,6 +226,24 @@ function lista(f, { linhas, contagens: c, rodape }) {
   </div>`;
 }
 
+// ---------- lixeira (v95) ----------
+// Só o gestor de estoque (é quem abre esta tela), só com servidor, só nota que veio do Sankhya, sem conferência e fora
+// de carga. A nota sai do WMS e entra de novo no próximo ciclo da integração, com o que estiver no Sankhya.
+const podeIrParaALixeira = (nota, s) => !!servidor && !!nota.nunota && !nota.carga && !nota.finalizada && s.conferencia === "aguardando";
+function modalLixeira(nota) {
+  tela.abrirModal(`<h2>Excluir ${esc(rotuloDaNota(nota))}?</h2>
+    <p class="ge-sub">A nota sai do WMS e o Sankhya volta a marcar como não importada. Em poucos segundos ela entra de novo, com o que estiver no Sankhya agora.</p>
+    <div class="m-act"><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-confirmarlixeira="${nota.id}">Excluir</button></div>`);
+}
+async function confirmarLixeira(id) {
+  const r = await excluirNotaNoServidor(servidor.sess, id);
+  tela.fecharModal();
+  if (!r.ok) return tela.toast(r.erro);
+  notaAberta = null; servidor.pedida = "";
+  tela.render();
+  tela.toast("Nota excluída: ela entra de novo do Sankhya em alguns segundos.");
+}
+
 // ---------- carga (v87) ----------
 // a nota pode ser marcada para entrar numa carga (o servidor confere de novo ao montar)
 const podeEntrarNaCarga = (n, s) => !ehDevolucao(n) && !n.finalizada && !n.carga && s.conferencia === "aguardando";
@@ -236,7 +255,7 @@ function linhaDaNota({ n, s, produtos }, naCarga = false) {
   return `<tr data-nota="${n.id}" class="${naCarga ? "ge-carga-nota" : ""}">
     <td class="ck">${marca}</td>
     <td><b class="ge-nf">${esc(n.numero)}</b></td><td>${esc(n.fornecedor.nome)} <small class="ge-cod">${n.fornecedor.codigo ?? ""}</small></td>
-    <td>${dataBr(n.data)}</td><td>${esc(n.tipo)}</td><td class="r">${produtos}</td>
+    <td>${dataBr(n.data)}</td><td>${esc(nomeDoTipoDeNota(n.tipo))}</td><td class="r">${produtos}</td>
     <td>${p.conferencia}</td><td>${p.divergencia}</td><td>${p.armazenamento}</td></tr>`;
 }
 // as notas da página; as de uma carga ficam debaixo de uma linha da carga (fechada: só a linha da carga)
@@ -276,14 +295,16 @@ function linhaDaCarga(carga, grupo) {
 // =====================================================================
 function detalhe(fonte) {
   const { nota } = fonte;
-  const p = pilulasDoStatus(statusDaNota(nota, fonte.conferencias));
+  const p0 = statusDaNota(nota, fonte.conferencias);
+  const p = pilulasDoStatus(p0);
   const itens = resumoDaNota(nota, fonte.conferencias);
   return `
   <div class="ge-head">
     <div>
       <button class="ge-voltar" data-voltarlista><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg> Entrada</button>
       <h1>${esc(rotuloDaNota(nota))}</h1>
-      <p class="ge-sub">${esc(nota.fornecedor.nome)}${nota.fornecedor.codigo != null ? ` · fornecedor ${nota.fornecedor.codigo}` : ""} · ${dataBr(nota.data)} · ${esc(nota.tipo)}${nota.carga ? ` · na carga <b>${numeroDaCarga(nota.carga)}</b>` : ""}</p>
+      <p class="ge-sub">${esc(nota.fornecedor.nome)}${nota.fornecedor.codigo != null ? ` · fornecedor ${nota.fornecedor.codigo}` : ""}${nota.nunota ? ` · NUNOTA ${nota.nunota}` : ""} · ${dataBr(nota.data)} · ${esc(nomeDoTipoDeNota(nota.tipo))}${nota.carga ? ` · na carga <b>${numeroDaCarga(nota.carga)}</b>` : ""}</p>
+      ${podeIrParaALixeira(nota, p0) ? `<button class="ge-link red" data-lixeiranota="${nota.id}">Excluir e importar de novo do Sankhya</button>` : ""}
     </div>
     <div class="ge-nota-st">
       <div><small>Conferência</small>${p.conferencia}</div>
@@ -361,6 +382,7 @@ export function cliqueEntrada(t, db) {
   if (t.dataset.desfazercarga) { modalDesfazerCarga(+t.dataset.desfazercarga); return true; }
   const fonte = fonteAberta(db);
   if (!fonte) return false;
+  if (t.dataset.lixeiranota) { modalLixeira(fonte.nota); return true; }
   if (t.dataset.conferido) { modalConferido(fonte, t.dataset.conferido); return true; }
   if (t.dataset.volumes) { modalVolumes(fonte, t.dataset.volumes); return true; }
   if (t.dataset.reimprimirvol) {
@@ -468,6 +490,7 @@ async function confirmarDesfazer(carga) {
 export function cliqueModalEntrada(t, db) {
   if (t.dataset.confirmarcarga !== undefined) { confirmarCarga(); return true; }
   if (t.dataset.confirmardesfazer) { confirmarDesfazer(+t.dataset.confirmardesfazer); return true; }
+  if (t.dataset.confirmarlixeira) { confirmarLixeira(+t.dataset.confirmarlixeira); return true; }
   const fonte = fonteAberta(db);
   if (!t.dataset.reimprimir || !fonte) return false;
   const produto = fonte.produto(t.dataset.reimprimir);

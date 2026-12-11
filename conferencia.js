@@ -390,7 +390,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
     if (cur && retirando) return lerNaRetirada(code, q);
 
     // código de pedido?
-    const num = (x) => x.trim().toUpperCase().replace(/^(PV|OP)-?/, "");
+    const num = (x) => x.trim().toUpperCase().replace(/^(PV|OP|RP)-?/, ""); // v95: RP = remessa de produção
     const pid = num(code.split("|")[0]);
     const ord = db.orders.find((o) => num(o.id) === pid);
     if (ord && (!cur || !produto(code))) {
@@ -399,7 +399,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
       if (cur === ord) { setMsg(`Pedido ${ord.id} já está aberto.`); return; }
     }
 
-    if (!cur && SERVIDOR && /^(PV|OP)-?\d/i.test(code)) {
+    if (!cur && SERVIDOR && /^(PV|OP|RP)-?\d/i.test(code)) {
       const id = code.split("|")[0].trim().toUpperCase();
       setMsg(`PEDIDO ${id} NÃO ESTÁ NA SUA FILA.`, "err"); beep(false); errLast("Pedido fora da sua fila", id); return;
     }

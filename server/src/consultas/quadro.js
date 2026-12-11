@@ -29,7 +29,8 @@ export async function quadroDaSeparacao(pool, setor) {
   const pedidos = (await pool.query(
     `SELECT p.id, p.cliente, p.cidade, p.prioridade, p.chegada, p.status, p.separador, u.nome AS separador_nome,
             p.inicio, p.designado_para, p.ordem_fila, p.rota, p.aguardando, p.lote, p.posicao_lote,
-            p.pedido_pai, p.parte_numero, p.partes_total, p.parte_ruas,
+            p.pedido_pai, p.parte_numero, p.partes_total, p.parte_ruas, p.acrescimo_de, p.nunota,
+            (p.aviso_sankhya IS NOT NULL)                                AS tem_aviso_sankhya,
             (coalesce(trim(p.observacao_pedido), '') <> '')              AS tem_observacao,
             count(i.*)::int                                              AS itens,
             count(i.*) FILTER (WHERE i.status <> 'pendente')::int        AS itens_feitos,

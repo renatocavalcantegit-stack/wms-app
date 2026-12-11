@@ -1,0 +1,91 @@
+// O cliente do Sankhya (v95): fala com o Gateway da Sankhya pelo OAuth (Client Credentials), do mesmo jeito que a
+// API comercial (C:/Apps/api-comercial-sankhya) já faz. A credencial vem SÓ do .env (nunca do git, nunca de log).
+//
+//   consultar(sql)            → linhas do DbExplorerSP.executeQuery (só SELECT; o resto é recusado aqui mesmo)
+//   salvarCabecalho(nunota, campos) → grava campos do cabeçalho (TGFCAB) pelo DatasetSP.save, como a tela do Sankhya
+const AUTH_PADRAO = "https://api.sankhya.com.br/authenticate";
+const SERVICO_PADRAO = "https://api.sankhya.com.br/gateway/v1/mge/service.sbr";
+
+export class ErroDoSankhya extends Error {}
+
+export const sankhyaConfigurado = (env = process.env) => !!(env.SANKHYA_CLIENT_ID && env.SANKHYA_CLIENT_SECRET && env.SANKHYA_X_TOKEN);
+
+// as linhas do DbExplorer vêm como listas; os nomes das colunas vêm em fieldsMetadata
+function linhasDaResposta(data) {
+  const corpo = data?.responseBody ?? data;
+  const linhas = corpo?.rows ?? [];
+  if (!Array.isArray(linhas) || !linhas.length || !Array.isArray(linhas[0])) return Array.isArray(linhas) ? linhas : [];
+  const nomes = (corpo?.fieldsMetadata ?? []).map((f, i) => f?.name ?? `CAMPO_${i + 1}`);
+  return linhas.map((l) => Object.fromEntries(l.map((v, i) => [nomes[i] ?? `CAMPO_${i + 1}`, v])));
+}
+
+export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 } = {}) {
+  if (!sankhyaConfigurado(env)) throw new ErroDoSankhya("Credencial do Sankhya ausente no .env.");
+  let credencial = null, validaAte = 0, pedindo = null;
+
+  async function chamarHttp(url, opcoes) {
+    try {
+      return await fetch(url, { ...opcoes, signal: AbortSignal.timeout(tempoLimiteMs) });
+    } catch (e) {
+      throw new ErroDoSankhya(`Sankhya fora do ar ou lento (${e.name === "TimeoutError" ? "tempo esgotado" : "sem conexão"}).`);
+    }
+  }
+  async function lerJson(resposta, oQue) {
+    const texto = await resposta.text();
+    try { return texto ? JSON.parse(texto) : null; } catch { throw new ErroDoSankhya(`Resposta inválida do Sankhya (${oQue}).`); }
+  }
+
+  async function autenticar() {
+    if (credencial && validaAte > Date.now() + 30_000) return credencial;
+    if (pedindo) return pedindo;
+    pedindo = (async () => {
+      const resposta = await chamarHttp(env.SANKHYA_AUTH_URL || AUTH_PADRAO, {
+        method: "POST",
+        headers: { "X-Token": env.SANKHYA_X_TOKEN, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "client_credentials", client_id: env.SANKHYA_CLIENT_ID, client_secret: env.SANKHYA_CLIENT_SECRET }),
+      });
+      const data = await lerJson(resposta, "login");
+      if (!resposta.ok || !data?.access_token) throw new ErroDoSankhya(`O Sankhya recusou o login da integração (HTTP ${resposta.status}).`);
+      credencial = `Bearer ${data.access_token}`;
+      validaAte = Date.now() + (Number(data.expires_in) || 300) * 1000;
+      return credencial;
+    })();
+    try { return await pedindo; } finally { pedindo = null; }
+  }
+
+  async function servico(nome, corpo) {
+    const url = new URL(env.SANKHYA_SERVICE_URL || SERVICO_PADRAO);
+    url.searchParams.set("serviceName", nome);
+    url.searchParams.set("outputType", "json");
+    const resposta = await chamarHttp(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: await autenticar() },
+      body: JSON.stringify({ serviceName: nome, requestBody: corpo }),
+    });
+    const data = await lerJson(resposta, nome);
+    if (!resposta.ok || data?.status !== "1") {
+      if ([401, 403].includes(resposta.status)) { credencial = null; validaAte = 0; }
+      throw new ErroDoSankhya(`${nome}: ${data?.statusMessage || `HTTP ${resposta.status}`}`);
+    }
+    return data;
+  }
+
+  return {
+    async consultar(sql) {
+      const texto = String(sql).trim();
+      if (!/^(SELECT|WITH)\b/i.test(texto) || /;\s*\S/.test(texto)) throw new ErroDoSankhya("Só consultas (SELECT) passam pelo DbExplorer.");
+      return linhasDaResposta(await servico("DbExplorerSP.executeQuery", { sql: texto }));
+    },
+    // campos = { AD_DOTEO_IMPORTADO: "S", AD_DOTEO_DHIMPORT: "11/12/2026 17:15:03" }
+    async salvarCabecalho(nunota, campos) {
+      // o mesmo formato já usado e conferido no Sankhya (guia de pedidos): NUNOTA é o campo 0 e os valores vão a
+      // partir do índice 1, na ordem de "fields"
+      const nomes = Object.keys(campos);
+      const valores = Object.fromEntries(nomes.map((n, i) => [String(i + 1), campos[n] == null ? "" : String(campos[n])]));
+      await servico("DatasetSP.save", {
+        entityName: "CabecalhoNota", standAlone: false, fields: ["NUNOTA", ...nomes],
+        records: [{ pk: { NUNOTA: String(nunota) }, values: valores }],
+      });
+    },
+  };
+}

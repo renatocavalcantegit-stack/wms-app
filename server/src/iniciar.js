@@ -10,6 +10,9 @@
 import http from "node:http";
 import { conectar } from "./banco.js";
 import { criarServidor } from "./servidor.js";
+import { criarClienteSankhya, sankhyaConfigurado } from "./integracao/cliente-sankhya.js";
+import { criarFonteSankhya } from "./integracao/fonte-sankhya.js";
+import { criarIntegrador, INTERVALO_PADRAO_S } from "./integracao/integrador.js";
 import {
   lerCertificado, diasParaVencer, pedirCertificado, serveParaODominio, nomesDoCertificado, DOMINIO_PADRAO, RENOVAR_COM_DIAS,
 } from "./certificado.js";
@@ -17,7 +20,15 @@ import {
 const pool = conectar();
 const porta = Number(process.env.PORTA) || 3000;
 const certificado = process.env.SEM_HTTPS === "1" ? null : lerCertificado();
-const app = criarServidor({ pool, registrarLog: true, https: certificado });
+// v95: com a credencial do Sankhya no .env, o integrador roda a cada poucos segundos (só busca depois de ligado na tela)
+const integrador = sankhyaConfigurado() ? criarIntegrador({
+  pool, fonte: criarFonteSankhya(criarClienteSankhya()),
+  intervaloS: Math.max(2, Number(process.env.INTEGRACAO_INTERVALO_S) || INTERVALO_PADRAO_S),
+  log: (t) => console.log(t),
+}) : null;
+const app = criarServidor({ pool, registrarLog: true, https: certificado, integrador });
+integrador?.iniciar();
+if (!integrador) app.log.info("Sankhya sem credencial no .env: a integração fica desligada.");
 let redirecionador = null;
 
 if (!certificado) {
@@ -61,6 +72,7 @@ if (!certificado) {
 // Ctrl+C: fecha as conexões antes de sair
 process.on("SIGINT", async () => {
   redirecionador?.close();
+  await integrador?.parar();
   await app.close();
   await pool.end();
   process.exit(0);

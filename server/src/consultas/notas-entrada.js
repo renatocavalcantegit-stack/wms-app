@@ -24,11 +24,12 @@ export const POR_PAGINA = [10, 20, 30, 50];
 // nota: { id, numero, tipo, fornecedor: { codigo, nome }, data: "AAAA-MM-DD", finalizada, pedido, itens: [{ produto, qtd }] }
 // conferencias: [{ id, notaId, produto, qtd, docaId, dia, armazenado, cancelado, volumes: [códigos] }]
 export const COLUNAS_DA_NOTA = `n.id, n.numero, n.tipo, n.fornecedor_codigo, n.fornecedor_nome, to_char(n.data, 'YYYY-MM-DD') AS data,
-  n.finalizada, n.pedido, n.status_conferencia, n.status_divergencia, n.status_armazenamento, n.avisos, n.carga_id`;
+  n.finalizada, n.pedido, n.status_conferencia, n.status_divergencia, n.status_armazenamento, n.avisos, n.carga_id, n.nunota`;
 // v87: carga = o id da carga da nota (null = nota avulsa)
 export const notaDaLinha = (r, itens = []) => ({
   id: r.id, numero: r.numero, tipo: r.tipo, fornecedor: { codigo: r.fornecedor_codigo, nome: r.fornecedor_nome },
   data: r.data, finalizada: r.finalizada, pedido: r.pedido, itens, avisos: r.avisos, carga: r.carga_id ?? null,
+  nunota: r.nunota ?? null, // v95: a nota veio do Sankhya (compra ou produção): o gestor pode excluir para importar de novo
   status: { conferencia: r.status_conferencia, divergencia: r.status_divergencia, armazenamento: r.status_armazenamento },
 });
 
@@ -287,6 +288,30 @@ async function cadastrarProduto(c, p, notaId) {
   for (const e of p.embalagens) {
     await c.query("INSERT INTO embalagens (produto, codigo, descricao, qtd) VALUES ($1, $2, $3, $4)", [p.codigo, e.codigo, e.descricao, e.qtd]);
   }
+}
+
+// ---------- lixeira (v95) ----------
+// O gestor de estoque exclui uma nota que veio do Sankhya para ela entrar de novo (ex.: o comprador corrigiu o pedido).
+// Só enquanto ninguém conferiu nada nela e fora de carga. A nota sai do WMS e o Sankhya volta a marcar como NÃO
+// importada (AD_DOTEO_IMPORTADO = N): no próximo ciclo da integração ela entra de novo, com o que estiver lá.
+export const MSG_NOTA_NAO_EXCLUI = "SÓ DÁ PARA EXCLUIR NOTA DO SANKHYA AINDA SEM CONFERÊNCIA E FORA DE CARGA.";
+export async function excluirNota(pool, { notaId, login }) {
+  return emTransacao(pool, async (c) => {
+    const n = (await c.query("SELECT * FROM notas_entrada WHERE id = $1 FOR UPDATE", [notaId])).rows[0];
+    if (!n) throw new ErroDaNota(MSG_NOTA_NAO_ENCONTRADA, 404);
+    const conferida = (await c.query(
+      "SELECT EXISTS (SELECT 1 FROM recebimentos WHERE nota_id = $1) OR EXISTS (SELECT 1 FROM volumes_entrada WHERE nota_id = $1) AS sim", [notaId],
+    )).rows[0].sim;
+    if (!n.nunota || n.status_conferencia !== "aguardando" || n.carga_id || conferida) throw new ErroDaNota(MSG_NOTA_NAO_EXCLUI);
+    await c.query("UPDATE produtos SET cadastrado_por_nota = NULL WHERE cadastrado_por_nota = $1", [notaId]);
+    await c.query("DELETE FROM notas_entrada WHERE id = $1", [notaId]); // os itens saem junto (ON DELETE CASCADE)
+    await c.query("DELETE FROM integracao_documentos WHERE nunota = $1", [n.nunota]);
+    await c.query("INSERT INTO integracao_escritas (nunota, campos) VALUES ($1, $2)", [n.nunota, JSON.stringify({ AD_DOTEO_IMPORTADO: "N", AD_DOTEO_SITUACAO: "" })]);
+    const nome = n.tipo === "Produção" ? "Nota de produção" : "Nota de compra";
+    await c.query("INSERT INTO integracao_registros (tipo, documento, nunota, mensagem) VALUES ('lixeira', $1, $2, $3)",
+      [`${n.tipo === "Produção" ? "PROD" : "NF"} ${n.numero}`, n.nunota, `${nome} ${n.numero} excluída por ${login}: entra de novo do Sankhya no próximo ciclo.`]);
+    return { ok: true, nunota: n.nunota };
+  });
 }
 
 // ---------- saldo × histórico ----------
