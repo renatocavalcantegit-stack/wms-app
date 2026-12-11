@@ -1,6 +1,6 @@
 // Service worker: mantém o app funcionando offline.
-const CACHE = "wms-bb-v91";
-const V = "?v=91";
+const CACHE = "wms-bb-v92";
+const V = "?v=92";
 const ASSETS = ["./", "index.html", "conferencia.html", "gestao.html", "montagem.html", "gestao.css" + V, "gestao.js" + V, "styles.css" + V, "app.js" + V, "conferencia.css" + V, "conferencia.js" + V, "etiqueta.css" + V, "vendor/qrcode.js" + V,
   "estoque.html", "gestao-estoque.html", "estoque.css" + V, "estoque.js" + V, "gestao-estoque.css" + V, "gestao-estoque.js" + V, "etiqueta-recebimento.css" + V,
   // módulos importados pelas telas (o import não leva ?v; o service worker busca sempre a versão nova na rede)
@@ -14,7 +14,7 @@ const ASSETS = ["./", "index.html", "conferencia.html", "gestao.html", "montagem
   "gestao-ocorrencias.js", "js/dados/ocorrencias.js", "js/dados/embarque.js", "compartilhado/regras/ocorrencias.js", "compartilhado/regras/observacao.js", "js/dados/observacao.js", "js/ui-observacao.js", "compartilhado/regras/quantidade.js", "js/dados/fila.js", "js/dados/armazenamento.js", "js/dados/recepcao.js", "js/dados/recepcao-lista.js", "js/dados/recepcao-volumes.js", "js/dados/enderecos-coletor.js", "js/dados/transferencia.js", "js/dados/impressoras.js", "compartilhado/regras/impressoras.js", "gestao-impressoras.js", "gestao-ordem.js", "js/dados/ordem-separacao.js", "compartilhado/regras/ordem-separacao.js", "compartilhado/regras/baixa-separacao.js", "js/sincronizacao.js", "modo.json",
   "gestao-ao-vivo.js", "js/dados/painel.js", "compartilhado/regras/painel.js", "compartilhado/regras/juntar-pedidos.js", "compartilhado/regras/aguardando.js", "compartilhado/regras/distribuicao.js",
   "js/sair.js", "js/dados/quadro.js", "gestao-separacao-real.js", "gestao-conferencia-real.js", "gestao-dispositivos.js", "compartilhado/regras/login-unico.js", "compartilhado/regras/fila-do-separador.js", "compartilhado/regras/fila-do-conferente.js", "compartilhado/regras/partes-da-conferencia.js",
-  "manifest.json", "assets/logo.png", "assets/icon.svg", "assets/icon-180.png", "assets/icon-192.png", "assets/icon-512.png"];
+  "manifest.json", "assets/logo.png", "assets/logo-doteo.svg", "assets/icon.svg", "assets/icon-180.png", "assets/icon-192.png", "assets/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

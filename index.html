@@ -7,22 +7,22 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="WMS BB">
-  <title>WMS Beach Bike</title>
+  <meta name="apple-mobile-web-app-title" content="Doteo WMS">
+  <title>Doteo WMS</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/icon-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=91">
+  <link rel="stylesheet" href="styles.css?v=92">
 </head>
 <body>
 
   <!-- ===== LOGIN ===== -->
   <section id="viewLogin" class="view login" hidden>
     <div class="login-box">
-      <img src="assets/logo.png" alt="Beach Bike Atacado" class="login-logo">
+      <div class="login-logo"><img src="assets/icon.svg" alt=""><img src="assets/logo-doteo.svg" alt="doteo."><small>Beach Bike Atacado</small></div>
       <p class="login-tag">WMS · Operação</p>
       <form id="loginForm" class="login-form">
         <label class="field">
@@ -55,7 +55,7 @@
   <!-- ===== ESCOLHA DO SETOR (separador / conferente) ===== -->
   <section id="viewSetor" class="view sx" hidden>
     <div class="sx-box">
-      <img src="assets/logo.png" alt="Beach Bike Atacado" class="sx-logo">
+      <span class="sx-logo"><img src="assets/logo-doteo.svg" alt="doteo."><small>Beach Bike Atacado</small></span>
       <p class="hello-kicker" id="sxHello"></p>
       <h1 class="hello-title">Onde você vai atuar agora?</h1>
       <div class="sx-opts">
@@ -79,7 +79,7 @@
   <!-- ===== HOME / PEDIDOS ===== -->
   <section id="viewHome" class="view" hidden>
     <header class="appbar">
-      <img src="assets/logo.png" alt="Beach Bike Atacado" class="appbar-logo">
+      <span class="appbar-logo"><img src="assets/logo-doteo.svg" alt="doteo."><small>Beach Bike Atacado</small></span>
       <button id="setorChip" class="setor-chip" aria-label="Trocar setor"><i></i><span id="setorChipT"></span><svg viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg></button>
       <button id="btnMenu" class="icon-btn menu-btn" aria-label="Menu">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
@@ -245,7 +245,7 @@
   <!-- ===== EMBARQUE · CARGAS ===== -->
   <section id="viewEmbHome" class="view" hidden>
     <header class="appbar">
-      <img src="assets/logo.png" alt="Beach Bike Atacado" class="appbar-logo">
+      <span class="appbar-logo"><img src="assets/logo-doteo.svg" alt="doteo."><small>Beach Bike Atacado</small></span>
       <button class="icon-btn menu-btn" aria-label="Menu">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
       </button>
@@ -491,7 +491,7 @@
     <button id="menuSetorBtn" class="btn primary block" hidden>Trocar setor</button>
     <button id="menuReset" class="btn ghost block">Reiniciar dados de demonstração</button>
     <button id="menuLogout" class="btn ghost block">Sair</button>
-    <p class="login-foot">WMS Beach Bike · MVP v0.1</p>
+    <p class="login-foot">Doteo WMS · MVP v0.1</p>
   </div>
 
   <!-- câmera -->
@@ -503,6 +503,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=91"></script>
+  <script type="module" src="app.js?v=92"></script>
 </body>
 </html>

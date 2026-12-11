@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 4 330 104" width="660" height="208">
+  <title>doteo.</title>
+  <g fill="none" stroke="#12161F" stroke-width="12">
+    <circle cx="40" cy="72" r="22"/>
+    <path d="M62 14V100"/>
+    <circle cx="106" cy="72" r="22"/>
+    <path d="M152 28V86Q152 94 160 94H170M140 50H170"/>
+    <path d="M182 72H226A22 22 0 1 0 219.6 87.6"/>
+    <circle cx="270" cy="72" r="22"/>
+  </g>
+  <circle cx="313" cy="93" r="9" fill="#FF5B3A"/>
+</svg>
