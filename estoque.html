@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#F5F5F7">
+  <meta name="theme-color" content="#ffffff">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <title>WMS Beach Bike · Estoque</title>
+  <title>Doteo WMS · Estoque</title>
   <script>
     try { var s = JSON.parse(localStorage.getItem("wms-bb-session")); if (!s || s.perfil !== "estq") location.replace("./"); }
     catch (e) { location.replace("./"); }
@@ -17,16 +17,16 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=91">
-  <link rel="stylesheet" href="estoque.css?v=91">
-  <link rel="stylesheet" href="etiqueta-recebimento.css?v=91">
+  <link rel="stylesheet" href="styles.css?v=92">
+  <link rel="stylesheet" href="estoque.css?v=92">
+  <link rel="stylesheet" href="etiqueta-recebimento.css?v=92">
 </head>
 <body class="es">
 
   <!-- ===== MENU (mesma organização do documento do estoquista) ===== -->
   <section id="viewEstHome" class="view" hidden>
     <header class="appbar">
-      <img src="assets/logo.png" alt="Beach Bike Atacado" class="appbar-logo">
+      <span class="appbar-logo"><img src="assets/logo-doteo.svg" alt="doteo."><small>Beach Bike Atacado</small></span>
       <button id="btnMenu" class="icon-btn menu-btn" aria-label="Menu">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
       </button>
@@ -317,7 +317,7 @@
     <div><p class="sheet-title" id="menuName"></p><p class="muted">Perfil: <span id="menuPerfil"></span></p></div>
     <button id="menuReset" class="btn ghost block">Reiniciar dados de demonstração</button>
     <button id="menuLogout" class="btn ghost block">Sair</button>
-    <p class="login-foot">WMS Beach Bike · MVP</p>
+    <p class="login-foot">Doteo WMS · MVP</p>
   </div>
 
   <!-- câmera -->
@@ -332,7 +332,7 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script src="vendor/qrcode.js?v=91"></script>
-  <script type="module" src="estoque.js?v=91"></script>
+  <script src="vendor/qrcode.js?v=92"></script>
+  <script type="module" src="estoque.js?v=92"></script>
 </body>
 </html>

@@ -1,5 +1,11 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#E10600"/>
-  <rect x="150" y="96" width="44" height="230" rx="8" fill="#fff"/>
-  <circle cx="276" cy="318" r="104" fill="none" stroke="#fff" stroke-width="44"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>doteo.</title>
+  <rect width="512" height="512" rx="116" fill="#12161F"/>
+  <g transform="translate(107 88) scale(2.9)">
+    <g fill="none" stroke="#FFFFFF" stroke-width="12">
+      <circle cx="40" cy="72" r="22"/>
+      <path d="M62 14V100"/>
+    </g>
+    <circle cx="82" cy="93" r="9" fill="#FF5B3A"/>
+  </g>
 </svg>
