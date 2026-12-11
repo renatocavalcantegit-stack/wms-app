@@ -1,8 +1,8 @@
-// O CERTIFICADO HTTPS do servidor (v88): o "documento" que prova que wms.renatoflow.com.br é nosso.
+// O CERTIFICADO HTTPS do servidor (v88): o "documento" que prova que wms.doteo.com.br é nosso.
 //
 // Como funciona (Let's Encrypt, validação pelo DNS, "dns-01"):
 //   1) pedimos ao Let's Encrypt um certificado para o nome;
-//   2) ele responde com um desafio: "escreva este texto no DNS, em _acme-challenge.wms.renatoflow.com.br";
+//   2) ele responde com um desafio: "escreva este texto no DNS, em _acme-challenge.wms.doteo.com.br";
 //   3) o servidor escreve esse registro TXT na Cloudflare (com o token que SÓ edita o DNS do domínio);
 //   4) o Let's Encrypt lê o DNS, confere o texto e entrega o certificado (vale 90 dias);
 //   5) o servidor apaga o registro TXT.
@@ -18,7 +18,7 @@ import acme from "acme-client";
 
 export const PASTA = new URL("../certificado/", import.meta.url);
 const arquivo = (nome) => new URL(nome, PASTA);
-export const DOMINIO_PADRAO = "wms.renatoflow.com.br";
+export const DOMINIO_PADRAO = "wms.doteo.com.br";
 // renova quando faltar isto para vencer (o Let's Encrypt recomenda renovar com 30 dias de folga)
 export const RENOVAR_COM_DIAS = 30;
 
@@ -33,6 +33,10 @@ export function diasParaVencer(cert, agora = new Date()) {
   const { notAfter } = acme.crypto.readCertificateInfo(cert);
   return Math.floor((notAfter.getTime() - agora.getTime()) / 86_400_000);
 }
+// o certificado serve para este endereço? (na troca de domínio, o certificado antigo continua válido, mas com o
+// nome antigo: o navegador recusaria. Quem chama pede um novo.) nomes = os nomes do certificado.
+export const serveParaODominio = (nomes, dominio) => (nomes || []).includes(dominio);
+export const nomesDoCertificado = (cert) => acme.crypto.readCertificateInfo(cert).domains.altNames;
 // para mostrar no terminal: o nome e até quando vale
 export function resumoDoCertificado(cert) {
   const info = acme.crypto.readCertificateInfo(cert);
@@ -49,7 +53,7 @@ async function cloudflare(token, caminho, opcoes = {}) {
   if (!corpo.success) throw new Error(`Cloudflare recusou: ${JSON.stringify(corpo.errors)}`);
   return corpo.result;
 }
-// a "zona" do domínio: wms.renatoflow.com.br → renatoflow.com.br (a que o token enxerga)
+// a "zona" do domínio: wms.doteo.com.br → doteo.com.br (a que o token enxerga)
 async function zonaDo(token, dominio) {
   const zonas = await cloudflare(token, "/zones");
   const zona = zonas.find((z) => dominio === z.name || dominio.endsWith(`.${z.name}`));

@@ -107,20 +107,24 @@ Abra http://localhost:3000 no navegador para usar o app **com o servidor**: o lo
 no servidor e cada ação da separação vai para o banco. A linha embaixo do nome mostra o envio
 ("Tudo enviado", "Enviando…", "Sem rede há X min · N a enviar").
 
-### HTTPS (v88): https://wms.renatoflow.com.br
+### HTTPS (v88): https://wms.doteo.com.br
 
 Sem HTTPS (em `http://192.168.1.50:3000`) o Chrome **não** trata o WMS como app seguro: não oferece "Instalar app",
 não abre em tela cheia e o **service worker não funciona** (recarregar sem Wi-Fi mostra o "sem internet" do Chrome).
 
 Como ficou:
-- **Endereço:** `wms.renatoflow.com.br`, registro A na **Cloudflare** apontando para `192.168.1.50`, "DNS only"
+- **Endereço:** `wms.doteo.com.br`, registro A na **Cloudflare** apontando para `192.168.1.50`, "DNS only"
   (nuvem cinza). O roteador resolve esse nome normalmente (conferido: não bloqueia nome público com IP interno).
 - **Certificado:** gratuito do **Let's Encrypt**, validado pelo DNS (`src/certificado.js`): o servidor escreve um
   registro TXT temporário (`_acme-challenge.wms...`) na Cloudflare, o Let's Encrypt confere e o registro é apagado.
   O servidor **não** fica aberto para a internet. Vale 90 dias.
-- **Token:** `CLOUDFLARE_TOKEN` no `.env`, um token que **só edita o DNS** de `renatoflow.com.br`
+- **Token:** `CLOUDFLARE_TOKEN` no `.env`, um token que **só edita o DNS** de `doteo.com.br`
   (nunca no chat nem no GitHub).
 - **Arquivos:** `server/certificado/` (fora do git: tem a chave secreta do servidor).
+- **Troca de domínio (dez/2026):** o WMS passou a usar só o `doteo.com.br` (`wms.doteo.com.br` e `demo.doteo.com.br`).
+  Ao ligar, se o certificado guardado for de outro nome, o servidor pede um novo na hora (`serveParaODominio`).
+  O app instalado no coletor pertence ao endereço: antes de trocar, a fila de cada coletor precisa estar vazia;
+  depois, instalar o app de novo no endereço novo. O banco não muda.
 
 Pedir o certificado (uma vez; depois o servidor renova sozinho):
 
@@ -130,7 +134,7 @@ npm run certificado              # o de verdade
 ```
 
 Com o certificado na pasta, o `npm run iniciar` liga:
-- **porta 443** (`PORTA_HTTPS`): o app em `https://wms.renatoflow.com.br`;
+- **porta 443** (`PORTA_HTTPS`): o app em `https://wms.doteo.com.br`;
 - **porta 3000** (`PORTA`): só redireciona quem abrir o endereço antigo para o novo;
 - **renovação automática:** ao ligar e a cada 24 h confere a validade; faltando menos de 30 dias, pede outro e troca
   sem desligar. Se falhar, registra o erro no log e tenta no dia seguinte.

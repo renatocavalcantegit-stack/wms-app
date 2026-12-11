@@ -1,16 +1,17 @@
 // Liga o servidor do WMS. Uso: npm run iniciar (ou npm run dev, que reinicia ao salvar um arquivo)
 //
 // Com certificado (server/certificado/, criado por "npm run certificado"), o servidor fala HTTPS (v88):
-//   porta 443  → o app, em https://wms.renatoflow.com.br
+//   porta 443  → o app, em https://wms.doteo.com.br
 //   porta 3000 → só manda quem chegou pelo endereço antigo para o endereço novo (redirecionamento)
 //   1 vez por dia confere a validade e renova sozinho quando faltar menos de 30 dias, sem desligar.
+//   Se o certificado guardado for de outro endereço (troca de domínio), pede um novo logo ao ligar.
 // Sem certificado, funciona como antes: HTTP na porta 3000.
 // SEM_HTTPS=1 ignora o certificado (ex.: um segundo servidor de teste no mesmo PC, que não pode usar a porta 443).
 import http from "node:http";
 import { conectar } from "./banco.js";
 import { criarServidor } from "./servidor.js";
 import {
-  lerCertificado, diasParaVencer, pedirCertificado, DOMINIO_PADRAO, RENOVAR_COM_DIAS,
+  lerCertificado, diasParaVencer, pedirCertificado, serveParaODominio, nomesDoCertificado, DOMINIO_PADRAO, RENOVAR_COM_DIAS,
 } from "./certificado.js";
 
 const pool = conectar();
@@ -38,9 +39,11 @@ if (!certificado) {
   async function conferirValidade() {
     const atual = lerCertificado();
     const dias = diasParaVencer(atual.cert);
-    if (dias >= RENOVAR_COM_DIAS) return app.log.info(`Certificado vale por mais ${dias} dias.`);
+    // troca de domínio: o certificado guardado é de outro nome → pede um novo na hora, mesmo dentro da validade
+    const doNome = serveParaODominio(nomesDoCertificado(atual.cert), dominio);
+    if (doNome && dias >= RENOVAR_COM_DIAS) return app.log.info(`Certificado vale por mais ${dias} dias.`);
     try {
-      app.log.info(`Certificado vence em ${dias} dias: renovando…`);
+      app.log.info(doNome ? `Certificado vence em ${dias} dias: renovando…` : `Certificado não é de ${dominio}: pedindo um novo…`);
       const novo = await pedirCertificado({
         dominio, token: process.env.CLOUDFLARE_TOKEN, avisar: (t) => app.log.info(t),
       });
