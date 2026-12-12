@@ -12,6 +12,8 @@ const ENV = resolve(import.meta.dirname, "..", "server", ".env");
 test.skip(!existsSync(ENV), "sem server/.env: este teste precisa do banco");
 
 let pool, servidor, endereco;
+// v96: o coletor tem tela de toque (no coletor a pessoa separa; no computador do posto, confere)
+test.use({ hasTouch: true });
 test.beforeAll(async () => {
   process.loadEnvFile(ENV);
   const { prepararBancoDeTeste } = await import("../server/testes/banco-de-teste.js");
@@ -32,14 +34,13 @@ test("sem rede no meio da separação: o coletor termina o pedido e a fila vai p
   const { USERS } = await import("../js/sessao.js");
   const separador = USERS.find((u) => u.perfil === "sep");
 
-  // login no servidor (o PIN é conferido lá) e setor Expedição
+  // login no servidor (o PIN é conferido lá): entra no setor padrão (Expedição)
   await page.goto(`${endereco}/`);
   await page.locator("#loginName").fill(separador.login);
   await page.locator("#loginPin").fill(separador.pin);
   await page.locator("#loginForm button[type=submit]").click();
-  await page.locator('[data-setor="exp"]').click();
+  await expect(page.locator("#viewHome .sinc-estado")).toBeVisible(); // espera o login terminar
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("wms-bb-session")).token)).toBeTruthy();
-  await expect(page.locator("#viewHome .sinc-estado")).toBeVisible();
 
   // começa o pedido com rede: o servidor fica sabendo na hora
   await abrirPedidoNoColetor(page, "PV-10421");

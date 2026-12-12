@@ -185,6 +185,13 @@ function colunaDaCaixa(caixa) {
   </section>`;
 }
 
+// v96: o conferente que entrou num coletor aparece aqui com a marca "conferente"; quem foi para a conferência
+// (computador do posto) e ainda tem pedido nesta fila, com a marca "na conferência" (o coordenador tira os pedidos dele)
+function papelNaColuna(sep) {
+  return (sep.perfil === "conf" ? `<span class="gq-papel" title="Conferente separando no coletor">conferente</span>` : "")
+    + (sep.operacao === "conf" ? `<span class="gq-papel fora" title="Está conferindo no computador do posto">na conferência</span>` : "");
+}
+
 function colunaDoSeparador(sep, fila, n) {
   const sit = situacaoNoQuadro(sep, fila, agora());
   const [cls, rotulo] = SITUACAO[sit];
@@ -196,7 +203,7 @@ function colunaDoSeparador(sep, fila, n) {
     <header class="col-head">
       <div class="person">
         <span class="avatar" style="--av:${AV[n % AV.length]}">${esc(iniciais(sep.nome))}</span>
-        <div class="person-n"><div class="ch-row"><h3>${esc(sep.nome)}</h3></div><span class="st ${cls}"><i></i>${rotulo}${contato}</span></div>
+        <div class="person-n"><div class="ch-row"><h3>${esc(sep.nome)}</h3>${papelNaColuna(sep)}</div><span class="st ${cls}"><i></i>${rotulo}${contato}</span></div>
       </div>
       <div class="metrics">
         <div><b>${fila.reduce((t, u) => t + u.pedidos.length, 0)}</b><small>pedidos</small></div>

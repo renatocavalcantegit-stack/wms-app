@@ -13,6 +13,7 @@ import { telaAoVivo, ligarAoVivo } from "./gestao-ao-vivo.js";
 import { ligarQuadroReal, desenhar as desenharQuadroReal, resumoDoQuadroReal, textoDaBusca } from "./gestao-separacao-real.js";
 import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDaConferenciaReal, textoDaBuscaDaConferencia } from "./gestao-conferencia-real.js";
 import { abrirDispositivos } from "./gestao-dispositivos.js";
+import { abrirEquipe } from "./gestao-equipe.js";
 import { ordemDaDemonstracao } from "./js/dados/ordem-separacao.js";
 import { criarComparador } from "./compartilhado/regras/ordem-separacao.js";
 import { marcaDaObservacao, secaoDaObservacao } from "./js/ui-observacao.js";
@@ -1639,8 +1640,10 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   $("#userBtn").addEventListener("click", () => {
     // Dispositivos (Fase 1e, só com o servidor): desconectar o coletor perdido ou quebrado (login único)
     openModal(`<h2>${esc(sess.nome)}</h2><p>Perfil: ${PERFIS[sess.perfil]}</p>
-      <div class="m-act">${quadroReal ? `<button class="btn ghost" id="mDisp">Dispositivos</button>` : ""}<button class="btn ghost" id="mReset">Reiniciar ${quadroReal ? "simulação" : "dados de demonstração"}</button><button class="btn primary" id="mOut">Sair</button></div>`);
+      <div class="m-act">${quadroReal && !MONT ? `<button class="btn ghost" id="mEquipe">Equipe</button>` : ""}${quadroReal ? `<button class="btn ghost" id="mDisp">Dispositivos</button>` : ""}<button class="btn ghost" id="mReset">Reiniciar ${quadroReal ? "simulação" : "dados de demonstração"}</button><button class="btn primary" id="mOut">Sair</button></div>`);
     if (quadroReal) $("#mDisp").onclick = () => abrirDispositivos({ sess, abrirJanela: openModal, toast });
+    // v96: Equipe (cadastro de usuários): o gestor de expedição cadastra todos os tipos
+    if (quadroReal && !MONT) $("#mEquipe").onclick = () => abrirEquipe({ sess, abrirJanela: openModal, fecharJanela: closeModal, toast });
     $("#mReset").onclick = () => { seed(); closeModal(); closeDrawer(); render(true); toast("Cenário de demonstração reiniciado"); };
     // com o servidor, a sessão termina lá também (sem rede, sai do computador do mesmo jeito: o coordenador não tem login único)
     $("#mOut").onclick = async () => { await sairNoServidor(sess); logout(); location.replace("./"); };

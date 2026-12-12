@@ -104,7 +104,8 @@ export function rotasDoEstoque(app, { pool, exigirLogin, tempoReal }) {
   app.get("/api/recepcao/notas", doColetor, (request) => notasParaOColetor(pool, request.usuario.login));
   // v91: o separador também usa a lista enxuta (confere o QR do endereço e da doca sem ler o estoque inteiro)
   async function exigirEstoquistaOuSeparador(request, reply) {
-    if (!["estq", "sep"].includes(request.usuario.perfil)) return reply.code(403).send({ erro: "Só o estoquista e o separador usam a lista de endereços." });
+    if (!["estq", "sep", "conf"].includes(request.usuario.perfil)) // v96: o conferente também separa no coletor
+      return reply.code(403).send({ erro: "Só o estoquista e o separador usam a lista de endereços." });
   }
   app.get("/api/recepcao/enderecos", { preHandler: [exigirLogin, exigirEstoquistaOuSeparador] }, () => enderecosParaOColetor(pool));
   app.get("/api/recepcao/sugeridos", {

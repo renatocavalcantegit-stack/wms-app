@@ -1,5 +1,6 @@
 // SQL do painel "Ao vivo" da Gestão (Fase 1c): andamento dos pedidos, contato dos separadores
 // e as ações que o servidor recebeu mas não aplicou.
+import { SESSAO_ATUAL, naOperacao } from "./equipe.js";
 
 // Tudo o que a aba precisa numa consulta só da tela. setor = exp ou mont.
 // Devolve { agora, pedidos, separadores, naoAplicadas }.
@@ -27,12 +28,15 @@ export async function painelDaSeparacao(pool, setor) {
 
   // separadores ativos: último contato (o mais recente entre as sessões dele) e a última ação feita no coletor
   const separadores = (await pool.query(
-    `SELECT u.login, u.nome,
+    `SELECT u.login, u.nome, u.perfil,
             (SELECT max(s.ultimo_contato) FROM sessoes s WHERE s.login = u.login) AS ultimo_contato,
-            (SELECT max(a.feita_em) FROM acoes_recebidas a WHERE a.login = u.login) AS ultima_acao
+            (SELECT max(x.feita_em) FROM acoes_recebidas x WHERE x.login = u.login) AS ultima_acao
        FROM usuarios u
-      WHERE u.perfil = 'sep' AND u.ativo
+       LEFT JOIN ${SESSAO_ATUAL} a ON a.login = u.login
+      WHERE ${naOperacao("sep", `EXISTS (SELECT 1 FROM pedidos x WHERE x.setor = $1 AND x.status NOT IN ('concluido', 'cancelado')
+                                          AND (x.designado_para = u.login OR x.separador = u.login))`)}
       ORDER BY u.nome`,
+    [setor],
   )).rows;
 
   // conflitos e recusas que o coordenador ainda não marcou como vistos (as mais novas primeiro)

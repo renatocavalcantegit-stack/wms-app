@@ -115,9 +115,9 @@ test("o canal de tempo real avisa a Gestão do contato e das ações", async () 
   try {
     const sep = await entrarComo("sep");
     await sincronizar(sep, []);
-    // o login avisa a tela de Dispositivos; o batimento avisa o contato
-    assert.deepEqual(avisos.map((a) => a.evento), ["dispositivos", "contato"]);
-    assert.equal(avisos[1].dados.login, usuario("sep").login);
+    // o login avisa a tela de Dispositivos e o quadro (v96: a pessoa aparece na coluna da operação); o batimento avisa o contato
+    assert.deepEqual(avisos.map((a) => a.evento), ["dispositivos", "quadro", "contato"]);
+    assert.equal(avisos[2].dados.login, usuario("sep").login);
   } finally {
     app.tempoReal.avisar = original;
   }

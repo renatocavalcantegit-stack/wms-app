@@ -25,6 +25,7 @@ import {
   FILTROS_MOVIMENTACAO, iniciarMovimentacao, telaMovimentacao, cliqueMovimentacao, cliqueModalMovimentacao, enviarModalMovimentacao, ligarMovimentacaoNoServidor,
 } from "./gestao-movimentacao.js";
 import { iniciarOrdem, telaOrdem, cliqueOrdem, mudancaOrdem, ligarOrdemNoServidor, sairDaOrdem } from "./gestao-ordem.js";
+import { abrirEquipe } from "./gestao-equipe.js"; // v96: cadastro dos estoquistas
 import { iniciarIntegracao, telaIntegracao, cliqueIntegracao, cliqueModalIntegracao, mudancaIntegracao, ligarIntegracaoNoServidor, sairDaIntegracao } from "./gestao-integracao.js";
 import { iniciarImpressoras, telaImpressoras, cliqueImpressoras, cliqueModalImpressoras, enviarModalImpressoras, ligarImpressorasNoServidor, escolherImpressora } from "./gestao-impressoras.js";
 import {
@@ -701,10 +702,12 @@ async function enviarModal(ev) {
 new MutationObserver(() => { if ($("#modal").hidden) $("#modal").classList.remove("wide"); }).observe($("#modal"), { attributes: true, attributeFilter: ["hidden"] });
 
 // usuário: sair ou reiniciar a demonstração
+// v96: com o servidor, a Equipe (o gestor de estoque cadastra os estoquistas)
 $("#userBtn").addEventListener("click", () => abrirModal(`<h2>${esc(sess.nome)}</h2><p>Perfil: ${PERFIS[sess.perfil]}</p>
-  <div class="m-act"><button class="btn ghost" id="btReset">Reiniciar demonstração</button><button class="btn primary" id="btSair">Sair</button></div>`));
+  <div class="m-act">${comServidor ? `<button class="btn ghost" id="btEquipe">Equipe</button>` : ""}<button class="btn ghost" id="btReset">Reiniciar demonstração</button><button class="btn primary" id="btSair">Sair</button></div>`));
 $("#modal").addEventListener("click", (ev) => {
   if (ev.target.id === "btSair") { logout(); location.replace("./"); }
+  if (ev.target.id === "btEquipe") abrirEquipe({ sess, abrirJanela: abrirModal, fecharJanela: fecharModal, toast });
   if (ev.target.id === "btReset") { reiniciarDemonstracao(); selecionados.clear(); fecharModal(); fecharProduto(); render(); toast("Demonstração reiniciada"); }
 });
 

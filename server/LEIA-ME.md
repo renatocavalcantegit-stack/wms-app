@@ -42,6 +42,7 @@ db/migracoes/002_...sql     mudanças depois da 001: 002 quantidade quebrada · 
                             · 021 abastecimento (mínimo/máximo, tarefas e origens) e inventário rotativo (v93)
                             · 022 cadastro: seta da etiqueta do endereço, número automático do endereço, quem mudou o checkout (v94)
                             · 023 integração com o Sankhya: dados do Sankhya no pedido, linhas de origem, estado, fila e histórico (v95)
+                            · 024 equipe: setor padrão e usuário sem PIN; operação da sessão (coletor separa, posto confere) (v96)
 db/migrar.js                cria o banco e aplica os .sql de db/migracoes/ que ainda não rodaram
 db/semear.js                apaga e carrega a demonstração (os mesmos js/demo-*.js do app). Pelo terminal, sem pedidos
                             na conferência (o teste operacional começa na Separação); os testes carregam também os já separados
@@ -297,6 +298,9 @@ npm test
 | `DELETE /api/estoque/notas/:id` | gestor de estoque | (v95) **Lixeira**: exclui a nota do Sankhya ainda sem conferência e fora de carga; ela entra de novo no próximo ciclo |
 | `GET /api/integracao` | gestor de estoque, coordenadores | (v95) a situação da integração: ligada, marco, último ciclo, contagens, fila de gravações e os 200 registros mais recentes (`?tipo=`) |
 | `POST /api/integracao/ligar` · `/desligar` · `/sincronizar` | gestor de estoque, coordenadores | (v95) ligar (guarda o marco), desligar e "Sincronizar agora" (roda um ciclo e devolve o resumo) |
+| `GET /api/equipe` | gestor de expedição (todos), gestor de estoque (só estoquistas) | (v96) `{ perfis, usuarios }`: o cadastro, com `temPin` (o PIN nunca sai) e onde cada um está agora (`operacao`, `setor`) |
+| `POST /api/equipe` · `PUT /api/equipe/:login` | os mesmos | (v96) cadastra `{ login, nome, perfil, setorPadrao, pin? }` · altera `{ nome, perfil, setorPadrao, ativo }` (desativar ou mudar o tipo encerra as sessões) |
+| `POST /api/equipe/:login/pin` | os mesmos | (v96) `{ pin }` (4 a 6 números): define ou troca o PIN; só o hash fica guardado |
 | `POST /api/estoque/notas/importar` | gestor de estoque | "Buscar notas do ERP" → `{ importadas, bloqueadas }`. **Simulado** até o Sankhya ser ligado (as notas de exemplo da demonstração); a nota repetida é bloqueada. Cada importada traz `produtosNovos` (cadastrados pela nota) e `avisos` |
 | `GET /api/impressoras` | estoquista, gestor de estoque | v81: o gestor recebe todas (com IP, porta, tamanho e se está ativa); o estoquista só as **ativas**, sem o IP (`[{ id, nome, setor }]`) |
 | `POST /api/impressoras` · `PUT /api/impressoras/:id` | gestor de estoque | `{ nome, setor, ip, porta, modelo, larguraMm, alturaMm, ativa }` → a impressora gravada. **400** dado inválido, **409** nome repetido |
@@ -714,6 +718,30 @@ o aparelho ainda não tinha enviado. O aparelho desconectado volta para o login 
 "O coordenador desconectou este aparelho", e guarda a fila dele.
 
 Para testar dois coletores, a demonstração tem um segundo separador (`separador2`, PIN em `js/sessao.js`).
+
+## Equipe: cadastro de usuários e operação pelo aparelho (v96)
+
+Aprovado em 12/12/2026. Regras puras em `compartilhado/regras/equipe.js`; SQL em `src/consultas/equipe.js`; rotas em
+`src/rotas-api/equipe.js`; tela `gestao-equipe.js` (menu do usuário → **Equipe**). Migração `024`.
+
+- **Cadastro:** nome, usuário (o ID do login, minúsculo, não muda), PIN de 4 a 6 números (só o hash), tipo e, para
+  separador e conferente, o **setor padrão**. Ninguém é apagado: **desativa** (as sessões terminam na hora).
+  O gestor de expedição cadastra todos os tipos; o gestor de estoque, só estoquistas. Ninguém desativa nem muda o tipo
+  de si mesmo. Usuário sem PIN existe mas não entra (o login responde igual a PIN errado).
+- **Equipe inicial:** a migração `024` cria os 12 separadores e os 6 conferentes da demonstração **sem PIN**; o gestor
+  define o PIN de cada um na tela. (No banco de teste o `semear` apaga os usuários e põe só os de `js/sessao.js`.)
+- **Operação pelo aparelho:** a conferência é só no computador do posto. No login o app diz se é coletor (tela de toque,
+  `pointer: coarse`): no **coletor**, separador e conferente **separam**; no **computador**, os dois **conferem**. A
+  sessão guarda `operacao` (`sep`/`conf`) e `setor` (começa no setor padrão). App antigo, que não manda `coletor`:
+  a operação fica a do perfil, como antes. As ações da separação e da conferência e a observação valem pela operação.
+- **Troca de setor:** a pessoa troca pelo perfil (Expedição/Montagem) como antes; o próximo contato do aparelho
+  (`POST /api/sincronizar` com `setor`) grava na sessão e avisa o quadro.
+- **Gestão:** as colunas da Separação e da Conferência mostram quem está naquela operação e naquele setor
+  (`naOperacao` em `consultas/equipe.js`). Sem sessão, aparece pela operação do próprio perfil, nos dois setores.
+  Quem foi para a outra operação com pedido ainda na fila continua na coluna, com a marca "na conferência" ou
+  "na separação", para o coordenador tirar os pedidos. Separador conferindo tem a marca "separador"; conferente
+  separando, "conferente".
+- **Tempo real:** login e troca de setor avisam `quadro`; a Equipe avisa `quadro` e `dispositivos`.
 
 ## Integração com o Sankhya (v95)
 

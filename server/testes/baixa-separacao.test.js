@@ -127,11 +127,15 @@ test("pedido cancelado: o que ele pegou sem rede saiu da prateleira, então baix
   assert.deepEqual((await movimentos("PV-10428")).map((m) => [m.tipo, m.qtd]), [["separacao", 6]]);
 });
 
-test("o separador baixa a lista enxuta de endereços (confere o QR sem ler o estoque inteiro); o conferente não", async () => {
+test("o separador baixa a lista enxuta de endereços (confere o QR sem ler o estoque inteiro); o embarque não", async () => {
   const r = await app.inject({ method: "GET", url: "/api/recepcao/enderecos", headers: { authorization: `Bearer ${token}` } });
   assert.equal(r.statusCode, 200);
   assert.ok(r.json().some(([, codigo]) => codigo === "R3001-P1-A100-AP101"));
+  // v96: o conferente que entra num coletor também separa, então também baixa a lista
   const conf = USERS.find((u) => u.perfil === "conf");
-  const outro = (await app.inject({ method: "POST", url: "/api/login", payload: { login: conf.login, pin: conf.pin } })).json().token;
+  const doConf = (await app.inject({ method: "POST", url: "/api/login", payload: { login: conf.login, pin: conf.pin, coletor: true } })).json().token;
+  assert.equal((await app.inject({ method: "GET", url: "/api/recepcao/enderecos", headers: { authorization: `Bearer ${doConf}` } })).statusCode, 200);
+  const emb = USERS.find((u) => u.perfil === "emb");
+  const outro = (await app.inject({ method: "POST", url: "/api/login", payload: { login: emb.login, pin: emb.pin } })).json().token;
   assert.equal((await app.inject({ method: "GET", url: "/api/recepcao/enderecos", headers: { authorization: `Bearer ${outro}` } })).statusCode, 403);
 });

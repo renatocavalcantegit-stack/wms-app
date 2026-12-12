@@ -6,7 +6,7 @@
 // Em cada item (ou parada do lote): CONFIRMA O ENDEREÇO (QR ou ID digitado), BIPA O PRODUTO uma vez e DIGITA A QUANTIDADE.
 // Assim o sistema sabe que ele está na prateleira certa com o produto certo, e a falta "endereço vazio" é confiável.
 // As regras ficam em compartilhado/regras/separacao.js.
-import { USERS, PERFIS, SETORES, session, login, logout, setSetor, homeUrl, temServidor, loginNoServidor } from "./js/sessao.js";
+import { USERS, PERFIS, SETORES, session, login, logout, setSetor, homeDaSessao, operacaoDaSessao, temServidor, loginNoServidor } from "./js/sessao.js";
 import { enfileirar, acoesPendentes, totalPendente, lerEstadoDaSincronizacao, gravarEstadoDaSincronizacao, aoMudarFila } from "./js/dados/fila.js";
 import { iniciarSincronizacao } from "./js/sincronizacao.js";
 import { sairDoAparelho } from "./js/sair.js";
@@ -51,6 +51,8 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
 
   // cada setor tem a sua fila: Expedição (pedidos de venda) ou Montagem (pedidos OP)
   const setor = () => (sess && sess.setor) || "exp";
+  // v96: esta sessão separa? (o separador, ou o conferente que entrou num coletor; ver js/sessao.js)
+  const separa = () => operacaoDaSessao(sess) === "sep";
   // onde os pedidos ficam guardados é assunto da camada de dados (js/dados/separacao.js)
   let orders = [], lotes = [];
   const load = () => { orders = carregarPedidos(setor()); lotes = carregarLotes(setor()); };
@@ -193,10 +195,11 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     $("#loginErr").hidden = true;
   });
 
-  // cada perfil vai direto para a sua tela
+  // cada perfil vai direto para a sua tela. v96: quem separa (o separador, ou o conferente que entrou num coletor)
+  // fica aqui; quem confere (o conferente, ou o separador que entrou no computador do posto) vai para a Conferência.
   function goHome() {
     if (!sess) return show("viewLogin");
-    if (sess.perfil !== "sep" && sess.perfil !== "emb") return location.replace(homeUrl(sess.perfil));
+    if (!separa() && sess.perfil !== "emb") return location.replace(homeDaSessao(sess));
     if (sess.perfil === "emb") return Embarque.home();
     if (!sess.setor) return openSetor(false);
     load();
@@ -212,7 +215,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // Demonstração: outra aba avisa; servidor: verificarAbertos.
   const visivel = (v) => !$("#" + v).hidden;
   function recarregarPorOutraTela() {
-    if (!sess || sess.perfil !== "sep" || !sess.setor) return;
+    if (!sess || !separa() || !sess.setor) return;
     const id = current?.id, loteId = lote?.id;
     load();
     if (id) {
@@ -357,7 +360,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // Com servidor: o pedido aberto na tela não se atualiza sozinho (nunca mexe no que o separador está fazendo).
   // A cada 15 s, se este aparelho não tem nada a enviar desse pedido, confere no servidor se o gestor mudou algo.
   async function verificarAbertos() {
-    if (!sess?.token || sess.perfil !== "sep" || !sess.setor || baixando) return;
+    if (!sess?.token || !separa() || !sess.setor || baixando) return;
     if (!visivel("viewPick") && !visivel("viewDoca")) return;
     const comFila = new Set(acoesPendentes(sess.login).map((a) => a.dados.pedido));
     const ids = abertos().map((o) => o.id).filter((id) => !comFila.has(id));
@@ -398,7 +401,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   const podeAtualizarLista = () => visivel("viewHome") && $("#scrim").hidden;
   let baixando = false, baixouNesteLogin = null; // a primeira lista depois do login não toca o som
   async function atualizarDoServidor() {
-    if (!sess?.token || sess.perfil !== "sep" || !sess.setor || baixando || !podeAtualizarLista()) return;
+    if (!sess?.token || !separa() || !sess.setor || baixando || !podeAtualizarLista()) return;
     baixando = true;
     try {
       const s = setor(), r = await baixarDoServidor(sess, s);
@@ -438,6 +441,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     const b = e.target.closest("[data-setor]"); if (!b) return;
     const mudou = sess.setor !== b.dataset.setor;
     sess = setSetor(b.dataset.setor);
+    if (mudou) pedirEnvio({ contato: true }); // v96: a Gestão passa a pessoa para a coluna do outro setor
     vibrate(30); goHome();
     if (mudou) toast(`Você está atuando na ${SETORES[sess.setor]}`);
   });
@@ -1142,8 +1146,9 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // ---------- menu ----------
   $$(".menu-btn").forEach((b) => b.addEventListener("click", () => {
     $("#menuName").textContent = user;
-    $("#menuPerfil").textContent = PERFIS[sess.perfil];
-    const ts = sess.perfil === "sep" && !!sess.setor;
+    // v96: o conferente que entrou num coletor está separando
+    $("#menuPerfil").textContent = PERFIS[sess.perfil] + (sess.perfil === "conf" && separa() ? " · separando neste coletor" : "");
+    const ts = separa() && !!sess.setor;
     $("#menuSetorL").hidden = $("#menuSetorBtn").hidden = !ts;
     if (ts) $("#menuSetor").textContent = SETORES[sess.setor];
     $("#menuReset").textContent = sess.token ? "Atualizar a lista do servidor" : "Reiniciar dados de demonstração";

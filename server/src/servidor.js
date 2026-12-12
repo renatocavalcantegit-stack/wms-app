@@ -17,6 +17,7 @@ import { rotasDasImpressoras } from "./rotas-api/impressoras.js";
 import { rotasDaMovimentacao } from "./rotas-api/movimentacao.js";
 import { rotasDoCadastro } from "./rotas-api/cadastro.js";
 import { rotasDaIntegracao } from "./rotas-api/integracao.js";
+import { rotasDaEquipe } from "./rotas-api/equipe.js";
 import { rotasDasTelas } from "./telas.js";
 
 // https = { key, cert }: o servidor fala HTTPS (v88; ver certificado.js). Sem ele, HTTP como antes (e nos testes).
@@ -61,6 +62,7 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
   rotasDaMovimentacao(app, contexto); // v93: abastecimento, divergências de saldo e inventário rotativo
   rotasDoCadastro(app, contexto); // v94: consulta, embalagens, endereço padrão e endereços
   rotasDaIntegracao(app, contexto); // v95: integração com o Sankhya
+  rotasDaEquipe(app, contexto); // v96: cadastro de usuários
   rotasDasTelas(app); // por último: o que não for /api/... é tela
 
   // ao desligar o servidor, fecha ANTES as conexões de tempo real: elas não terminam sozinhas

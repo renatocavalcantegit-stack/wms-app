@@ -8,16 +8,17 @@
   <meta name="theme-color" content="#12161F">
   <title>Doteo WMS · Conferência</title>
   <script>
-    try { var s = JSON.parse(localStorage.getItem("wms-bb-session")); if (!s || s.perfil !== "conf") location.replace("./"); }
+    // quem confere: o conferente, ou o separador que entrou no computador do posto (v96: a sessão diz a operação)
+    try { var s = JSON.parse(localStorage.getItem("wms-bb-session")); if (!s || (s.operacao || s.perfil) !== "conf") location.replace("./"); }
     catch (e) { location.replace("./"); }
   </script>
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=95">
-  <link rel="stylesheet" href="conferencia.css?v=95">
-  <link rel="stylesheet" href="etiqueta.css?v=95">
+  <link rel="stylesheet" href="styles.css?v=96">
+  <link rel="stylesheet" href="conferencia.css?v=96">
+  <link rel="stylesheet" href="etiqueta.css?v=96">
 </head>
 <body class="pos">
 
@@ -300,7 +301,7 @@
 
   <div id="printArea"></div>
 
-  <script src="vendor/qrcode.js?v=95"></script>
-  <script type="module" src="conferencia.js?v=95"></script>
+  <script src="vendor/qrcode.js?v=96"></script>
+  <script type="module" src="conferencia.js?v=96"></script>
 </body>
 </html>

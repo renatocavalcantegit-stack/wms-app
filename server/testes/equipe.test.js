@@ -1,0 +1,135 @@
+// v96: a EQUIPE. O gestor cadastra os usuários (nome, usuário, PIN, tipo, setor padrão) e o aparelho decide a
+// operação: no coletor, separador e conferente separam; no computador do posto, os dois conferem.
+// A Gestão mostra cada pessoa na coluna da operação e do setor em que está agora.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { prepararBancoDeTeste } from "./banco-de-teste.js";
+import { criarServidor } from "../src/servidor.js";
+import { USERS } from "../../js/sessao.js";
+
+let pool, app, coord, gest;
+before(async () => {
+  pool = await prepararBancoDeTeste();
+  app = criarServidor({ pool });
+  coord = (await login("coordenador")).json().token;
+  gest = (await login("gestorestoque")).json().token;
+});
+after(async () => {
+  await app.close();
+  await pool.end();
+});
+
+const pinDe = (l) => USERS.find((u) => u.login === l).pin;
+const login = (l, extra = {}) => app.inject({ method: "POST", url: "/api/login", payload: { login: l, pin: pinDe(l), aparelho: `teste-${l}`, ...extra } });
+const auth = (token) => ({ authorization: `Bearer ${token}` });
+const chamar = (token, method, url, payload) => app.inject({ method, url, headers: auth(token), ...(payload ? { payload } : {}) });
+const pessoas = async (token, quadro, setor = "exp") => {
+  const r = (await chamar(token, "GET", `/api/quadro/${quadro}?setor=${setor}`)).json();
+  return (quadro === "separacao" ? r.separadores : r.conferentes).map((x) => x.login);
+};
+let relogio = Date.now() - 60_000;
+const acao = (tipo, dados) => ({ id: randomUUID(), tipo, dados, feitaEm: new Date((relogio += 1000)).toISOString() });
+
+test("só os gestores abrem a Equipe; o de estoque vê só os estoquistas", async () => {
+  const sep = (await login("separador2")).json().token;
+  assert.equal((await chamar(sep, "GET", "/api/equipe")).statusCode, 403);
+  const mont = (await login("montagem")).json().token;
+  assert.equal((await chamar(mont, "GET", "/api/equipe")).statusCode, 403);
+
+  const todos = (await chamar(coord, "GET", "/api/equipe")).json();
+  assert.equal(todos.perfis.length, 7);
+  assert.equal(todos.usuarios.length, USERS.length);
+  // o PIN nunca sai do servidor: só se ele existe
+  assert.ok(todos.usuarios.every((u) => u.temPin === true && !("pin_hash" in u) && !("pin" in u)));
+
+  const doEstoque = (await chamar(gest, "GET", "/api/equipe")).json();
+  assert.deepEqual(doEstoque.perfis, ["estq"]);
+  assert.deepEqual(doEstoque.usuarios.map((u) => u.login), ["estoquista"]);
+});
+
+test("cadastro sem PIN não entra; com o PIN definido entra no setor padrão", async () => {
+  const r = await chamar(coord, "POST", "/api/equipe", { login: "diego lima", nome: " Diego ", perfil: "conf", setorPadrao: "mont" });
+  assert.equal(r.statusCode, 400, "usuário com espaço é recusado");
+  const novo = await chamar(coord, "POST", "/api/equipe", { login: " Diego ", nome: " Diego ", perfil: "conf", setorPadrao: "mont" });
+  assert.equal(novo.statusCode, 200);
+  assert.deepEqual([novo.json().usuario.nome, novo.json().usuario.temPin, novo.json().usuario.setorPadrao], ["Diego", false, "mont"]);
+  assert.equal((await chamar(coord, "POST", "/api/equipe", { login: "diego", nome: "Outro", perfil: "sep", setorPadrao: "exp" })).statusCode, 409);
+
+  // sem PIN: a mesma resposta de PIN errado (não revela que o usuário existe)
+  assert.equal((await app.inject({ method: "POST", url: "/api/login", payload: { login: "diego", pin: "1234" } })).statusCode, 401);
+  assert.equal((await chamar(coord, "POST", "/api/equipe/diego/pin", { pin: "12" })).statusCode, 400);
+  const comPin = await chamar(coord, "POST", "/api/equipe/diego/pin", { pin: "4321" });
+  assert.equal(comPin.json().usuario.temPin, true);
+  const { rows } = await pool.query("SELECT pin_hash FROM usuarios WHERE login = 'diego'");
+  assert.ok(!rows[0].pin_hash.includes("4321"));
+
+  const entrou = await app.inject({ method: "POST", url: "/api/login", payload: { login: "diego", pin: "4321", aparelho: "posto-1", coletor: false } });
+  assert.equal(entrou.statusCode, 200);
+  assert.deepEqual([entrou.json().setor, entrou.json().operacao], ["mont", "conf"]);
+  await chamar(entrou.json().token, "POST", "/api/logout");
+});
+
+test("o gestor de estoque cadastra só estoquista", async () => {
+  assert.equal((await chamar(gest, "POST", "/api/equipe", { login: "bia", nome: "Bia", perfil: "sep", setorPadrao: "exp" })).statusCode, 403);
+  const r = await chamar(gest, "POST", "/api/equipe", { login: "bia", nome: "Bia", perfil: "estq", pin: "5555" });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.json().usuario.setorPadrao, "exp");
+  assert.equal((await chamar(gest, "PUT", "/api/equipe/separador", { nome: "Xavier", perfil: "estq" })).statusCode, 403);
+});
+
+test("conferente no coletor separa: sai da Conferência e aparece na Separação", async () => {
+  assert.ok((await pessoas(coord, "conferencia")).includes("conferente2"));
+  const r = (await login("conferente2", { coletor: true })).json();
+  assert.deepEqual([r.setor, r.operacao], ["exp", "sep"]);
+  assert.ok((await pessoas(coord, "separacao")).includes("conferente2"));
+  const q = (await chamar(coord, "GET", "/api/quadro/separacao?setor=exp")).json();
+  assert.deepEqual(q.separadores.find((x) => x.login === "conferente2").perfil, "conf");
+  // a PV-10403 está na fila dele na conferência: ele continua lá até alguém tirar (o pedido não some)
+  assert.ok((await pessoas(coord, "conferencia")).includes("conferente2"));
+  await chamar(coord, "POST", "/api/quadro/conferencia/mover", { setor: "exp", pedido: "PV-10403", para: null, ordem: [] });
+  assert.ok(!(await pessoas(coord, "conferencia")).includes("conferente2"));
+
+  // o coordenador manda um pedido para ele e ele separa pelo coletor
+  assert.equal((await chamar(coord, "POST", "/api/quadro/mover", { setor: "exp", unidade: "PV-10427", para: "conferente2", ordem: [] })).statusCode, 200);
+  const s = await chamar(r.token, "POST", "/api/sincronizar", { acoes: [acao("separacao.iniciar", { pedido: "PV-10427" })] });
+  assert.deepEqual(s.json().recusadas, []);
+  assert.equal((await pool.query("SELECT separador FROM pedidos WHERE id = 'PV-10427'")).rows[0].separador, "conferente2");
+  // no coletor ele não confere
+  const c = await chamar(r.token, "POST", "/api/sincronizar", { acoes: [acao("conferencia.iniciar", { pedido: "PV-10401" })] });
+  assert.match(c.json().recusadas[0].motivo, /PERFIL SEM PERMISSÃO PARA CONFERIR/);
+});
+
+test("separador no computador do posto confere; a troca de setor chega pelo batimento", async () => {
+  const r = (await login("separador", { coletor: false })).json();
+  assert.equal(r.operacao, "conf");
+  assert.ok((await pessoas(coord, "conferencia")).includes("separador"));
+  // com pedidos na fila da separação, ele continua lá também (o coordenador tira quando quiser)
+  assert.ok((await pessoas(coord, "separacao")).includes("separador"));
+
+  // trocou para a Montagem pelo perfil: o próximo contato leva o setor e avisa o quadro
+  const avisos = [];
+  const original = app.tempoReal.avisar;
+  app.tempoReal.avisar = (evento, dados) => { avisos.push(evento); original(evento, dados); };
+  try {
+    await chamar(r.token, "POST", "/api/sincronizar", { acoes: [], setor: "mont" });
+    await chamar(r.token, "POST", "/api/sincronizar", { acoes: [], setor: "mont" });
+  } finally { app.tempoReal.avisar = original; }
+  assert.deepEqual(avisos.filter((e) => e === "quadro"), ["quadro"], "avisa só quando muda");
+  const montagem = (await login("montagem")).json().token;
+  assert.ok((await pessoas(montagem, "conferencia", "mont")).includes("separador"));
+  assert.ok(!(await pessoas(coord, "conferencia")).includes("separador"));
+});
+
+test("desativar encerra a sessão; ninguém desativa a si mesmo", async () => {
+  const emb = (await login("embarque")).json().token;
+  const r = await chamar(coord, "PUT", "/api/equipe/embarque", { nome: "Usuário de Embarque", perfil: "emb", ativo: false });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.json().encerradas, 1);
+  assert.equal((await chamar(emb, "POST", "/api/sincronizar", { acoes: [] })).statusCode, 401);
+  assert.equal((await login("embarque")).statusCode, 401);
+  assert.equal((await chamar(coord, "PUT", "/api/equipe/coordenador", { nome: "Eu", perfil: "coord", ativo: false })).statusCode, 403);
+  // reativado, entra de novo com o mesmo PIN
+  await chamar(coord, "PUT", "/api/equipe/embarque", { nome: "Usuário de Embarque", perfil: "emb", ativo: true });
+  assert.equal((await login("embarque")).statusCode, 200);
+});

@@ -5,6 +5,7 @@
 //     e acompanha cada envio da fila. A sessão vale o turno no aparelho, mesmo se a rede cair.
 
 import { novoId } from "./dados/fila.js";
+import { operacaoDe } from "../compartilhado/regras/equipe.js";
 
 // usuários de demonstração (cada perfil acessa só a sua tela)
 export const USERS = [
@@ -23,6 +24,12 @@ export const PERFIS = { sep: "Separação", conf: "Conferência", emb: "Embarque
 // setor onde o separador / conferente está atuando (escolhido no login, trocado pelo perfil)
 export const SETORES = { exp: "Expedição", mont: "Montagem" };
 export const temSetor = (perfil) => perfil === "sep" || perfil === "conf";
+
+// v96: este aparelho é um coletor (tela de toque)? No coletor, separador e conferente SEPARAM; no computador do posto,
+// os dois CONFEREM (a conferência é só no computador). Quem decide é o servidor, no login (compartilhado/regras/equipe.js).
+export const ehColetor = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+// em que operação a pessoa está: "sep", "conf" ou null (outros perfis). Sessão sem operação (demonstração): a do perfil.
+export const operacaoDaSessao = (s) => operacaoDe(s || {});
 
 // chave da sessão no armazenamento do navegador (também lida pelos scripts de proteção no topo das páginas)
 const SESSION = "wms-bb-session";
@@ -74,14 +81,17 @@ export async function loginNoServidor(user, pin, buscar = fetch) {
     r = await buscar("api/login", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ login: String(user).trim().toLowerCase(), pin: String(pin).trim(), aparelho: codigoDoAparelho() }),
+      body: JSON.stringify({ login: String(user).trim().toLowerCase(), pin: String(pin).trim(), aparelho: codigoDoAparelho(), coletor: ehColetor() }),
     });
   } catch { return { ok: false, erro: "sem-rede" }; }
   if (r.status === 401 || r.status === 400) return { ok: false, erro: "pin" };
   if (r.status === 409) return { ok: false, erro: "outro-aparelho", mensagem: (await r.json().catch(() => ({}))).erro };
   if (!r.ok) return { ok: false, erro: "servidor" };
-  const { token, expiraEm, login, nome, perfil } = await r.json();
+  const { token, expiraEm, login, nome, perfil, setor = null, operacao = null } = await r.json();
   const s = { login, nome, perfil, token, expiraEm, desde: Date.now() };
+  // v96: separador e conferente já entram no setor padrão do cadastro (trocam pelo perfil), na operação do aparelho
+  if (setor) { s.setor = setor; s.setorDesde = s.desde; }
+  if (operacao) s.operacao = operacao;
   localStorage.setItem(SESSION, JSON.stringify(s));
   return { ok: true, sessao: s };
 }
@@ -104,3 +114,8 @@ export const setSetor = (setor) => {
 // página de cada perfil
 export const homeUrl = (perfil) =>
   ({ conf: "conferencia.html", coord: "gestao.html", coordmont: "montagem.html", estq: "estoque.html", gest: "gestao-estoque.html" }[perfil] || "./");
+// v96: página desta sessão: quem separa vai para o coletor, quem confere para o posto (seja qual for o perfil)
+export const homeDaSessao = (s) => {
+  const op = operacaoDaSessao(s);
+  return op === "conf" ? "conferencia.html" : op === "sep" ? "./" : homeUrl(s?.perfil);
+};

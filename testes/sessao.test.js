@@ -89,7 +89,8 @@ test("login no servidor: guarda o token na sessão do turno", async () => {
   const r = await loginNoServidor(" Separador ", "9999", buscar);
   assert.equal(r.ok, true);
   // o código do aparelho vai junto (login único): criado na primeira vez e sempre o mesmo depois
-  assert.deepEqual(chamadas, [{ url: "api/login", corpo: { login: "separador", pin: "9999", aparelho: codigoDoAparelho() } }]);
+  // v96: e se o aparelho é um coletor (aqui, sem tela de toque: computador)
+  assert.deepEqual(chamadas, [{ url: "api/login", corpo: { login: "separador", pin: "9999", aparelho: codigoDoAparelho(), coletor: false } }]);
   assert.match(codigoDoAparelho(), /^[0-9a-f-]{36}$/);
   assert.equal(codigoDoAparelho(), codigoDoAparelho());
   const s = session();

@@ -42,7 +42,6 @@ async function posto(browser, login) {
   await page.locator("#loginPin").fill(usuario(login).pin);
   await page.locator("#loginForm button[type=submit]").click();
   await expect(page).toHaveURL(/conferencia\.html/);
-  await page.locator('#mSetor [data-setor="exp"]').click();
   await expect(page.locator("#queue")).toBeVisible();
   return { page, context };
 }

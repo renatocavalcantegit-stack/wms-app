@@ -1,6 +1,6 @@
 // WMS Beach Bike — utilitários de tela do app do coletor: Separação e Embarque (index.html) e Estoque (estoque.html).
 import { $, $$ } from "./util.js";
-import { session } from "./sessao.js";
+import { session, operacaoDaSessao } from "./sessao.js";
 import { aoEncherMemoria, MSG_MEMORIA_CHEIA } from "./dados/armazenamento.js";
 
 export const vibrate = (p) => navigator.vibrate && navigator.vibrate(p);
@@ -44,7 +44,9 @@ const ACCESS = {
 };
 export function show(id) {
   const sess = session();
-  if (id !== "viewLogin" && !(sess && (ACCESS[sess.perfil] || []).includes(id))) id = "viewLogin";
+  // v96: quem separa (o separador, ou o conferente que entrou num coletor) vê as telas da separação
+  const chave = sess && operacaoDaSessao(sess) === "sep" ? "sep" : sess?.perfil;
+  if (id !== "viewLogin" && !(sess && (ACCESS[chave] || []).includes(id))) id = "viewLogin";
   $$(".view").forEach((v) => (v.hidden = v.id !== id));
   window.scrollTo(0, 0);
   document.querySelector('meta[name="theme-color"]').content = id === "viewLogin" ? "#ffffff" : "#F5F5F7";

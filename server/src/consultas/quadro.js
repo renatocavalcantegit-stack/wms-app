@@ -8,6 +8,7 @@ import { travaParaMover, novaOrdem, unidadeDoPedido } from "../../../compartilha
 import { validarLote, posicoesDoLote } from "../../../compartilhado/regras/separacao.js";
 import { ehPrioridade, precisaDeRota } from "../../../compartilhado/regras/aguardando.js";
 import { rota as rotaPeloId } from "../../../compartilhado/regras/rotas.js";
+import { SESSAO_ATUAL, naOperacao } from "./equipe.js";
 
 // erro que a rota da API devolve para a tela (409 = a trava não deixou; 404 = não existe)
 export class ErroDoQuadro extends Error {
@@ -23,7 +24,8 @@ const paraRegra = (p, setor) => ({
 
 // Tudo o que o quadro mostra, numa chamada só. Devolve { agora, pedidos, separadores }.
 //   pedidos: os que ainda não foram separados (caixa de entrada e filas), com o andamento de quem está separando
-//   separadores: todos os ativos, com o último contato do coletor e quantos separaram hoje
+//   separadores: quem está na separação deste setor (v96: separador ou conferente que entrou num coletor;
+//                ver naOperacao em equipe.js), com o último contato do coletor e quantos separaram hoje
 export async function quadroDaSeparacao(pool, setor) {
   const agora = (await pool.query("SELECT now() AS agora")).rows[0].agora;
   const pedidos = (await pool.query(
@@ -50,15 +52,16 @@ export async function quadroDaSeparacao(pool, setor) {
   )).rows;
 
   const separadores = (await pool.query(
-    `SELECT u.login, u.nome,
+    `SELECT u.login, u.nome, u.perfil, a.operacao,
             (SELECT max(s.ultimo_contato) FROM sessoes s
               WHERE s.login = u.login AND s.encerrada_em IS NULL AND s.expira_em > now()) AS ultimo_contato,
-            EXISTS (SELECT 1 FROM sessoes s
-              WHERE s.login = u.login AND s.encerrada_em IS NULL AND s.expira_em > now()) AS conectado,
+            (a.login IS NOT NULL) AS conectado,
             (SELECT count(*)::int FROM pedidos x
               WHERE x.separador = u.login AND x.setor = $1 AND x.status = 'concluido' AND x.fim >= current_date) AS separados_hoje
        FROM usuarios u
-      WHERE u.perfil = 'sep' AND u.ativo
+       LEFT JOIN ${SESSAO_ATUAL} a ON a.login = u.login
+      WHERE ${naOperacao("sep", `EXISTS (SELECT 1 FROM pedidos x WHERE x.setor = $1 AND x.status NOT IN ('concluido', 'cancelado')
+                                          AND (x.designado_para = u.login OR x.separador = u.login))`)}
       ORDER BY u.nome`,
     [setor],
   )).rows;
@@ -94,7 +97,8 @@ export async function moverNoQuadro(pool, { setor, unidade, para, ordem = [], po
       return { ok: true };
     }
 
-    const separador = (await c.query("SELECT 1 FROM usuarios WHERE login = $1 AND perfil = 'sep' AND ativo", [para])).rowCount;
+    // v96: o conferente que está num coletor também separa
+    const separador = (await c.query("SELECT 1 FROM usuarios WHERE login = $1 AND perfil IN ('sep', 'conf') AND ativo", [para])).rowCount;
     if (!separador) throw new ErroDoQuadro("Separador não encontrado.", 404);
 
     // a fila de destino como está agora (só o que ainda não começou: o que está em separação fica no alto da coluna)

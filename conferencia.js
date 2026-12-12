@@ -1,5 +1,5 @@
 // WMS Beach Bike — Conferência (desktop, leitor de código de barras tipo "caixa")
-import { SETORES, session, setSetor, logout } from "./js/sessao.js";
+import { SETORES, session, setSetor, logout, operacaoDaSessao } from "./js/sessao.js";
 import { sairDoAparelho } from "./js/sair.js";
 import { find } from "./js/demo-dados.js";
 import { consultaDeCheckout } from "./js/dados/estoque.js";
@@ -25,9 +25,9 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
 (() => {
   "use strict";
 
-  // acesso exclusivo do perfil Conferência
+  // acesso de quem está conferindo: o conferente, ou o separador que entrou no computador do posto (v96)
   const sess = session();
-  if (!sess || sess.perfil !== "conf") { location.replace("./"); return; }
+  if (!sess || operacaoDaSessao(sess) !== "conf") { location.replace("./"); return; }
   const user = sess.nome;
   // com servidor (Fase 2): a lista vem do servidor e cada ação vai pela fila de envio (sem esperar a rede).
   // Na demonstração (sessão sem token), tudo fica no aparelho, como antes.

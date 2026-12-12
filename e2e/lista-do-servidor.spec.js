@@ -30,8 +30,9 @@ test.afterAll(async () => {
 });
 
 const usuario = (login) => USERS.find((u) => u.login === login);
+// v96: tela estreita = coletor, com tela de toque (no coletor a pessoa separa; no computador, confere)
 async function abrir(browser, viewport) {
-  return (await browser.newContext({ viewport })).newPage();
+  return (await browser.newContext({ viewport, hasTouch: viewport.width < 600 })).newPage();
 }
 async function entrar(page, login) {
   await page.goto(`${endereco}/`);
@@ -42,7 +43,7 @@ async function entrar(page, login) {
 async function coletor(browser, login) {
   const page = await abrir(browser, { width: 412, height: 860 });
   await entrar(page, login);
-  await page.locator('[data-setor="exp"]').click();
+  await expect(page.locator("#viewHome")).toBeVisible(); // v96: já entra no setor padrão
   return page;
 }
 async function gestao(browser) {
@@ -233,7 +234,6 @@ test("login único: o segundo aparelho é recusado; o coordenador desconecta o p
 
   // agora entra no coletor novo; e o Sair encerra a sessão no servidor
   await entrar(novo, "separador");
-  await novo.locator('[data-setor="exp"]').click();
   await expect(novo.locator("#viewHome")).toBeVisible();
   await novo.locator("#viewHome .menu-btn").click();
   await novo.locator("#menuLogout").click();

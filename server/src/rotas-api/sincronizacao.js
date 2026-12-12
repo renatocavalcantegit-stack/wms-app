@@ -31,6 +31,8 @@ const corpo = {
     },
     // quantas ações o aparelho tinha na fila ao mandar este lote (Fase 1e: a tela de Dispositivos mostra)
     pendentes: { type: "integer", minimum: 0 },
+    // v96: o setor em que a pessoa está agora no aparelho (Expedição ou Montagem): a Gestão mostra ela na coluna certa
+    setor: { type: "string", enum: ["exp", "mont"] },
     // o passo do item da vez (v63): 1 = endereço lido, 2 = produto bipado. No lote, um item por caixa da parada.
     // Só para a Gestão acompanhar (a bolinha do item enche aos poucos); não é ação e não muda o pedido.
     passo: {
@@ -59,7 +61,8 @@ export function rotasDeSincronizacao(app, { pool, exigirLogin, tempoReal }) {
       : { novas: [], repetidas: [], recusadas: [] }; // só o batimento
     // o que sobrou na fila do aparelho depois deste lote
     const pendentes = request.body.pendentes == null ? null : Math.max(0, request.body.pendentes - novas.length - repetidas.length);
-    await registrarContato(pool, request.token, pendentes);
+    const mudouDeSetor = await registrarContato(pool, request.token, pendentes, request.body.setor ?? null);
+    if (mudouDeSetor) tempoReal.avisar("quadro", {}); // v96: a pessoa passa para a coluna do outro setor
     // o passo é só acompanhamento: se falhar, as ações (que já foram gravadas) seguem confirmadas para o aparelho
     if (request.body.passo) await registrarPasso(pool, request.usuario.login, request.body.passo).catch((e) => request.log.warn(e, "passo do item não gravado"));
     if (novas.length) tempoReal.avisar("acoes", { login: request.usuario.login, quantidade: novas.length });

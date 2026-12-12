@@ -13,7 +13,8 @@ import { aplicarAcaoDoInventario } from "./inventario.js";
 import { quantoBaixar } from "../../../compartilhado/regras/baixa-separacao.js";
 
 // quais perfis podem mandar cada grupo de ações
-const PERFIS_DA_SEPARACAO = ["sep"];
+// v96: separa quem está na operação de separação (o separador, ou o conferente que entrou num coletor)
+import { operacaoDe } from "../../../compartilhado/regras/equipe.js";
 
 // nome do campo na regra → coluna no banco
 const COLUNAS_DO_PEDIDO = { status: "status", separador: "separador", inicio: "inicio", fim: "fim", doca: "doca", lote: "lote", posicaoLote: "posicao_lote",
@@ -39,7 +40,7 @@ export async function aplicarAcao(conexao, usuario, acao) {
   if (acao.tipo.startsWith("abastecimento.")) return aplicarAcaoDoAbastecimento(conexao, usuario, acao); // v93
   if (acao.tipo.startsWith("inventario.")) return aplicarAcaoDoInventario(conexao, usuario, acao); // v93: contagem
   if (!acao.tipo.startsWith("separacao.")) return { resultado: "desconhecida", motivo: `TIPO DE AÇÃO DESCONHECIDO: ${acao.tipo}` };
-  if (!PERFIS_DA_SEPARACAO.includes(usuario.perfil)) return { resultado: "recusada", motivo: "PERFIL SEM PERMISSÃO PARA SEPARAR." };
+  if (operacaoDe(usuario) !== "sep") return { resultado: "recusada", motivo: "PERFIL SEM PERMISSÃO PARA SEPARAR." };
 
   const pedidoId = String(acao.dados.pedido ?? "");
   // FOR UPDATE: trava a linha do pedido até o fim da transação.

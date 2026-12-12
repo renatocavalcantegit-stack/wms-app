@@ -4,7 +4,8 @@
 import { avaliarAcaoDaConferencia } from "../../../compartilhado/regras/acoes-conferencia.js";
 import { criarDevolucao, marcarEntregue, anotarNaOcorrencia } from "./devolucoes.js";
 
-const PERFIS_DA_CONFERENCIA = ["conf"];
+// v96: confere quem está na operação de conferência (o conferente, ou o separador que entrou no computador do posto)
+import { operacaoDe } from "../../../compartilhado/regras/equipe.js";
 // nome do campo na regra → coluna no banco
 const COLUNAS = { status: "status", conferente: "conferente", inicio: "inicio", fim: "fim", posto: "posto", volumes: "volumes", observacao: "observacao" };
 
@@ -48,7 +49,7 @@ export async function entrarNaConferencia(conexao, pedido) {
 
 // conexao: a da transação do lote · usuario: { login, perfil } · acao: { tipo, dados, feitaEm }
 export async function aplicarAcaoDaConferencia(conexao, usuario, acao) {
-  if (!PERFIS_DA_CONFERENCIA.includes(usuario.perfil)) return { resultado: "recusada", motivo: "PERFIL SEM PERMISSÃO PARA CONFERIR." };
+  if (operacaoDe(usuario) !== "conf") return { resultado: "recusada", motivo: "PERFIL SEM PERMISSÃO PARA CONFERIR." };
   const id = String(acao.dados.pedido ?? "");
   // FOR UPDATE: dois postos no mesmo pedido ao mesmo tempo, o segundo espera o primeiro e vê o resultado dele
   const conferencia = await conferenciaDoPedido(conexao, id, true);

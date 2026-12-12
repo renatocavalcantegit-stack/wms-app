@@ -45,6 +45,8 @@ export async function sincronizarAgora({ sessao, buscar = fetch, agora = () => n
         body: JSON.stringify({
           acoes: lote.map(({ login, ...acao }) => acao), pendentes: acoesPendentes(sessao.login).length,
           ...(comPasso ? { passo } : {}),
+          // v96: o setor em que a pessoa está agora (ela troca pelo perfil): a Gestão mostra ela na coluna certa
+          ...(sessao.setor ? { setor: sessao.setor } : {}),
         }),
       });
     } catch {
@@ -87,6 +89,7 @@ export const PRAZO_DO_ENVIO = 15000; // ms
 // Liga o envio automático. sessao() devolve a sessão atual; aoMudar(resultado) é chamado depois de cada tentativa.
 // passo() (v63) devolve o passo do item da vez ({ passo, itens }) ou null: só vai quando muda (uma vez cada).
 // Devolve pedirEnvio(): a tela chama logo depois de gravar uma ação, para não esperar os 5 segundos.
+// pedirEnvio({ contato: true }) (v96): fala com o servidor mesmo sem ação na fila (ex.: a pessoa trocou de setor).
 export function iniciarSincronizacao({ sessao, aoMudar = () => {}, passo = () => null }) {
   let enviando = false, deNovo = false, ultimoContato = 0, passoEnviado = "";
   async function tentar() {
@@ -108,7 +111,7 @@ export function iniciarSincronizacao({ sessao, aoMudar = () => {}, passo = () =>
   setInterval(tentar, INTERVALO_MS);
   window.addEventListener("online", tentar);
   tentar();
-  return () => setTimeout(tentar, 0);
+  return (pedido) => { if (pedido?.contato === true) ultimoContato = 0; setTimeout(tentar, 0); };
 }
 
 // o mesmo fetch, mas desiste depois de "prazo" ms (o erro conta como sem rede)

@@ -55,7 +55,7 @@ test("mover: da caixa para o conferente, na ordem que ficou na tela; de volta pa
   assert.deepEqual(posto, ["PV-10404", "PV-10401", "PV-10402"]);
   assert.equal((await mover("PV-10404", null)).statusCode, 200);
   assert.equal((await conf("PV-10404")).designado_para, null);
-  assert.equal((await mover("PV-10404", "separador")).statusCode, 404); // não é conferente
+  assert.equal((await mover("PV-10404", "embarque")).statusCode, 404); // não confere (v96: o separador no posto confere)
 });
 
 test("em conferência não muda de fila; o andamento aparece no quadro", async () => {

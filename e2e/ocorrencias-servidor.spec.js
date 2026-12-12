@@ -33,8 +33,9 @@ test.afterAll(async () => {
 });
 
 const usuario = (login) => USERS.find((u) => u.login === login);
+// v96: tela estreita = coletor, com tela de toque (no coletor a pessoa separa; no computador, confere)
 async function aparelho(browser, login, viewport) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({ viewport, hasTouch: viewport.width < 600 });
   abertos.push(context);
   const page = await context.newPage();
   await page.addInitScript(() => { window.print = () => {}; });
@@ -42,6 +43,9 @@ async function aparelho(browser, login, viewport) {
   await page.locator("#loginName").fill(login);
   await page.locator("#loginPin").fill(usuario(login).pin);
   await page.locator("#loginForm button[type=submit]").click();
+  // v96: já entra no setor padrão: coletor na separação, computador na conferência
+  if (viewport.width < 600) await expect(page.locator("#viewHome")).toBeVisible();
+  else if (usuario(login).perfil === "conf") await expect(page).toHaveURL(/conferencia\.html/);
   return page;
 }
 // o gestor de expedição registra na aba Ocorrências (a mesma função que a rota POST /api/ocorrencias chama)
@@ -56,7 +60,6 @@ const item = async (pedido, produto) => (await pool.query(
 
 test("corte com o separador no meio: o coletor avisa sozinho e a confirmação vira entrada no servidor", async ({ browser }) => {
   const ana = await aparelho(browser, "separador", { width: 412, height: 860 });
-  await ana.locator('[data-setor="exp"]').click();
   await abrirPedidoNoColetor(ana, "PV-10421");
   await separarItem(ana, { end: "R0-P0-A100-AP101", sku: "536", qtd: 6 });
   await expect.poll(() => item("PV-10421", "536")).toEqual({ qtd: 6, sep: 6, devolver: 0 });
@@ -75,7 +78,6 @@ test("corte com o separador no meio: o coletor avisa sozinho e a confirmação v
 test("corte com o pedido em conferência: o posto pede para tirar da caixa (F9) e a entrega vira entrada", async ({ browser }) => {
   const bia = await aparelho(browser, "conferente", { width: 1366, height: 768 });
   await expect(bia).toHaveURL(/conferencia\.html/);
-  await bia.locator('#mSetor [data-setor="exp"]').click();
   await bia.locator('#queueBody tr[data-id="PV-10401"]').click();
   await bia.keyboard.press("Enter");
   await expect(bia.locator("#order")).toBeVisible();
@@ -107,7 +109,6 @@ test("o pedido aberto na aba Ocorrências se atualiza sozinho, sem perder o que 
   await g.locator('input[name="referencia"]').fill("ALT-55");
 
   const ana = await aparelho(browser, "separador", { width: 412, height: 860 });
-  await ana.locator('[data-setor="exp"]').click();
   await abrirPedidoNoColetor(ana, "PV-10422");
   await expect(g.locator(".oc-etapa")).toHaveText("Em separação", { timeout: 20_000 });
   await expect(g.locator('input[name="referencia"]')).toHaveValue("ALT-55");
@@ -124,7 +125,6 @@ test("cancelado com o separador no meio: o coletor pede a entrega e ela fica reg
     `SELECT endereco_codigo AS "end", produto AS sku, qtd::float FROM itens_pedido WHERE pedido_id = 'PV-10423' ORDER BY sequencia LIMIT 1`)).rows[0];
   await pool.query("UPDATE pedidos SET designado_para = 'separador', ordem_fila = 9 WHERE id = 'PV-10423'");
   const ana = await aparelho(browser, "separador", { width: 412, height: 860 });
-  await ana.locator('[data-setor="exp"]').click();
   await abrirPedidoNoColetor(ana, "PV-10423");
   await separarItem(ana, i);
   await expect.poll(async () => (await item("PV-10423", i.sku)).sep).toBe(i.qtd);
@@ -155,7 +155,6 @@ test("cancelado na fila do conferente: o posto mostra \"Cancelado · entregar ao
   expect(await situacao("PV-10402")).toEqual([{ origem: "conferente", status: "a_entregar", responsavel: "conferente", entregue_por: null }]);
   const bia = await aparelho(browser, "conferente", { width: 1366, height: 768 });
   await expect(bia).toHaveURL(/conferencia\.html/);
-  await bia.locator('#mSetor [data-setor="exp"]').click();
   const linha = bia.locator('#queueBody tr[data-id="PV-10402"]');
   await expect(linha).toContainText("Cancelado · entregar ao estoque");
   await linha.click();

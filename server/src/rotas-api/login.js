@@ -7,6 +7,7 @@
 import { buscarUsuario, criarSessao, sessoesAtivas, encerrarSessao } from "../consultas/sessoes.js";
 import { conferirPin } from "../senha.js";
 import { sessaoQueBloqueia, mensagemDeOutroAparelho } from "../../../compartilhado/regras/login-unico.js";
+import { operacaoDoAparelho, PERFIS_DA_OPERACAO } from "../../../compartilhado/regras/equipe.js";
 
 const corpo = {
   type: "object",
@@ -15,6 +16,8 @@ const corpo = {
     login: { type: "string", maxLength: 50 },
     pin: { type: "string", maxLength: 20 },
     aparelho: { type: "string", maxLength: 64 }, // criado no aparelho na primeira vez (js/sessao.js)
+    // v96: o aparelho é um coletor (tela de toque)? No coletor, separador e conferente separam; no computador, conferem
+    coletor: { type: "boolean" },
   },
 };
 
@@ -36,9 +39,19 @@ export function rotasDeLogin(app, { pool, exigirLogin, tempoReal }) {
       return reply.code(409).send({ erro: mensagemDeOutroAparelho(bloqueio), motivo: "outro-aparelho" });
     }
 
-    const sessao = await criarSessao(pool, usuario.login, aparelho);
+    // v96: separador e conferente começam no setor padrão do cadastro, na operação do aparelho.
+    // Aparelho com o app antigo (não diz se é coletor): a operação fica a do próprio perfil, como antes.
+    const opera = PERFIS_DA_OPERACAO.includes(usuario.perfil);
+    const coletor = request.body.coletor;
+    const sessao = await criarSessao(pool, usuario.login, aparelho, {
+      setor: opera ? usuario.setor_padrao : null, operacao: coletor == null ? null : operacaoDoAparelho(usuario.perfil, coletor),
+    });
     tempoReal.avisar("dispositivos", { login: usuario.login });
-    return { token: sessao.token, expiraEm: sessao.expira_em, login: usuario.login, nome: usuario.nome, perfil: usuario.perfil };
+    tempoReal.avisar("quadro", {}); // a pessoa aparece na coluna da operação em que entrou
+    return {
+      token: sessao.token, expiraEm: sessao.expira_em, login: usuario.login, nome: usuario.nome, perfil: usuario.perfil,
+      setor: sessao.setor, operacao: sessao.operacao,
+    };
   });
 
   app.post("/api/logout", { preHandler: exigirLogin }, async (request) => {

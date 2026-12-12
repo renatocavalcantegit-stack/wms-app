@@ -7,6 +7,7 @@ import { travaParaMoverConferencia, travaParaPular, novaOrdem, andamentoDaConfer
 import { montarConferencias, COLUNAS_DA_CONFERENCIA, CONFERENCIA_A_ENTREGAR } from "./conferencia.js";
 import { ErroDoQuadro } from "./quadro.js";
 import { trocarResponsavel } from "./devolucoes.js";
+import { SESSAO_ATUAL, naOperacao } from "./equipe.js";
 
 // Tudo o que o quadro mostra, numa chamada só. Devolve { agora, pedidos, conferentes }.
 //   pedidos: o que ainda não foi conferido (caixa de entrada e filas), com o andamento de quem está conferindo,
@@ -29,15 +30,16 @@ export async function quadroDaConferencia(pool, setor) {
   const pedidos = (await montarConferencias(pool, linhas)).map((c) => ({ ...c, andamento: andamentoDaConferencia(c.itens.filter((i) => !i.em_separacao), c.contagens) }));
 
   const conferentes = (await pool.query(
-    `SELECT u.login, u.nome,
+    `SELECT u.login, u.nome, u.perfil, a.operacao,
             (SELECT max(s.ultimo_contato) FROM sessoes s
               WHERE s.login = u.login AND s.encerrada_em IS NULL AND s.expira_em > now()) AS ultimo_contato,
-            EXISTS (SELECT 1 FROM sessoes s
-              WHERE s.login = u.login AND s.encerrada_em IS NULL AND s.expira_em > now()) AS conectado,
+            (a.login IS NOT NULL) AS conectado,
             (SELECT count(*)::int FROM conferencias x
               WHERE x.conferente = u.login AND x.setor = $1 AND x.status IN ('conferido', 'divergente') AND x.fim >= current_date) AS conferidos_hoje
        FROM usuarios u
-      WHERE u.perfil = 'conf' AND u.ativo
+       LEFT JOIN ${SESSAO_ATUAL} a ON a.login = u.login
+      WHERE ${naOperacao("conf", `EXISTS (SELECT 1 FROM conferencias x WHERE x.setor = $1 AND x.status IN ('aguardando', 'andamento')
+                                           AND (x.designado_para = u.login OR x.conferente = u.login))`)}
       ORDER BY u.nome`,
     [setor],
   )).rows;
@@ -65,7 +67,8 @@ export async function moverNaConferencia(pool, { setor, pedido, para, ordem = []
       await trocarResponsavel(c, { pedido, origem: "conferente", responsavel: null }); // cancelado: volta a ficar sem ninguém
       return { ok: true };
     }
-    const conferente = (await c.query("SELECT 1 FROM usuarios WHERE login = $1 AND perfil = 'conf' AND ativo", [para])).rowCount;
+    // v96: o separador que está no computador do posto também confere
+    const conferente = (await c.query("SELECT 1 FROM usuarios WHERE login = $1 AND perfil IN ('sep', 'conf') AND ativo", [para])).rowCount;
     if (!conferente) throw new ErroDoQuadro("Conferente não encontrado.", 404);
 
     // a fila de destino como está agora (só o que ainda não começou: o que está em conferência fica no alto)

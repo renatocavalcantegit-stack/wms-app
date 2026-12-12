@@ -54,9 +54,9 @@ test("a Gestão acompanha o coletor ao vivo e o coordenador marca o conflito com
   await expect(linhaDoPedido).toHaveAttribute("data-status", "pendente");
 
   // separador: noutro navegador (outro aparelho), entra no coletor e começa o PV-10421
-  const coletor = await (await browser.newContext({ viewport: { width: 412, height: 860 } })).newPage();
+  const coletor = await (await browser.newContext({ viewport: { width: 412, height: 860 }, hasTouch: true })).newPage(); // v96: coletor = tela de toque
   const sep = await entrarPeloServidor(coletor, "sep");
-  await coletor.locator('[data-setor="exp"]').click();
+  await expect(coletor.locator("#viewHome")).toBeVisible(); // v96: já entra no setor padrão
   await abrirPedidoNoColetor(coletor, "PV-10421");
 
   // a Gestão vê sem recarregar: o pedido em andamento com o separador, e ele "separando"
