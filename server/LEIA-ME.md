@@ -786,6 +786,15 @@ Aprovada em 11/12/2026 ("pode implementar"). Regras puras: `compartilhado/regras
   observação dos volumes, situação de cada etapa, liberação para faturar, troca de rota do parceiro) é a v98.
 - **Tempo real:** eventos `integracao`, `quadro` e `estoque` quando um ciclo traz algo.
 - **No PC do servidor:** `npm run migrar`, pôr a credencial no `.env`, reiniciar e, na aba Integração, **Ligar**.
+- **Recomeçar do zero (fase de teste, v97):** desligue na aba Integração e rode `npm run recomecar-integracao`
+  (`db/recomecar-integracao.js`). Ele recusa se a integração estiver ligada, mostra o que vai sair, pede para digitar o nome
+  do banco, faz um backup com o `pg_dump` em `C:\Apps\backups-wms` (outra pasta: `BACKUP_PASTA`) e, numa transação só, apaga
+  pedidos, remessas, notas de entrada, recebimentos, separação, conferência, embarque, ocorrências, devoluções, inventários,
+  abastecimento, os movimentos de estoque (menos o saldo inicial), as sessões e o histórico, a fila e o **marco** da integração.
+  Ficam usuários e PINs, endereços, produtos, embalagens, associações, rotas, impressoras e o saldo inicial; os saldos são
+  refeitos a partir dele. Ao **Ligar** de novo, a integração anota um marco novo. No Sankhya nada muda: os documentos do teste
+  continuam marcados e ficam abaixo do marco novo, então não voltam (para testar de novo, use pedidos novos).
+  Para desfazer: `pg_restore --clean -d wms <arquivo do backup>`.
 
 ## Cadastro no servidor (v94)
 
