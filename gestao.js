@@ -868,11 +868,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (realConf()) {
       const q = resumoDaConferenciaReal();
       k = kp(q.caixa, "na caixa de entrada") + kp(q.conferindo, "em conferência") + kp(q.naFila, "na fila") + kp(q.hoje, "conferidos hoje", "green");
-      a = `<span class="hint show">Com o servidor · arraste para a fila do conferente: o posto dele mostra na mesma ordem</span>`;
     } else if (realSep()) {
       const q = resumoDoQuadroReal();
       k = kp(q.caixa, "na caixa de entrada") + kp(q.semRota, "sem rota", "red") + kp(q.separando, "em separação") + kp(q.naFila, "na fila") + kp(q.hoje, "separados hoje", "green");
-      a = `<span class="hint show">Com o servidor · arraste para a fila do separador: o coletor dele mostra na mesma ordem</span>`;
     } else if (board === "sep" || board === "conf") {
       const B = db[board], hojeN = BOARDS[board].people.reduce((t, x) => t + db.stats[x.id], 0);
       k = kp(B.inbox.length, "na caixa de entrada") + (board === "sep" ? kp(B.inbox.filter((id) => semRota(E(id))).length, "sem rota", "red") : "")
@@ -911,13 +909,13 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
       const q = resumoDaConferenciaReal();
       $("#kpis").innerHTML = kp(q.caixa, "na caixa de entrada") + kp(q.conferindo, "em conferência") + kp(q.naFila, "na fila")
         + kp(q.entregues, "entregues à montagem hoje", "green") + (q.semConferencia ? kp(q.semConferencia, "sem conferência") : "");
-      $("#actions").innerHTML = `<span class="hint show">Com o servidor · arraste para "Entregues à montagem" ou use "Pular conferência" para dispensar a conferência</span>`;
+      $("#actions").innerHTML = ""; // v98: sem o aviso "Com o servidor", os indicadores usam a linha inteira
       return;
     }
     if (realSep()) {
       const q = resumoDoQuadroReal();
       $("#kpis").innerHTML = kp(q.caixa, "na caixa de entrada") + kp(q.separando, "em separação") + kp(q.naFila, "na fila") + kp(q.hoje, "separados hoje", "green");
-      $("#actions").innerHTML = `<span class="hint show">Com o servidor · arraste para a fila do separador: o coletor dele mostra na mesma ordem</span>`;
+      $("#actions").innerHTML = "";
       return;
     }
     const B = db[board], people = BOARDS[board].people, hojeN = people.reduce((t, x) => t + db.stats[x.id], 0);

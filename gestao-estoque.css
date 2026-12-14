@@ -1,6 +1,16 @@
 /* ===== Gestão de Estoque (WEB) — telas de cadastro em lista, no visual dos painéis de gestão ===== */
 body.ge { background: var(--card); min-height: 100vh; }
-.ge .gx-top { position: sticky; top: 0; z-index: 10; height: 62px; }
+.ge .gx-top { position: sticky; top: 0; z-index: 10; }
+/* v98: o menu em duas linhas, para as abas nunca passarem por cima do usuário:
+   na primeira, a marca, o nome do módulo e o usuário; na segunda, as abas com a largura inteira */
+.ge .gx-top {
+  display: grid; grid-template-columns: auto auto 1fr auto; grid-template-areas: "logo mod . tools" "tabs tabs tabs tabs";
+  align-items: center; column-gap: 14px; height: auto; padding: 10px 20px;
+}
+.ge .gx-logo { grid-area: logo; }
+.ge .gx-mod { grid-area: mod; display: inline-block; justify-self: start; }
+.ge .gx-tools { grid-area: tools; }
+.ge .gx-tabs { grid-area: tabs; justify-self: start; margin: 10px 0 0; max-width: 100%; overflow-x: auto; }
 .ge .gx-tab.soon { gap: 6px; }
 .ge-main { max-width: 1400px; margin: 0 auto; padding: 18px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
 .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; }
