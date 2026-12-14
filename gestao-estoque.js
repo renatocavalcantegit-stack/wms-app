@@ -7,17 +7,18 @@ import { qrSvg } from "./js/qr.js";
 import {
   lerEstoque, aoMudarEstoque, reiniciarDemonstracao, enderecoPorId, produtoPorCodigo, embalagensDoProduto,
   enderecosPadraoDoProduto, saldoDoEndereco, criarEndereco, criarEnderecos, desativarEndereco, reativarEndereco,
+  situacaoParaEditar, editarEndereco,
   importarProdutosDoErp, salvarEmbalagem, excluirEmbalagem, removerAssociacao, definirCheckout, definirDirecao,
 } from "./js/dados/estoque.js";
 import {
   cadastroDaGestao, criarEnderecoNoServidor, criarLoteNoServidor, desativarNoServidor, reativarNoServidor, direcaoNoServidor,
-  checkoutNoServidor, gravarEmbalagem, apagarEmbalagem, desassociar, consultar, ouvirCadastro, buscarProdutoLido,
+  situacaoParaEditarNoServidor, editarNoServidor, checkoutNoServidor, gravarEmbalagem, apagarEmbalagem, desassociar, consultar, ouvirCadastro, buscarProdutoLido,
 } from "./js/dados/cadastro.js";
 import { consultaDoProduto, consultaDoEndereco, consultaDoVolume, modoDaLeitura, MSG_VOLUME_FORA_DO_ENDERECO } from "./compartilhado/regras/consulta.js";
 import { exigeCheckout } from "./compartilhado/regras/produtos.js";
 import {
   TIPOS_ENDERECO, compararEnderecos, codigoEmUso, podeDesativar, partesDoEndereco, codigoDoEndereco, validarPartes,
-  gerarLote, contarLote, andaresDoLote, aptosDoAndar, DIRECOES, SIMBOLO_DA_DIRECAO, direcaoDoLote,
+  gerarLote, contarLote, andaresDoLote, aptosDoAndar, DIRECOES, SIMBOLO_DA_DIRECAO, direcaoDoLote, validarEdicao, TIPOS_EDITAVEIS,
 } from "./compartilhado/regras/enderecos.js";
 import { buscarProdutos, validarEmbalagem, MSG_EXCLUIR_EMBALAGEM } from "./compartilhado/regras/embalagens.js";
 import { FILTROS_ENTRADA, iniciarEntrada, telaEntrada, cliqueEntrada, cliqueModalEntrada, sairDaEntrada, ligarEntradaNoServidor } from "./gestao-entrada.js";
@@ -154,7 +155,8 @@ function telaEnderecos() {
 function linhaEndereco(e) {
   const situacao = e.ativo ? `<span class="ge-sit ok">Ativo</span>`
     : `<span class="ge-sit off">Inativo</span>${e.substituidoPor ? `<small class="ge-subst">reativado como ${e.substituidoPor}</small>` : ""}`;
-  const acao = e.ativo ? `<button class="ge-link" data-desativar="${e.id}">Desativar</button>`
+  // v101: o endereço ativo pode ter a máscara e o tipo corrigidos (Editar); o inativo só volta pelo Reativar
+  const acao = e.ativo ? `<button class="ge-link" data-editarend="${e.id}">Editar</button> <button class="ge-link" data-desativar="${e.id}">Desativar</button>`
     : e.substituidoPor ? "" : `<button class="ge-link" data-reativar="${e.id}">Reativar</button>`;
   return `<tr class="${e.ativo ? "" : "off"}">
     <td class="ck"><input type="checkbox" data-sel="${e.id}" ${selecionados.has(e.id) ? "checked" : ""} ${e.ativo ? "" : "disabled"}></td>
@@ -273,12 +275,82 @@ function pedirReativar(id) {
   previaEndereco($("#fReativar"));
 }
 
+// ---------- editar endereço (v101) ----------
+// Só o gestor de estoque (esta tela). Muda a máscara (rua, prédio, andar, apto → código) e o tipo (picking ou aéreo);
+// doca muda só a máscara. O ID não muda, então o QR impresso continua valendo; o texto da etiqueta muda.
+let edicao = null; // { id, situacao } enquanto a janela está aberta
+async function abrirEdicao(id) {
+  const e = enderecoPorId(db, id);
+  if (!e?.ativo) return;
+  let situacao;
+  if (comServidor) {
+    const r = await situacaoParaEditarNoServidor(sess, id);
+    if (!r.ok) return toast(r.msg);
+    situacao = r;
+  } else situacao = situacaoParaEditar(id);
+  edicao = { id, situacao };
+  const editavel = TIPOS_EDITAVEIS.includes(e.tipo);
+  const tipos = editavel
+    ? `<div class="chips" id="edTipos">${TIPOS_EDITAVEIS.map((k) => `<button type="button" class="chip ${e.tipo === k ? "active" : ""}" data-edtipo="${k}">${TIPOS_ENDERECO[k]}</button>`).join("")}</div>`
+    : `<p class="ge-ed-fixo">${TIPOS_ENDERECO[e.tipo]} <small>· o tipo da doca não muda aqui</small></p>`;
+  abrirModal(`<h2>Editar endereço</h2>
+    <p class="ge-ed-sub">ID ${e.id} · o QR continua o mesmo · hoje <span class="gaddr">${e.codigo}</span></p>
+    <form id="fEditar" data-id="${id}">
+      <span class="ge-ed-titulo">Máscara</span>
+      <div class="ge-ed-partes">
+        ${[["rua", "Rua"], ["predio", "Prédio"], ["andar", "Andar"], ["apto", "Apto"]].map(([k, l]) =>
+          `<label><span>${l}</span><input name="${k}" type="number" min="0" inputmode="numeric" value="${e[k]}" required></label>`).join("")}
+      </div>
+      <p id="edPrevia" class="ge-lote-info"></p>
+      <span class="ge-ed-titulo">Tipo</span>
+      ${tipos}
+      <input type="hidden" name="tipo" value="${e.tipo}">
+      <p id="edAviso" class="ge-ed-aviso" hidden></p>
+      <div class="m-act"><button type="button" class="btn ghost" data-fechar>Cancelar</button>
+        <button class="btn ghost" name="acao" value="imprimir">Salvar e imprimir QR</button>
+        <button class="btn primary" name="acao" value="salvar">Salvar</button></div>
+    </form>`);
+  $("#modal").classList.add("wide");
+  previaEdicao();
+}
+// enquanto digita: o código que vai ficar, o motivo de não poder e quantos itens de pedido mudam junto
+function previaEdicao() {
+  const f = $("#fEditar"); if (!f || !edicao) return null;
+  const e = enderecoPorId(db, edicao.id);
+  const d = Object.fromEntries(new FormData(f));
+  const previa = validarEdicao(e, d);
+  const emUso = previa.ok && previa.mudouCodigo && codigoEmUso(db.enderecos, previa.partes, e.id);
+  const r = validarEdicao(e, d, { ...edicao.situacao, emUso });
+  const info = $("#edPrevia"), aviso = $("#edAviso");
+  info.className = "ge-lote-info" + (r.ok ? " ok" : " err");
+  info.innerHTML = !r.ok ? esc(r.msg)
+    : r.mudouCodigo ? `Vai ficar: <span class="gaddr">${r.codigo}</span>` : `Código continua <span class="gaddr">${r.codigo}</span>`;
+  const n = edicao.situacao.itensEmSeparacao || 0;
+  aviso.hidden = !(r.ok && r.mudouCodigo && n);
+  aviso.innerHTML = `<b>${num(n)}</b> item(ns) de pedidos em separação passam para o código novo. O coletor aceita o QR mesmo com o pedido já baixado.`;
+  $$("#fEditar [name=acao]").forEach((b) => { b.disabled = !r.ok; });
+  return r;
+}
+async function salvarEdicao(f, acao) {
+  const r = previaEdicao(); if (!r?.ok) return;
+  const id = +f.dataset.id, dados = Object.fromEntries(new FormData(f)), antes = enderecoPorId(db, id).codigo;
+  const g = comServidor ? await noServidor(() => editarNoServidor(sess, id, dados)) : editarEndereco(id, dados, sess.login);
+  if (!g.ok) { $("#edPrevia").className = "ge-lote-info err"; $("#edPrevia").textContent = g.msg; return; }
+  edicao = null;
+  db = dbDaTela();
+  // a busca pelo código antigo passa para o novo (senão a lista fica vazia logo depois de salvar)
+  if (filtros.enderecos.busca.trim().toUpperCase() === antes) filtros.enderecos.busca = g.endereco.codigo;
+  fecharModal(); render();
+  if (acao === "imprimir") return imprimirQr([enderecoPorId(db, id)]);
+  toast(r.mudouCodigo || r.mudouTipo ? `Endereço ${g.endereco.codigo} salvo` + (g.itens ? ` · ${num(g.itens)} item(ns) de pedido atualizados` : "") : "Nada mudou");
+}
+
 // ---------- impressão dos QR (v94: com a seta) ----------
 // Antes de imprimir, a janela mostra a seta: a de todos, se for a mesma, ou "cada um com a sua". Trocar grava a seta
 // em todos os endereços do lote (a reimpressão sai igual).
 let listaQr = [];
-function imprimirQr() {
-  listaQr = selecionados.size ? db.enderecos.filter((e) => selecionados.has(e.id)) : enderecosFiltrados().filter((e) => e.ativo);
+function imprimirQr(lista = null) {
+  listaQr = lista || (selecionados.size ? db.enderecos.filter((e) => selecionados.has(e.id)) : enderecosFiltrados().filter((e) => e.ativo));
   if (!listaQr.length) return toast("Nenhum endereço ativo para imprimir");
   const marcada = direcaoDoLote(listaQr);
   const opcao = (valor, rotulo) => `<button type="button" class="chip ${marcada === valor ? "active" : ""}" data-qrdir="${valor}">${rotulo}</button>`;
@@ -685,6 +757,7 @@ $("#tela").addEventListener("click", (ev) => {
   if (t.id === "btNovo") return abrirNovoEndereco();
   if (t.id === "btLote") return abrirLote();
   if (t.id === "btQr") return imprimirQr();
+  if (t.dataset.editarend) return abrirEdicao(+t.dataset.editarend);
   if (t.dataset.desativar) return pedirDesativar(+t.dataset.desativar);
   if (t.dataset.reativar) return pedirReativar(+t.dataset.reativar);
   if (t.id === "btImportar") {
@@ -751,6 +824,11 @@ $("#modal").addEventListener("click", (ev) => {
   if (cliqueModalImpressoras(t)) return;
   if (cliqueModalIntegracao(t)) return;
   if (t.dataset.qrdir !== undefined) return $$("#qrDirs .chip").forEach((c) => c.classList.toggle("active", c === t));
+  if (t.dataset.edtipo) { // v101: Picking ou Aéreo na janela Editar endereço
+    $$("#edTipos .chip").forEach((c) => c.classList.toggle("active", c === t));
+    $("#fEditar").tipo.value = t.dataset.edtipo;
+    return previaEdicao();
+  }
   if (t.dataset.qrimprimir !== undefined) return confirmarImpressao();
   if (t.dataset.confdesativar) return (async () => {
     const id = +t.dataset.confdesativar;
@@ -767,6 +845,7 @@ $("#modal").addEventListener("click", (ev) => {
 });
 $("#modal").addEventListener("input", (ev) => {
   if (ev.target.form?.id === "fLote") previaLote();
+  if (ev.target.form?.id === "fEditar") previaEdicao();
   // novo endereço e reativação: mostra o código que vai sair do que foi digitado
   if (ev.target.form?.id === "fNovo" || ev.target.form?.id === "fReativar") { $("#endOk") && ($("#endOk").hidden = true); previaEndereco(ev.target.form); }
   // embalagem: código repetido é avisado enquanto digita (e conferido de novo ao salvar)
@@ -806,6 +885,7 @@ async function enviarModal(ev) {
     fecharModal(); render();
     return toast(`${num(r.criados)} endereço(s) criado(s)` + (r.ignorados ? ` · ${num(r.ignorados)} já existiam` : ""));
   }
+  if (f.id === "fEditar") return salvarEdicao(f, ev.submitter?.value);
   if (f.id === "fReativar") {
     const dados = Object.fromEntries(new FormData(f));
     const r = comServidor ? await noServidor(() => reativarNoServidor(sess, +f.dataset.id, dados)) : reativarEndereco(+f.dataset.id, dados);

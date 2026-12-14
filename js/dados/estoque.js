@@ -6,6 +6,7 @@
 import { estoqueDeDemonstracao, importacaoDoErp } from "../demo-dados.js";
 import {
   podeDesativar, codigoEmUso, codigoDoEndereco, TIPOS_ENDERECO, podeAssociar, partesDoEndereco, validarPartes, MSG_ENDERECO_EM_USO,
+  validarEdicao,
 } from "../../compartilhado/regras/enderecos.js";
 import { validarEmbalagem, separarImportacao } from "../../compartilhado/regras/embalagens.js";
 import { tarefasNoEndereco } from "../../compartilhado/regras/movimentacao.js";
@@ -140,6 +141,31 @@ export function reativarEndereco(id, { rua, predio, andar, apto, tipo, deposito 
   antigo.substituidoPor = novo.id;
   gravar(db);
   return { ok: true, endereco: novo };
+}
+
+// v101: EDITAR ENDEREÇO (máscara e tipo). O ID e o QR continuam os mesmos; o código antigo fica em "anteriores",
+// para o pedido que já tinha o código antigo continuar aceitando o QR na separação.
+// O que trava a edição: produtos associados, mínimo/máximo e tarefas pendentes (picking que vira aéreo)
+export function situacaoParaEditar(id) {
+  const db = lerEstoque();
+  return {
+    associacoes: db.associacoes.filter((a) => a.enderecoId === id).length,
+    limites: (db.limites || []).filter((l) => l.enderecoId === id).length,
+    tarefas: tarefasNoEndereco(db.tarefas, id),
+  };
+}
+export function editarEndereco(id, dados, usuario) {
+  const db = lerEstoque(), e = enderecoPorId(db, id);
+  if (!e) return { ok: false, msg: "Endereço não encontrado." };
+  const previa = validarEdicao(e, dados);
+  const emUso = previa.ok && previa.mudouCodigo && codigoEmUso(db.enderecos, previa.partes, id);
+  const r = validarEdicao(e, dados, { ...situacaoParaEditar(id), emUso });
+  if (!r.ok) return r;
+  if (!r.mudouCodigo && !r.mudouTipo) return { ok: true, endereco: e };
+  if (r.mudouCodigo) e.anteriores = [...(e.anteriores || []), e.codigo];
+  Object.assign(e, r.partes, { codigo: r.codigo, tipo: r.tipo, alteradoEm: new Date().toISOString(), alteradoPor: usuario });
+  gravar(db);
+  return { ok: true, endereco: e };
 }
 
 // ---------- produtos ----------

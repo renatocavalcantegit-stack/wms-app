@@ -132,6 +132,9 @@ export const criarEnderecoNoServidor = (sessao, dados) => gravarNaGestao(sessao,
 export const criarLoteNoServidor = (sessao, formulario) => gravarNaGestao(sessao, "api/cadastro/enderecos/lote", formulario);
 export const desativarNoServidor = (sessao, id) => gravarNaGestao(sessao, `api/cadastro/enderecos/${id}/desativar`);
 export const reativarNoServidor = (sessao, id, dados) => gravarNaGestao(sessao, `api/cadastro/enderecos/${id}/reativar`, dados);
+// v101: editar endereço — o que trava e quantos itens de pedido vão mudar; depois, gravar
+export const situacaoParaEditarNoServidor = (sessao, id) => servidor(sessao, `api/cadastro/enderecos/${id}/edicao`);
+export const editarNoServidor = (sessao, id, dados) => gravarNaGestao(sessao, `api/cadastro/enderecos/${id}`, dados, "PUT");
 export const direcaoNoServidor = (sessao, ids, direcao) => gravarNaGestao(sessao, "api/cadastro/enderecos/direcao", { ids, direcao });
 export const checkoutNoServidor = (sessao, codigo, ligado) => gravarNaGestao(sessao, `api/cadastro/produtos/${q(codigo)}/checkout`, { ligado });
 

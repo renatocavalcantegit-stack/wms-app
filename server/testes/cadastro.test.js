@@ -109,3 +109,41 @@ test("checkout do produto: grava quem mudou", async () => {
   assert.equal(r.checkout, false); assert.ok(r.checkout_por); assert.ok(r.checkout_em);
   await pedir(gestor, "POST", `/api/cadastro/produtos/${p}/checkout`, { ligado: true });
 });
+
+test("v101 editar endereço: máscara e tipo, sem mudar o ID; pedidos em separação acompanham", async () => {
+  const novo = await pedir(gestor, "POST", "/api/cadastro/enderecos", { rua: 9902, predio: 1, andar: 1, apto: 101, tipo: "picking", deposito: "" });
+  const id = novo.corpo.endereco.id;
+  await pedir(gestor, "POST", "/api/cadastro/enderecos", { rua: 9902, predio: 1, andar: 1, apto: 103, tipo: "picking", deposito: "" });
+  const produto = (await pool.query("SELECT codigo FROM produtos ORDER BY codigo LIMIT 1")).rows[0].codigo;
+  // um pedido em separação e um já separado, os dois com o código antigo
+  for (const [pid, status] of [["PV-V101-A", "pendente"], ["PV-V101-B", "concluido"]]) {
+    await pool.query("INSERT INTO pedidos (id, setor, cliente, cidade, chegada, status) VALUES ($1, 'exp', 'Cliente', 'Cidade', now(), $2)", [pid, status]);
+    await pool.query("INSERT INTO itens_pedido (pedido_id, sequencia, produto, endereco_codigo, qtd, qtd_pedida) VALUES ($1, 1, $2, 'R9902-P1-A1-AP101', 1, 1)", [pid, produto]);
+  }
+  // só o gestor de estoque
+  assert.equal((await pedir(estoquista, "PUT", `/api/cadastro/enderecos/${id}`, { rua: 9902, predio: 1, andar: 1, apto: 102, tipo: "picking" })).status, 403);
+  const sit = await pedir(gestor, "GET", `/api/cadastro/enderecos/${id}/edicao`);
+  assert.deepEqual([sit.corpo.itensEmSeparacao, sit.corpo.associacoes, sit.corpo.limites, sit.corpo.tarefas], [1, 0, 0, 0]);
+  // código de outro endereço ativo: recusa
+  assert.equal((await pedir(gestor, "PUT", `/api/cadastro/enderecos/${id}`, { rua: 9902, predio: 1, andar: 1, apto: 103, tipo: "picking" })).corpo.erro,
+    "JÁ EXISTE UM ENDEREÇO ATIVO COM ESTE CÓDIGO.");
+  // picking com produto associado não vira aéreo
+  await pool.query("INSERT INTO associacoes (produto, endereco_id) VALUES ($1, $2)", [produto, id]);
+  assert.equal((await pedir(gestor, "PUT", `/api/cadastro/enderecos/${id}`, { rua: 9902, predio: 1, andar: 1, apto: 101, tipo: "aereo" })).corpo.erro,
+    "ESTE PICKING TEM PRODUTO ASSOCIADO OU MÍNIMO/MÁXIMO. REMOVA ANTES DE TROCAR PARA AÉREO.");
+  await pool.query("DELETE FROM associacoes WHERE endereco_id = $1", [id]);
+  // muda a máscara e o tipo
+  const ed = await pedir(gestor, "PUT", `/api/cadastro/enderecos/${id}`, { rua: 9902, predio: 1, andar: 1, apto: 102, tipo: "aereo" });
+  assert.equal(ed.status, 200);
+  assert.deepEqual([ed.corpo.endereco.id, ed.corpo.endereco.codigo, ed.corpo.endereco.tipo, ed.corpo.itens], [id, "R9902-P1-A1-AP102", "aereo", 1]);
+  const itens = (await pool.query("SELECT pedido_id, endereco_codigo FROM itens_pedido WHERE pedido_id LIKE 'PV-V101-%' ORDER BY pedido_id")).rows;
+  assert.deepEqual(itens.map((i) => i.endereco_codigo), ["R9902-P1-A1-AP102", "R9902-P1-A1-AP101"]); // o já separado guarda o histórico
+  const hist = (await pool.query("SELECT codigo_antes, codigo_depois, tipo_antes, tipo_depois, usuario FROM enderecos_alteracoes WHERE endereco_id = $1", [id])).rows;
+  assert.deepEqual(hist, [{ codigo_antes: "R9902-P1-A1-AP101", codigo_depois: "R9902-P1-A1-AP102", tipo_antes: "picking", tipo_depois: "aereo", usuario: "gestorestoque" }]);
+  // o coletor recebe o código anterior e a hora da edição vem com a lista da separação
+  const lista = (await pedir(separador, "GET", "/api/recepcao/enderecos")).corpo;
+  assert.deepEqual(lista.find((l) => l[0] === id), [id, "R9902-P1-A1-AP102", "aereo", 1, ["R9902-P1-A1-AP101"]]);
+  const sep = (await pedir(separador, "GET", "/api/separacao?setor=exp")).corpo;
+  assert.ok(sep.enderecosAlteradosEm);
+  await pool.query("DELETE FROM pedidos WHERE id LIKE 'PV-V101-%'");
+});

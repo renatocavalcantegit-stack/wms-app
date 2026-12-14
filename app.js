@@ -31,7 +31,7 @@ import { ehCodigoDoProduto } from "./compartilhado/regras/produtos.js";
 import { $, $$, esc } from "./js/util.js";
 import { show, openSheet, closeSheets, toast, beep, vibrate, openCam, CHECK, focarLeitura, somDePedidoNovo } from "./js/ui-coletor.js";
 import { Embarque } from "./embarque.js";
-import { lerCodigoDoEndereco, acharEndereco, compararEnderecos } from "./compartilhado/regras/enderecos.js";
+import { lerCodigoDoEndereco, acharEndereco, compararEnderecos, enderecoConfere } from "./compartilhado/regras/enderecos.js";
 import {
   validarDocaExpedicao, validarLote, posicoesDoLote, montarParadas, paradaConcluida, caixaDaVez, outrasCaixasPendentes, MAX_PEDIDOS_LOTE,
 } from "./compartilhado/regras/separacao.js";
@@ -416,6 +416,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       const s = setor(), r = await baixarDoServidor(sess, s);
       if (!r.ok || s !== setor() || !podeAtualizarLista()) return;
       guardarOrdemDoColetor(r.ordem); // v90: vale para os próximos pedidos (o que já começou segue a dele)
+      baixarEnderecosSePreciso(sess, fetch, Date.now(), r.enderecosAlteradosEm); // v101: o gestor editou um endereço
       const comFila = new Set(acoesPendentes(sess.login).map((a) => a.dados.pedido));
       const antes = orders.map((o) => o.id);
       ({ pedidos: orders, lotes } = juntarComServidor({ locais: orders, lotesLocais: lotes, doServidor: r.pedidos, comFila }));
@@ -866,8 +867,8 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   function lerEndereco(code) {
     const esperado = alvo();
     const achado = acharEndereco(enderecosDoAparelho(), code);
-    const lidoCodigo = achado ? achado.codigo : code;
-    if (lidoCodigo !== esperado) {
+    // v101: vale também o código anterior do mesmo endereço (o gestor corrigiu a máscara depois que o pedido chegou)
+    if (!enderecoConfere(achado, esperado) && code !== esperado) {
       // bipou o produto antes do endereço: explica o passo que falta
       return erroLeitura(ehDaVez(code) ? "PRIMEIRO LEIA O QR DO ENDEREÇO." : `ENDEREÇO ERRADO. VÁ PARA ${esperado}.`);
     }

@@ -796,6 +796,24 @@ Aprovada em 11/12/2026 ("pode implementar"). Regras puras: `compartilhado/regras
   continuam marcados e ficam abaixo do marco novo, então não voltam (para testar de novo, use pedidos novos).
   Para desfazer: `pg_restore --clean -d wms <arquivo do backup>`.
 
+## Editar endereço (v101)
+
+Aprovado em 14/12/2026 (entrega 1 do plano do romaneio). Só o gestor de estoque, na aba Endereços (botão **Editar**).
+Regra pura: `validarEdicao` em `compartilhado/regras/enderecos.js`. Migração `025`.
+
+- Muda a **máscara** (rua, prédio, andar, apto → código) e o **tipo** (picking ↔ aéreo). Doca muda só a máscara.
+- **O ID não muda:** o QR já impresso continua valendo; o texto da etiqueta muda (botão "Salvar e imprimir QR").
+- **Travas:** código igual ao de outro endereço ativo; endereço inativo (usar Reativar); picking com produto associado,
+  mínimo/máximo ou tarefa de abastecimento pendente não vira aéreo.
+- **Pedidos em separação** (`pendente`/`andamento`): na mesma transação, os itens passam para o código novo. Pedido já
+  separado guarda o código antigo (histórico). A janela avisa quantos itens mudam (`GET /api/cadastro/enderecos/:id/edicao`).
+- **Coletor:** o código antigo vai para `enderecos.codigos_anteriores` e segue na lista enxuta do coletor; a separação
+  aceita o QR também pelo código anterior (pedido baixado antes da edição). A lista da separação traz
+  `enderecosAlteradosEm` e o coletor baixa a lista de endereços de novo quando ela muda.
+- **Histórico:** tabela `enderecos_alteracoes` (antes/depois do código e do tipo, quantos itens, quem e quando).
+- **API:** `PUT /api/cadastro/enderecos/:id` `{ rua, predio, andar, apto, tipo }`.
+- **No PC do servidor:** depois de atualizar o código, rodar `npm run migrar` antes de reiniciar.
+
 ## Cadastro no servidor (v94)
 
 Aprovado em 11/12/2026 ("pode implementar"). Regras puras (as mesmas da demonstração): `compartilhado/regras/consulta.js`,

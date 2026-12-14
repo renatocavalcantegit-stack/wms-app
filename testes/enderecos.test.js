@@ -91,3 +91,52 @@ test("rua, prédio, andar e apartamento: digitados exatamente como na prateleira
   assert.match(validarPartes({ rua: 3001, predio: 7, andar: 0, apto: 101 }), /^Andar/);
   assert.match(validarPartes({ rua: 3001, predio: 7, andar: 100, apto: 1.5 }), /^Apartamento/);
 });
+
+// ---------- v101: editar endereço ----------
+import { validarEdicao, enderecoConfere, MSG_EDITAR_INATIVO, MSG_TIPO_NAO_EDITAVEL, MSG_PICKING_COM_PRODUTO, MSG_PICKING_COM_TAREFA, MSG_ENDERECO_EM_USO } from "../compartilhado/regras/enderecos.js";
+
+const PICK = { id: 7, rua: 601, predio: 9, andar: 1, apto: 101, codigo: "R601-P9-A1-AP101", tipo: "picking", ativo: true };
+const form = (x = {}) => ({ rua: 601, predio: 9, andar: 1, apto: 101, tipo: "picking", ...x });
+
+test("editar endereço: muda a máscara e diz o código novo", () => {
+  const r = validarEdicao(PICK, form({ apto: "102" }));
+  assert.equal(r.ok, true);
+  assert.equal(r.codigo, "R601-P9-A1-AP102");
+  assert.equal(r.mudouCodigo, true);
+  assert.equal(r.mudouTipo, false);
+});
+
+test("editar endereço: código repetido, número inválido e endereço inativo são recusados", () => {
+  assert.equal(validarEdicao(PICK, form({ apto: 102 }), { emUso: true }).msg, MSG_ENDERECO_EM_USO);
+  assert.equal(validarEdicao(PICK, form(), { emUso: true }).ok, true); // o próprio código não conta como repetido
+  assert.match(validarEdicao(PICK, form({ andar: "-1" })).msg, /Andar/);
+  assert.equal(validarEdicao(PICK, form({ andar: "0" })).codigo, "R601-P9-A0-AP101"); // endereço do Sankhya com zero
+  assert.equal(validarEdicao({ ...PICK, ativo: false }, form()).msg, MSG_EDITAR_INATIVO);
+});
+
+test("editar endereço: o tipo só vai para picking ou aéreo; doca mantém o tipo", () => {
+  assert.equal(validarEdicao(PICK, form({ tipo: "doca" })).msg, MSG_TIPO_NAO_EDITAVEL);
+  const doca = { ...PICK, tipo: "expedicao" };
+  const r = validarEdicao(doca, form({ tipo: "aereo", apto: 103 }));
+  assert.equal(r.ok, true);
+  assert.equal(r.tipo, "expedicao");
+  assert.equal(r.mudouTipo, false);
+});
+
+test("editar endereço: picking que vira aéreo precisa estar sem produto, mínimo/máximo e tarefa", () => {
+  assert.equal(validarEdicao(PICK, form({ tipo: "aereo" }), { associacoes: 1 }).msg, MSG_PICKING_COM_PRODUTO);
+  assert.equal(validarEdicao(PICK, form({ tipo: "aereo" }), { limites: 2 }).msg, MSG_PICKING_COM_PRODUTO);
+  assert.equal(validarEdicao(PICK, form({ tipo: "aereo" }), { tarefas: 1 }).msg, MSG_PICKING_COM_TAREFA);
+  assert.equal(validarEdicao(PICK, form({ tipo: "aereo" })).mudouTipo, true);
+  // aéreo que vira picking não tem trava
+  assert.equal(validarEdicao({ ...PICK, tipo: "aereo" }, form(), { associacoes: 3 }).ok, true);
+});
+
+test("separação: o QR confere pelo código atual ou por um código anterior do mesmo endereço", () => {
+  const e = { id: 7, codigo: "R601-P9-A1-AP102", anteriores: ["R601-P9-A1-AP101"] };
+  assert.equal(enderecoConfere(e, "R601-P9-A1-AP102"), true);
+  assert.equal(enderecoConfere(e, "R601-P9-A1-AP101"), true); // pedido baixado antes da correção
+  assert.equal(enderecoConfere(e, "R601-P9-A1-AP103"), false);
+  assert.equal(enderecoConfere(null, "R601-P9-A1-AP101"), false);
+  assert.equal(enderecoConfere({ codigo: "X" }, "X"), true); // lista sem anteriores
+});

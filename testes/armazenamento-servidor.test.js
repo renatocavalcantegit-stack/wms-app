@@ -38,7 +38,7 @@ beforeEach(async () => {
 });
 
 test("a lista enxuta de endereços: baixa uma vez e de novo só depois de 12 horas", async () => {
-  assert.deepEqual(lerEnderecosDoColetor()[0], { id: 100, codigo: "R1-P1-A100-AP101", tipo: "picking", ativo: true });
+  assert.deepEqual(lerEnderecosDoColetor()[0], { id: 100, codigo: "R1-P1-A100-AP101", tipo: "picking", ativo: true, anteriores: [] });
   assert.equal(lerEnderecosDoColetor()[2].ativo, false);
   let chamou = 0;
   const contar = async () => { chamou++; return { ok: true, json: async () => ENDERECOS }; };
@@ -48,6 +48,18 @@ test("a lista enxuta de endereços: baixa uma vez e de novo só depois de 12 hor
   assert.equal(chamou, 1);
   assert.deepEqual(await baixarEnderecosSePreciso(sessao, semRede, Date.now() + 3 * BAIXAR_ENDERECOS_A_CADA_MS), { ok: false, semRede: true });
   assert.equal(lerEnderecosDoColetor().length, 4, "sem rede, a lista que já estava fica");
+});
+
+test("v101: o gestor editou um endereço → a lista baixa de novo antes das 12 horas e traz os códigos anteriores", async () => {
+  let chamou = 0;
+  const editada = [[100, "R1-P1-A100-AP102", "aereo", 1, ["R1-P1-A100-AP101"]]];
+  const contar = async () => { chamou++; return { ok: true, json: async () => editada }; };
+  assert.equal((await baixarEnderecosSePreciso(sessao, contar, Date.now(), "2026-12-14T10:00:00Z")).baixou, true);
+  assert.deepEqual(lerEnderecosDoColetor()[0], { id: 100, codigo: "R1-P1-A100-AP102", tipo: "aereo", ativo: true, anteriores: ["R1-P1-A100-AP101"] });
+  // a mesma edição não baixa de novo; outra edição baixa
+  assert.equal((await baixarEnderecosSePreciso(sessao, contar, Date.now(), "2026-12-14T10:00:00Z")).baixou, false);
+  assert.equal((await baixarEnderecosSePreciso(sessao, contar, Date.now(), "2026-12-14T11:00:00Z")).baixou, true);
+  assert.equal(chamou, 2);
 });
 
 test("o pendente de notas finalizadas aparece para armazenar, com os endereços padrão e a lista de endereços", async () => {

@@ -277,3 +277,17 @@ tr.ge-erro .ge-num-in { border-color: var(--red); background: var(--red-soft); }
 .ge-cons-partes small { font-size: 11px; color: var(--ink-3); }
 .ge-cons-total { display: flex; justify-content: space-between; padding: 12px 8px 0; font-size: 14px; }
 #geConsMsg { margin: 10px 0 0; }
+
+/* v101: janela Editar endereço (máscara e tipo) */
+.ge-ed-sub { margin: -4px 0 14px; color: var(--ink-3); font-size: 13.5px; }
+#fEditar { display: flex; flex-direction: column; gap: 10px; }
+.ge-ed-titulo { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin-top: 4px; }
+.ge-ed-partes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ge-ed-partes label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.ge-ed-partes input { width: 100%; box-sizing: border-box; height: 44px; border: 1.5px solid var(--line); border-radius: 11px; padding: 0 12px; font: inherit; font-size: 16px; outline: none; min-width: 0; }
+.ge-ed-partes input:focus { border-color: var(--ink); }
+#fEditar .ge-lote-info { margin: 0; }
+.ge-ed-fixo { margin: 0; font-weight: 600; }
+.ge-ed-fixo small { font-weight: 400; color: var(--ink-3); }
+.ge-ed-aviso { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: #8a5300; font-size: 13px; line-height: 1.5; }
+#fEditar .btn:disabled { opacity: .45; cursor: not-allowed; }

@@ -5,6 +5,7 @@
 import { listarPedidos, buscarPedido, pedidosDoColetor } from "../consultas/pedidos.js";
 import { conferenciasDoPosto } from "../consultas/conferencia.js";
 import { lerOrdem } from "../consultas/ordem-separacao.js";
+import { enderecosAlteradosEm } from "../consultas/armazenamento.js";
 
 const filtros = {
   type: "object",
@@ -26,7 +27,11 @@ export function rotasDePedidos(app, { pool, exigirLogin }) {
   }, async (request) => {
     const agora = (await pool.query("SELECT now() AS agora")).rows[0].agora;
     // v90: a ordem da caminhada vem junto (é pequena: uma linha por rua) e fica guardada no coletor
-    return { agora, pedidos: await pedidosDoColetor(pool, request.query.setor, request.usuario.login), ordem: await lerOrdem(pool) };
+    // v101: e quando um endereço foi editado por último (o coletor baixa a lista de endereços de novo)
+    return {
+      agora, pedidos: await pedidosDoColetor(pool, request.query.setor, request.usuario.login), ordem: await lerOrdem(pool),
+      enderecosAlteradosEm: await enderecosAlteradosEm(pool),
+    };
   });
 
   app.get("/api/conferencia", {

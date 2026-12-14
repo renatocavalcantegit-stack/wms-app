@@ -18,6 +18,8 @@
 //   POST   /api/cadastro/enderecos/lote             o formulário "Criar em lote"
 //   POST   /api/cadastro/enderecos/:id/desativar
 //   POST   /api/cadastro/enderecos/:id/reativar     { rua, predio, andar, apto, tipo, deposito }
+//   GET    /api/cadastro/enderecos/:id/edicao       (v101) o que trava a edição e quantos itens de pedido vão mudar
+//   PUT    /api/cadastro/enderecos/:id              (v101) { rua, predio, andar, apto, tipo } "Editar endereço"
 //   POST   /api/cadastro/enderecos/direcao          { ids, direcao } a seta da etiqueta ("" = sem seta)
 //   POST   /api/cadastro/produtos/:codigo/checkout  { ligado }
 // Cada mudança avisa as telas pelo canal de tempo real (evento "cadastro").
@@ -25,7 +27,7 @@ import { emTransacao } from "../banco.js";
 import {
   buscarProduto, consultaDoProduto, consultaDoEndereco, consultaDoVolume, produtoComEmbalagens, salvarEmbalagem,
   excluirEmbalagem, enderecoParaEnderecar, associar, removerAssociacao, cadastroParaGestao, criarEndereco,
-  criarEnderecosEmLote, desativarEndereco, reativarEndereco, definirDirecao, definirCheckout, ErroDoCadastro,
+  criarEnderecosEmLote, desativarEndereco, reativarEndereco, situacaoParaEditar, editarEndereco, definirDirecao, definirCheckout, ErroDoCadastro,
 } from "../consultas/cadastro.js";
 
 const lido = { type: "string", minLength: 1, maxLength: 60 };
@@ -105,6 +107,10 @@ export function rotasDoCadastro(app, { pool, exigirLogin, tempoReal }) {
     (request, reply) => gravar(reply, (c) => desativarEndereco(c, request.params.id)));
   app.post("/api/cadastro/enderecos/:id/reativar", { ...doGestor, schema: { params: comId, body: partes } },
     (request, reply) => gravar(reply, (c) => reativarEndereco(c, request.params.id, request.body)));
+  app.get("/api/cadastro/enderecos/:id/edicao", { ...doGestor, schema: { params: comId } },
+    (request, reply) => situacaoParaEditar(pool, request.params.id).then(ouNaoAchou(reply, "Endereço não encontrado.")));
+  app.put("/api/cadastro/enderecos/:id", { ...doGestor, schema: { params: comId, body: partes } },
+    (request, reply) => gravar(reply, (c) => editarEndereco(c, request.params.id, request.body, request.usuario.login)));
   app.post("/api/cadastro/enderecos/direcao", {
     ...doGestor,
     schema: { body: { type: "object", required: ["ids", "direcao"], properties: {

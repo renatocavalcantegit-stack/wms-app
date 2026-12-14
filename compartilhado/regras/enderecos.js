@@ -11,11 +11,12 @@ export const MSG_ENDERECO_COM_ESTOQUE = "ENDEREÇO POSSUI ESTOQUE. REALIZE A RET
 export const MSG_ENDERECO_COM_TAREFA = "ENDEREÇO POSSUI TAREFAS PENDENTES. CONCLUA OU CANCELE ANTES DE DESATIVAR.";
 export const MSG_ENDERECO_EM_USO = "JÁ EXISTE UM ENDEREÇO ATIVO COM ESTE CÓDIGO.";
 
-// confere rua, prédio, andar e apartamento digitados (cadastro de um endereço e reativação): números inteiros a partir de 1
-export function validarPartes({ rua, predio, andar, apto }) {
+// confere rua, prédio, andar e apartamento digitados (cadastro de um endereço e reativação): números inteiros a partir de 1.
+// minimo = 0 na edição (v101): os endereços que vieram do Sankhya têm zeros (R5001-P1-A0-AP1) e precisam poder ser corrigidos
+export function validarPartes({ rua, predio, andar, apto }, minimo = 1) {
   for (const [nome, v] of [["Rua", rua], ["Prédio", predio], ["Andar", andar], ["Apartamento", apto]]) {
     const n = Number(v);
-    if (v === "" || v == null || !Number.isInteger(n) || n < 1) return `${nome}: informe um número inteiro a partir de 1.`;
+    if (v === "" || v == null || !Number.isInteger(n) || n < minimo) return `${nome}: informe um número inteiro a partir de ${minimo}.`;
   }
   return null;
 }
@@ -169,3 +170,39 @@ export const direcaoDoLote = (enderecos) => {
   const d = new Set(enderecos.map((e) => e.direcao || ""));
   return d.size === 1 ? [...d][0] : "manter";
 };
+
+// ---------- editar endereço (v101) ----------
+// O gestor de estoque corrige a máscara (rua, prédio, andar e apto, que formam o código) e o tipo (picking ou aéreo).
+// O ID não muda, então o QR já impresso continua valendo; só o texto da etiqueta muda (por isso a reimpressão).
+// Doca (recebimento, expedição, devolução) muda só a máscara: o tipo fica como está.
+export const TIPOS_EDITAVEIS = ["picking", "aereo"];
+export const MSG_EDITAR_INATIVO = "ENDEREÇO INATIVO NÃO PODE SER EDITADO. USE REATIVAR.";
+export const MSG_TIPO_NAO_EDITAVEL = "O TIPO SÓ PODE SER PICKING OU AÉREO.";
+export const MSG_PICKING_COM_PRODUTO = "ESTE PICKING TEM PRODUTO ASSOCIADO OU MÍNIMO/MÁXIMO. REMOVA ANTES DE TROCAR PARA AÉREO.";
+export const MSG_PICKING_COM_TAREFA = "ESTE PICKING TEM TAREFA DE ABASTECIMENTO PENDENTE. CONCLUA OU CANCELE ANTES DE TROCAR PARA AÉREO.";
+
+// endereco = como está; dados = o formulário { rua, predio, andar, apto, tipo }
+// situacao = o que só quem chama sabe: { emUso (outro ativo já tem o código novo), associacoes, limites, tarefas }
+// Devolve { ok: false, msg } ou { ok: true, partes, codigo, tipo, mudouCodigo, mudouTipo }
+export function validarEdicao(endereco, dados, { emUso = false, associacoes = 0, limites = 0, tarefas = 0 } = {}) {
+  if (!endereco?.ativo) return { ok: false, msg: MSG_EDITAR_INATIVO };
+  const erro = validarPartes(dados, 0);
+  if (erro) return { ok: false, msg: erro };
+  const partes = partesDoEndereco(dados);
+  const codigo = codigoDoEndereco(partes);
+  const editavel = TIPOS_EDITAVEIS.includes(endereco.tipo);
+  const tipo = editavel ? dados.tipo : endereco.tipo;
+  if (editavel && !TIPOS_EDITAVEIS.includes(tipo)) return { ok: false, msg: MSG_TIPO_NAO_EDITAVEL };
+  const mudouCodigo = codigo !== endereco.codigo, mudouTipo = tipo !== endereco.tipo;
+  if (mudouCodigo && emUso) return { ok: false, msg: MSG_ENDERECO_EM_USO };
+  if (endereco.tipo === "picking" && tipo === "aereo") {
+    if (associacoes > 0 || limites > 0) return { ok: false, msg: MSG_PICKING_COM_PRODUTO };
+    if (tarefas > 0) return { ok: false, msg: MSG_PICKING_COM_TAREFA };
+  }
+  return { ok: true, partes, codigo, tipo, mudouCodigo, mudouTipo };
+}
+
+// o QR do endereço lido confere com o endereço que o pedido manda visitar? O pedido guarda o código como texto:
+// se o gestor corrigiu a máscara depois que o pedido chegou ao coletor, vale também um código anterior do mesmo endereço.
+export const enderecoConfere = (achado, esperado) =>
+  !!achado && (achado.codigo === esperado || (achado.anteriores || []).includes(esperado));

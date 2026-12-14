@@ -62,9 +62,14 @@ export async function armazenamentoParaOColetor(pool, login) {
 // a lista enxuta de todos os endereços: [[id, código, tipo, ativo (1/0)], ...] — em listas, para caber no coletor
 // (uns 4.500 endereços ≈ 150 KB). O coletor baixa uma vez e de tempos em tempos.
 export async function enderecosParaOColetor(pool) {
-  const { rows } = await pool.query("SELECT id, codigo, tipo, ativo FROM enderecos ORDER BY id");
-  return rows.map((e) => [e.id, e.codigo, e.tipo, e.ativo ? 1 : 0]);
+  const { rows } = await pool.query("SELECT id, codigo, tipo, ativo, codigos_anteriores FROM enderecos ORDER BY id");
+  // v101: os códigos anteriores (máscara corrigida pelo gestor) vão só quando existem, para a lista continuar pequena
+  return rows.map((e) => (e.codigos_anteriores.length
+    ? [e.id, e.codigo, e.tipo, e.ativo ? 1 : 0, e.codigos_anteriores] : [e.id, e.codigo, e.tipo, e.ativo ? 1 : 0]));
 }
+// v101: quando um endereço foi editado pela última vez. O coletor baixa a lista de novo se ela for mais antiga
+export const enderecosAlteradosEm = async (pool) =>
+  (await pool.query("SELECT max(alterado_em) AS m FROM enderecos")).rows[0].m;
 
 // o saldo do produto nos endereços padrão dele (só com Wi-Fi): [{ enderecoId, qtd }]
 export async function saldosSugeridos(pool, produto) {

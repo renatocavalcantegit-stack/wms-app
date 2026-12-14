@@ -11,7 +11,7 @@
 //     endereço novo, com ID e QR novos) e a seta da etiqueta.
 //   - CHECKOUT do produto (Gestão): liga/desliga a conferência bipando unidade por unidade, com quem e quando.
 import {
-  acharEndereco, podeAssociar, podeDesativar, validarPartes, partesDoEndereco, codigoDoEndereco, gerarLote, lerDirecao,
+  acharEndereco, podeAssociar, podeDesativar, validarPartes, validarEdicao, partesDoEndereco, codigoDoEndereco, gerarLote, lerDirecao,
   TIPOS_ENDERECO, MSG_ENDERECO_EM_USO, MSG_DIRECAO_INVALIDA,
 } from "../../../compartilhado/regras/enderecos.js";
 import { validarEmbalagem } from "../../../compartilhado/regras/embalagens.js";
@@ -268,6 +268,53 @@ export async function reativarEndereco(conexao, id, dados) {
   await conexao.query("UPDATE enderecos SET substituido_por = $2 WHERE id = $1", [id, novo.id]);
   return { ok: true, endereco: novo };
 }
+// ---------- editar endereço (v101) ----------
+// pedidos que ainda estão na separação: os itens deles passam para o código novo
+const NA_SEPARACAO = `SELECT 1 FROM pedidos p WHERE p.id = i.pedido_id AND p.status IN ('pendente', 'andamento')`;
+// o que trava a edição (e o aviso da janela): produtos associados, mínimo/máximo, tarefas pendentes e itens em separação
+async function situacaoDoEndereco(conexao, id, codigo) {
+  const n = async (sql, params) => Number((await conexao.query(sql, params)).rows[0].n);
+  return {
+    associacoes: await n("SELECT count(*) AS n FROM associacoes WHERE endereco_id = $1", [id]),
+    limites: await n("SELECT count(*) AS n FROM limites_picking WHERE endereco_id = $1", [id]),
+    tarefas: await n(
+      `SELECT count(*) AS n FROM tarefas_abastecimento t
+        WHERE t.status IN ('aberta', 'andamento')
+          AND (t.picking_id = $1 OR EXISTS (SELECT 1 FROM tarefas_origens o WHERE o.tarefa_id = t.id AND o.endereco_id = $1 AND o.feito < o.qtd))`, [id]),
+    itensEmSeparacao: await n(`SELECT count(*) AS n FROM itens_pedido i WHERE i.endereco_codigo = $1 AND EXISTS (${NA_SEPARACAO})`, [codigo]),
+  };
+}
+// a janela "Editar endereço" pergunta antes de abrir: o que trava e quantos itens de pedido vão mudar
+export async function situacaoParaEditar(pool, id) {
+  const e = (await pool.query("SELECT id, codigo FROM enderecos WHERE id = $1", [id])).rows[0];
+  return e ? situacaoDoEndereco(pool, e.id, e.codigo) : null;
+}
+// grava a máscara e o tipo. O ID não muda (o QR continua valendo); o código antigo vai para codigos_anteriores e os
+// itens dos pedidos em separação passam para o código novo, tudo na mesma transação; o histórico guarda quem e quando.
+export async function editarEndereco(conexao, id, dados, usuario) {
+  const e = (await conexao.query(`SELECT ${ENDERECO} FROM enderecos WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+  if (!e) recusar("Endereço não encontrado.", 404);
+  const situacao = await situacaoDoEndereco(conexao, id, e.codigo);
+  const previa = validarEdicao(e, dados);
+  const emUso = previa.ok && previa.mudouCodigo && await codigoAtivoEmUso(conexao, previa.codigo, id);
+  const r = validarEdicao(e, dados, { ...situacao, emUso });
+  if (!r.ok) recusar(r.msg);
+  if (!r.mudouCodigo && !r.mudouTipo) return { ok: true, endereco: e, itens: 0 };
+  const atualizado = (await conexao.query(
+    `UPDATE enderecos SET rua = $2, predio = $3, andar = $4, apto = $5, codigo = $6, tipo = $7,
+            codigos_anteriores = CASE WHEN $8 THEN array_append(codigos_anteriores, codigo) ELSE codigos_anteriores END,
+            alterado_em = now(), alterado_por = $9
+      WHERE id = $1 RETURNING ${ENDERECO}`,
+    [id, r.partes.rua, r.partes.predio, r.partes.andar, r.partes.apto, r.codigo, r.tipo, r.mudouCodigo, usuario])).rows[0];
+  const itens = r.mudouCodigo ? (await conexao.query(
+    `UPDATE itens_pedido i SET endereco_codigo = $2 WHERE i.endereco_codigo = $1 AND EXISTS (${NA_SEPARACAO})`,
+    [e.codigo, r.codigo])).rowCount : 0;
+  await conexao.query(
+    `INSERT INTO enderecos_alteracoes (endereco_id, codigo_antes, codigo_depois, tipo_antes, tipo_depois, itens_pedido, usuario)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`, [id, e.codigo, r.codigo, e.tipo, r.tipo, itens, usuario]);
+  return { ok: true, endereco: atualizado, itens };
+}
+
 // a seta da etiqueta de vários endereços de uma vez (a janela "Imprimir QR")
 export async function definirDirecao(conexao, ids, direcao) {
   const d = lerDirecao(direcao);
