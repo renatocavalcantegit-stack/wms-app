@@ -90,7 +90,8 @@ export async function semear(pool, { conferencia = false } = {}) {
 
   await emTransacao(pool, async (c) => {
     // começa do zero (a ordem não importa com CASCADE)
-    await c.query("TRUNCATE integracao_documentos, integracao_escritas, integracao_registros, inventario_contagens, inventario_itens, inventario_enderecos, tarefas_origens, limites_picking, divergencias_saldo, inventarios, tarefas_abastecimento, ordem_ruas, movimentos, volumes_recebimento, recebimentos, volumes_entrada, cargas_entrada, notas_entrada_itens, notas_entrada, observacao_ciencias, devolucao_itens, devolucoes, ocorrencias, conferencia_itens, conferencias, acoes_recebidas, sessoes, usuarios, itens_pedido, pedidos, associacoes, saldos, embalagens, enderecos, produtos CASCADE");
+    await c.query("TRUNCATE romaneio_leituras, romaneio_pedidos, romaneios, integracao_documentos, integracao_escritas, integracao_registros, inventario_contagens, inventario_itens, inventario_enderecos, tarefas_origens, limites_picking, divergencias_saldo, inventarios, tarefas_abastecimento, ordem_ruas, movimentos, volumes_recebimento, recebimentos, volumes_entrada, cargas_entrada, notas_entrada_itens, notas_entrada, observacao_ciencias, devolucao_itens, devolucoes, ocorrencias, conferencia_itens, conferencias, acoes_recebidas, sessoes, usuarios, itens_pedido, pedidos, associacoes, saldos, embalagens, enderecos, produtos CASCADE");
+    await c.query("ALTER SEQUENCE romaneios_id_seq RESTART"); // v105: o primeiro romaneio volta a ser o R-0001
 
     await inserirLista(c, "usuarios", ["login text", "nome text", "perfil text", "pin_hash text"],
       USERS.map((u) => ({ login: u.login, nome: u.nome, perfil: u.perfil, pin_hash: gerarHash(u.pin) })));

@@ -38,7 +38,7 @@ test("só os gestores abrem a Equipe; o de estoque vê só os estoquistas", asyn
   assert.equal((await chamar(mont, "GET", "/api/equipe")).statusCode, 403);
 
   const todos = (await chamar(coord, "GET", "/api/equipe")).json();
-  assert.equal(todos.perfis.length, 7);
+  assert.equal(todos.perfis.length, 8); // v104: + Retiradas
   assert.equal(todos.usuarios.length, USERS.length);
   // o PIN nunca sai do servidor: só se ele existe
   assert.ok(todos.usuarios.every((u) => u.temPin === true && !("pin_hash" in u) && !("pin" in u)));

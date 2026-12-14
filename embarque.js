@@ -14,17 +14,69 @@ import { temObservacao } from "./compartilhado/regras/observacao.js";
 import { precisaLer, registrarCiencia } from "./js/dados/observacao.js";
 import { caixaDoTexto } from "./js/ui-observacao.js";
 import { show, openSheet, closeSheets, toast, beep, vibrate, openCam, getUser, CHECK } from "./js/ui-coletor.js";
+import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
+import { romaneiosGuardados, filaDoEmbarque, buscarMeusRomaneios, guardarNaFila, enviarFila } from "./js/dados/romaneio.js";
 
 export const Embarque = (() => {
   "use strict";
 
   const STORE = "wms-bb-emb-v4"; // v3: acréscimo na demonstração · v4: romaneios (v104)
 
-  let cargas = load();
+  // v105: com o servidor, os romaneios vêm do servidor (os que o coordenador entregou a este operador) e cada bipe
+  // vai para uma fila no aparelho (js/dados/romaneio.js): o carregamento nunca espera a rede.
+  const SRV = () => !!session()?.token;
+  let cargas = []; // carregados logo abaixo (load), depois das funções do servidor
   let filter = "abertas";
   let cur = null;
 
+  // romaneio do servidor → o formato da tela (o mesmo da demonstração), com os bipes que ainda estão na fila
+  const SITUACAO_DO_SERVIDOR = { aberto: "aberta", carregando: "carregando" };
+  function doServidor(r, fila) {
+    const pedidos = r.pedidos.map((p) => ({ id: p.id, cliente: p.cliente, cidade: p.cidade, volumes: p.volumes, lidos: [...p.lidos],
+      obs: p.obs, obsPedido: p.obsPedido, obsPara: p.obsPara ?? null, acrescimoDe: p.acrescimoDe, acrescimoN: p.acrescimoN, doca: p.doca }));
+    const c = { id: r.numero, srv: r.id, rota: rotaPeloId(r.rota)?.nome || r.rota, doca: [...new Set(pedidos.map((p) => p.doca).filter(Boolean))].join(", ") || "—",
+      pedidos, status: SITUACAO_DO_SERVIDOR[r.situacao] || (r.parcial ? "parcial" : "embarcada"),
+      inicio: r.inicio ? Date.parse(r.inicio) : null, fim: r.fim ? Date.parse(r.fim) : null, operador: r.operador, log: [], obs: "" };
+    for (const a of fila.filter((x) => x.id === r.id)) {
+      const p = pedidos.find((x) => x.id === a.pedido);
+      if (a.tipo === "ler" && p && !p.lidos.includes(a.volume)) { p.lidos.push(a.volume); c.log.push({ id: p.id, vol: a.volume }); if (c.status === "aberta") Object.assign(c, { status: "carregando", inicio: a.em }); }
+      if (a.tipo === "estornar" && p) p.lidos = p.lidos.filter((v) => v !== a.volume);
+      if (a.tipo === "finalizar") Object.assign(c, { status: pedidos.every((x) => x.lidos.length >= x.volumes) ? "embarcada" : "parcial", fim: a.em });
+    }
+    return c;
+  }
+  const doAparelho = () => romaneiosGuardados().map((r) => doServidor(r, filaDoEmbarque()));
+
+  // manda a fila e baixa a lista de novo; o que o servidor recusou aparece para o operador
+  let atualizando = false;
+  async function sincronizar({ lista = true } = {}) {
+    if (!SRV() || atualizando) return;
+    atualizando = true;
+    try {
+      const sess = session();
+      const r = await enviarFila(sess);
+      if (r.recusados.length) {
+        const [x] = r.recusados;
+        fail("O servidor recusou a leitura", `${x.erro}${r.recusados.length > 1 ? ` (+${r.recusados.length - 1})` : ""}`);
+        toast(x.erro);
+      }
+      if (!lista && !r.recusados.length) return;
+      if (filaDoEmbarque().length) return; // ainda tem bipe esperando a rede: a lista do aparelho vale
+      const b = await buscarMeusRomaneios(sess);
+      if (!b.ok) return;
+      const curId = cur?.srv, logAntigo = cur?.log || [];
+      cargas = doAparelho();
+      if (cur) cur = cargas.find((c) => c.srv === curId) || null;
+      // o estorno continua valendo para o que este aparelho bipou (mesmo já enviado)
+      if (cur) cur.log = logAntigo.filter((l) => cur.pedidos.find((p) => p.id === l.id)?.lidos.includes(l.vol));
+      if (cur && !$("#viewLoad").hidden) render(); else if (!cur && !$("#viewEmbHome").hidden) home(false);
+    } finally { atualizando = false; }
+  }
+  if (SRV()) setInterval(() => sincronizar({ lista: !cur }), 30_000);
+  cargas = load();
+
   function load() {
+    if (SRV()) return doAparelho();
     let d;
     try { d = JSON.parse(localStorage.getItem(STORE)); } catch {}
     if (!Array.isArray(d) || !d.length) d = seedEmbarque();
@@ -41,7 +93,7 @@ export const Embarque = (() => {
     importConferidos(d);
     return d;
   }
-  const save = () => localStorage.setItem(STORE, JSON.stringify(cargas));
+  const save = () => { if (!SRV()) localStorage.setItem(STORE, JSON.stringify(cargas)); };
 
   // pedidos conferidos neste aparelho/navegador que ainda não estão em carga → carga avulsa
   function importConferidos(d) {
@@ -74,6 +126,7 @@ export const Embarque = (() => {
   }
 
   document.addEventListener("wms:reset", () => {
+    if (SRV()) { cargas = doAparelho(); sincronizar(); return; }
     localStorage.removeItem(STORE);
     cargas = load(); save();
   });
@@ -88,8 +141,9 @@ export const Embarque = (() => {
   const grupoCompleto = (g) => pedidosDoGrupo(g).every((x) => x.lidos.length === x.volumes);
 
   // ---------- lista de cargas ----------
-  function home() {
+  function home(baixar = true) {
     cur = null;
+    if (baixar && SRV()) { if (!cargas.length) cargas = doAparelho(); sincronizar(); }
     const ab = cargas.filter((c) => !done(c));
     $("#eKpiAb").textContent = ab.length;
     $("#eKpiVol").textContent = ab.reduce((t, c) => t + totVol(c) - lidos(c), 0);
@@ -245,6 +299,7 @@ export const Embarque = (() => {
     p.lidos.push(v.vol);
     cur.log.push({ id: p.id, vol: v.vol });
     save();
+    if (SRV()) { guardarNaFila("ler", cur.srv, { pedido: p.id, volume: v.vol, total: v.total || null }); sincronizar({ lista: false }); }
 
     const complete = p.lidos.length === p.volumes;
     const nome = nomeComAcrescimo(p); // v103: "10423 · acréscimo 1"
@@ -346,6 +401,7 @@ export const Embarque = (() => {
     const p = cur.pedidos.find((x) => x.id === l.id);
     p.lidos = p.lidos.filter((x) => x !== l.vol);
     save(); render();
+    if (SRV()) { guardarNaFila("estornar", cur.srv, { pedido: p.id, volume: l.vol }); sincronizar({ lista: false }); }
     setLast("idle", `Estornado: ${l.id} · vol. ${l.vol}`, "Volume retirado do caminhão");
     vibrate(40);
   });
@@ -372,6 +428,7 @@ export const Embarque = (() => {
     const c = cur, parcial = lidos(c) < totVol(c);
     Object.assign(c, { status: parcial ? "parcial" : "embarcada", fim: Date.now(), obs: $("#sfObs").value.trim() });
     save(); closeSheets();
+    if (SRV()) { guardarNaFila("finalizar", c.srv); sincronizar({ lista: false }); }
     const mins = Math.max(1, Math.round((c.fim - c.inicio) / 60000));
     $("#ldTitle").textContent = parcial ? "Carregamento parcial registrado" : "Romaneio carregado";
     $("#ldSub").textContent = `${c.id} · ${c.rota} · o coordenador fecha (motorista, veículo e saída)`;

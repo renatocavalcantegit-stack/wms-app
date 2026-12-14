@@ -798,6 +798,34 @@ Aprovada em 11/12/2026 ("pode implementar"). Regras puras: `compartilhado/regras
   continuam marcados e ficam abaixo do marco novo, então não voltam (para testar de novo, use pedidos novos).
   Para desfazer: `pg_restore --clean -d wms <arquivo do backup>`.
 
+## Romaneio do embarque (v105)
+
+Aprovado em 14/12/2026 (entrega 4 do plano do romaneio). A demonstração (v104) é a especificação. Regras puras em
+`compartilhado/regras/romaneio.js`; SQL em `src/consultas/romaneios.js`; rotas em `src/rotas-api/embarque.js`.
+Migração `026`.
+
+- **Faturado:** a cada ciclo, o integrador procura a nota de venda (TGFVAR → destino com `TIPMOV = 'V'`) dos pedidos já
+  conferidos e grava `pedidos.nota_nunota`, `nota_numero` e `faturado_em`. Só pedido faturado entra em romaneio.
+- **Gestão › Embarque** (`gestao-embarque-real.js`): coluna Romaneios ("+ Novo romaneio": rota e pedido ou NF na ordem
+  de entrega; o acréscimo vai junto do original), uma coluna por operador de embarque (perfil `emb`) e os fechados hoje.
+  Arrastar entrega ao operador; romaneio que começou a carregar não muda nem é desfeito.
+- **Coletor do embarque:** baixa os romaneios do operador (`GET /api/embarque/meus`). Cada bipe, estorno e "Finalizar"
+  entra numa fila no aparelho (`js/dados/romaneio.js`) e vai para o servidor em ordem: o carregamento não espera a
+  rede. O que o servidor recusar (pedido de outro romaneio, etiqueta velha) volta como aviso no coletor.
+- **Fechar:** motorista (parceiro com `MOTORISTA = 'S'`) e veículo (TGFVEI) vêm do Sankhya (`GET /api/embarque/cadastros`,
+  guardados 10 min), Km inicial e horário de saída. Pedido sem nenhum volume no veículo sai do romaneio e volta para os
+  faturados.
+- **Ordem de carga no Sankhya:** só com `SANKHYA_ORDEM_DE_CARGA=ligada` no `.env` (**desligada por padrão**). O
+  integrador cria a TGFORD do Atacado (CODEMP 1, Tipo de carga R, Situação A, transportadora da última ordem, região pela
+  rota) e grava `ORDEMCARGA` em cada nota pela fila de escritas. A marca `Romaneio WMS R-0007` vai na observação do
+  motorista: se a resposta se perder, a ordem é achada por ela e nunca é criada duas vezes. Erro: tenta de novo
+  (até 50 vezes, esperando mais a cada vez); o card mostra "OC pendente" ou "OC com erro".
+  Fechado com a chave desligada fica "desligada" (não cria depois).
+- **Retiradas** (perfil `ret`): lista dos pedidos aguardando (`GET /api/retiradas`) e "Retirado"
+  (`POST /api/retiradas/:pedido`, só depois de faturado).
+- **No PC do servidor:** `npm run migrar` antes de reiniciar. Para ligar a Ordem de carga, acrescentar a linha no `.env`
+  e reiniciar, de preferência com o primeiro fechamento acompanhado.
+
 ## Editar endereço (v101)
 
 Aprovado em 14/12/2026 (entrega 1 do plano do romaneio). Só o gestor de estoque, na aba Endereços (botão **Editar**).

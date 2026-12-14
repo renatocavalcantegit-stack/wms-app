@@ -1,0 +1,184 @@
+// v105: o ROMANEIO do embarque. O pedido conferido fatura no Sankhya (nota TIPMOV V); o coordenador monta o romaneio
+// com os faturados, entrega a um operador, o operador carrega no coletor e o coordenador fecha com motorista e veículo.
+// O fechamento cria a Ordem de carga no Sankhya (só com a chave ligada) e grava o número dela nas notas.
+// O Sankhya aqui é FALSO (as mesmas funções da fonte-sankhya.js, com dados na memória).
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { prepararBancoDeTeste } from "./banco-de-teste.js";
+import { criarServidor } from "../src/servidor.js";
+import { criarIntegrador } from "../src/integracao/integrador.js";
+import { USERS } from "../../js/sessao.js";
+
+const sk = { notas: [], ordens: [], gravacoes: [], recusarOrdem: false };
+const nada = async () => [];
+const fonte = {
+  pedidos: nada, itens: nada, parceiros: nada, produtos: nada, compras: nada, producoes: nada, remessas: nada,
+  pedidosPorNumero: nada, situacaoDosPedidos: nada,
+  async faturamentos(ns) { return sk.notas.filter((n) => ns.includes(n.pedidoNunota)); },
+  async motoristas() { return [{ codigo: 501, nome: "MOTORISTA TESTE" }]; },
+  async veiculos() { return [{ codigo: 7, nome: "DUCATO · ABC1234" }]; },
+  async regioes() { return [{ codigo: 10500, nome: "MESSEJANA" }, { codigo: 10100, nome: "CENTRO" }]; },
+  async criarOrdemDeCarga(dados) {
+    if (sk.recusarOrdem) throw new Error("Sankhya recusou");
+    const ja = sk.ordens.find((o) => o.marca === dados.marca);
+    if (ja) return ja.numero;
+    const numero = 4816 + sk.ordens.length;
+    sk.ordens.push({ ...dados, numero });
+    return numero;
+  },
+  async salvarCabecalho(nunota, campos) { sk.gravacoes.push({ nunota, ...campos }); },
+};
+
+let pool, app, integ;
+const tokens = {};
+async function entrar(login) {
+  const u = USERS.find((x) => x.login === login);
+  tokens[login] ||= (await app.inject({ method: "POST", url: "/api/login", payload: { login, pin: u.pin } })).json().token;
+  return tokens[login];
+}
+async function pedir(login, method, url, payload) {
+  const r = await app.inject({ method, url, payload, headers: { authorization: `Bearer ${await entrar(login)}` } });
+  return { status: r.statusCode, corpo: r.body ? r.json() : null };
+}
+const coord = (m, u, p) => pedir("coordenador", m, u, p);
+const emb = (m, u, p) => pedir("embarque", m, u, p);
+
+before(async () => {
+  process.env.SANKHYA_ORDEM_DE_CARGA = "ligada";
+  pool = await prepararBancoDeTeste();
+  integ = criarIntegrador({ pool, fonte }); // não roda sozinho: o teste chama o ciclo (na mesma fila do integrador)
+  app = criarServidor({ pool, integrador: integ });
+  // a integração ligada (o ciclo só roda assim) e os pedidos da demonstração como se tivessem vindo do Sankhya
+  await pool.query(`UPDATE integracao_estado SET dados = '{"ligada": true, "marco": {"nunota": 999999, "comprasIgnoradas": []}}'`);
+  await pool.query("UPDATE pedidos SET nunota = 300000 + substring(id from 4 for 5)::int WHERE setor = 'exp' AND id NOT LIKE '%/%'");
+  // a conferência terminou: 10401 com 2 volumes, 10402 com 1, 10403 com 3, 10404 (aguardando) com 1
+  await pool.query(`UPDATE conferencias SET status = 'conferido', fim = now(),
+                      volumes = CASE pedido WHEN 'PV-10401' THEN 2 WHEN 'PV-10403' THEN 3 ELSE 1 END
+                     WHERE pedido IN ('PV-10401', 'PV-10402', 'PV-10403', 'PV-10404')`);
+});
+after(async () => {
+  delete process.env.SANKHYA_ORDEM_DE_CARGA;
+  await app.close();
+  await pool.end();
+});
+
+test("o pedido conferido só entra no romaneio depois de faturado no Sankhya", async () => {
+  let r = await coord("POST", "/api/embarque/romaneios", { rota: "messejana", pedidos: ["PV-10401"] });
+  assert.equal(r.status, 409);
+  assert.match(r.corpo.erro, /ainda não foi faturado/);
+
+  sk.notas.push({ pedidoNunota: 310401, nunota: 410401, numero: 236001 }, { pedidoNunota: 310402, nunota: 410402, numero: 236002 },
+    { pedidoNunota: 310403, nunota: 410403, numero: 236003 }, { pedidoNunota: 310404, nunota: 410404, numero: 236004 });
+  await integ.agora();
+  const q = (await coord("GET", "/api/embarque/quadro")).corpo;
+  assert.deepEqual(q.faturados.map((p) => p.id), ["PV-10401", "PV-10402", "PV-10403"]); // o aguardando não entra
+  assert.equal(q.faturados[0].nota, 236001);
+  assert.deepEqual(q.operadores.map((o) => o.login), ["embarque"]);
+});
+
+test("criar, editar e desfazer: o aguardando e o pedido de outro romaneio são recusados", async () => {
+  let r = await coord("POST", "/api/embarque/romaneios", { rota: "messejana", pedidos: ["PV-10404"] });
+  assert.match(r.corpo.erro, /aguardando/);
+  r = await coord("POST", "/api/embarque/romaneios", { rota: "messejana", pedidos: ["PV-10402", "PV-10401"] });
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.numero, "R-0001");
+  r = await coord("POST", "/api/embarque/romaneios", { rota: "centro", pedidos: ["PV-10402"] });
+  assert.match(r.corpo.erro, /já está no romaneio R-0001/);
+  // editar muda a ordem de entrega
+  r = await coord("POST", "/api/embarque/romaneios/1", { rota: "messejana", pedidos: ["PV-10401", "PV-10402"] });
+  assert.deepEqual(r.corpo.pedidos, ["PV-10401", "PV-10402"]);
+  // um segundo romaneio, desfeito: o pedido volta para os faturados
+  r = await coord("POST", "/api/embarque/romaneios", { rota: "cearatransp", pedidos: ["PV-10403"] });
+  assert.equal(r.corpo.numero, "R-0002");
+  assert.equal((await coord("POST", "/api/embarque/romaneios/2/desfazer")).status, 200);
+  const q = (await coord("GET", "/api/embarque/quadro")).corpo;
+  assert.deepEqual(q.faturados.map((p) => p.id), ["PV-10403"]);
+  assert.deepEqual(q.romaneios.map((x) => [x.numero, x.pedidos.map((p) => p.id)]), [["R-0001", ["PV-10401", "PV-10402"]]]);
+});
+
+test("só o coordenador monta; o operador só vê o que é dele", async () => {
+  assert.equal((await emb("POST", "/api/embarque/romaneios", { rota: "centro", pedidos: ["PV-10403"] })).status, 403);
+  assert.deepEqual((await emb("GET", "/api/embarque/meus")).corpo.romaneios, []);
+  assert.equal((await coord("POST", "/api/embarque/romaneios/1/mover", { para: "embarque" })).status, 200);
+  const meus = (await emb("GET", "/api/embarque/meus")).corpo.romaneios;
+  assert.deepEqual(meus.map((x) => x.numero), ["R-0001"]);
+  assert.equal(meus[0].pedidos[0].volumes, 2);
+});
+
+test("carregamento: bipe, volume repetido, pedido de fora, estorno e finalizar parcial", async () => {
+  let r = await emb("POST", "/api/embarque/romaneios/1/ler", { pedido: "PV-10401", volume: 1, total: 2 });
+  assert.equal(r.status, 200);
+  r = await emb("POST", "/api/embarque/romaneios/1/ler", { pedido: "PV-10401", volume: 1, total: 2 });
+  assert.match(r.corpo.erro, /já está no veículo/);
+  r = await emb("POST", "/api/embarque/romaneios/1/ler", { pedido: "PV-10403", volume: 1 });
+  assert.match(r.corpo.erro, /não está em nenhum romaneio/);
+  r = await emb("POST", "/api/embarque/romaneios/1/ler", { pedido: "PV-10401", volume: 2, total: 5 });
+  assert.match(r.corpo.erro, /Etiqueta desatualizada/);
+  // começou: não muda mais de operador nem é desfeito
+  assert.equal((await coord("POST", "/api/embarque/romaneios/1/mover", { para: null })).status, 409);
+  assert.equal((await coord("POST", "/api/embarque/romaneios/1/desfazer")).status, 409);
+  await emb("POST", "/api/embarque/romaneios/1/ler", { pedido: "PV-10401", volume: 2 });
+  r = await emb("POST", "/api/embarque/romaneios/1/estornar", { pedido: "PV-10401", volume: 2 });
+  assert.equal(r.status, 200);
+  await emb("POST", "/api/embarque/romaneios/1/ler", { pedido: "PV-10401", volume: 2 });
+  // antes de finalizar, o coordenador não fecha
+  assert.match((await coord("POST", "/api/embarque/romaneios/1/fechar", { motorista: { codigo: 501 }, veiculo: { codigo: 7 }, km: "1000", saida: "14:30" })).corpo.erro,
+    /terminou de carregar/);
+  r = await emb("POST", "/api/embarque/romaneios/1/finalizar");
+  assert.deepEqual(r.corpo, { id: 1, parcial: true, faltam: 1 }); // o PV-10402 ficou na doca
+});
+
+test("fechar: valida, tira o pedido que não subiu e cria a Ordem de carga no Sankhya", async () => {
+  let r = await coord("POST", "/api/embarque/romaneios/1/fechar", { motorista: { codigo: 501, nome: "MOTORISTA TESTE" }, veiculo: { codigo: 7, nome: "DUCATO" }, km: "", saida: "14:30" });
+  assert.match(r.corpo.erro, /Km/);
+  assert.deepEqual((await coord("GET", "/api/embarque/cadastros")).corpo.motoristas, [{ codigo: 501, nome: "MOTORISTA TESTE" }]);
+  sk.recusarOrdem = true; // a primeira tentativa falha: fica "erro" e tenta de novo
+  r = await coord("POST", "/api/embarque/romaneios/1/fechar", { motorista: { codigo: 501, nome: "MOTORISTA TESTE" }, veiculo: { codigo: 7, nome: "DUCATO" }, km: "12.345", saida: "1430" });
+  assert.deepEqual(r.corpo, { id: 1, numero: "R-0001", oc: "pendente" });
+  await integ.agora();
+  let rom = (await pool.query("SELECT oc_situacao, oc_erro, km FROM romaneios WHERE id = 1")).rows[0];
+  assert.deepEqual(rom, { oc_situacao: "erro", oc_erro: "Sankhya recusou", km: 12345 });
+
+  sk.recusarOrdem = false;
+  await pool.query("UPDATE romaneios SET oc_tentada_em = NULL WHERE id = 1");
+  await integ.agora();
+  rom = (await pool.query("SELECT oc_situacao, ordem_carga FROM romaneios WHERE id = 1")).rows[0];
+  assert.deepEqual(rom, { oc_situacao: "criada", ordem_carga: 4816 });
+  const ordem = sk.ordens[0];
+  assert.equal(ordem.marca, "Romaneio WMS R-0001");
+  assert.deepEqual([ordem.motorista, ordem.veiculo, ordem.km, ordem.regiao], [501, 7, 12345, 10500]);
+  assert.match(ordem.saida, / 14:30:00$/);
+  // só a nota do pedido que subiu ganha o número da ordem; o PV-10402 volta para os faturados
+  assert.deepEqual(sk.gravacoes.filter((g) => "ORDEMCARGA" in g), [{ nunota: 410401, ORDEMCARGA: 4816 }]);
+  const q = (await coord("GET", "/api/embarque/quadro")).corpo;
+  assert.deepEqual(q.faturados.map((p) => p.id), ["PV-10402", "PV-10403"]);
+  assert.equal(q.romaneios[0].situacao, "fechado");
+  assert.equal(q.romaneios[0].oc.numero, 4816);
+});
+
+test("com a chave desligada, o romaneio fecha sem criar a Ordem de carga", async () => {
+  delete process.env.SANKHYA_ORDEM_DE_CARGA;
+  await coord("POST", "/api/embarque/romaneios", { rota: "centro", pedidos: ["PV-10402"] });
+  await coord("POST", "/api/embarque/romaneios/3/mover", { para: "embarque" });
+  await emb("POST", "/api/embarque/romaneios/3/ler", { pedido: "PV-10402", volume: 1 });
+  assert.equal((await emb("POST", "/api/embarque/romaneios/3/finalizar")).corpo.parcial, false);
+  const r = await coord("POST", "/api/embarque/romaneios/3/fechar", { motorista: { codigo: 501, nome: "M" }, veiculo: { codigo: 7, nome: "V" }, km: "5", saida: "08:00" });
+  assert.equal(r.corpo.oc, "desligada");
+  await integ.agora();
+  assert.equal(sk.ordens.length, 1);
+  process.env.SANKHYA_ORDEM_DE_CARGA = "ligada";
+});
+
+test("retiradas: o aguardando faturado é marcado como retirado", async () => {
+  assert.equal((await emb("GET", "/api/retiradas")).status, 403);
+  const lista = (await pedir("retiradas", "GET", "/api/retiradas")).corpo.pedidos;
+  assert.deepEqual(lista.map((p) => [p.id, p.nota]), [["PV-10404", 236004], ["PV-10423", null]]);
+  let r = await pedir("retiradas", "POST", "/api/retiradas/PV-10423");
+  assert.match(r.corpo.erro, /ainda não foi faturado/);
+  r = await pedir("retiradas", "POST", "/api/retiradas/PV-10404");
+  assert.equal(r.status, 200);
+  r = await pedir("retiradas", "POST", "/api/retiradas/PV-10404");
+  assert.match(r.corpo.erro, /já foi retirado/);
+  const depois = (await pedir("retiradas", "GET", "/api/retiradas")).corpo.pedidos;
+  assert.equal(depois.find((p) => p.id === "PV-10404").retiradoPor, "Usuário de Retiradas");
+});

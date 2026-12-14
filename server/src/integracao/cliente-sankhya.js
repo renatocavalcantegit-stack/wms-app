@@ -87,5 +87,12 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
         records: [{ pk: { NUNOTA: String(nunota) }, values: valores }],
       });
     },
+    // v105: cria um registro novo (sem pk: o Sankhya numera, como a Ordem de carga pela TGFNUM) e devolve a resposta
+    // crua do DatasetSP.save (quem chama confere o número por uma consulta, que não depende do formato da resposta)
+    async criarRegistro(entidade, campos) {
+      const nomes = Object.keys(campos);
+      const valores = Object.fromEntries(nomes.map((n, i) => [String(i), campos[n] == null ? "" : String(campos[n])]));
+      return servico("DatasetSP.save", { entityName: entidade, standAlone: false, fields: nomes, records: [{ values: valores }] });
+    },
   };
 }

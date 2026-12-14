@@ -168,6 +168,60 @@ export function criarFonteSankhya(cliente) {
     },
 
     salvarCabecalho: (nunota, campos) => cliente.salvarCabecalho(nunota, campos),
+
+    // ---------- v105: o romaneio do embarque ----------
+    // FATURADO = o pedido tem um documento de destino com TIPMOV V (TGFVAR NUNOTAORIG → NUNOTA). Às vezes há um
+    // passo no meio (pedido → outro pedido → nota): olha também o destino do destino.
+    async faturamentos(nunotas) {
+      const linhas = await q(`SELECT DISTINCT X.ORIGEM, D.NUNOTA, D.NUMNOTA FROM (
+            SELECT V.NUNOTAORIG AS ORIGEM, V.NUNOTA AS DESTINO FROM TGFVAR V WHERE V.NUNOTAORIG IN (${lista(nunotas)})
+            UNION
+            SELECT V1.NUNOTAORIG, V2.NUNOTA FROM TGFVAR V1 JOIN TGFVAR V2 ON V2.NUNOTAORIG = V1.NUNOTA
+             WHERE V1.NUNOTAORIG IN (${lista(nunotas)})) X
+          JOIN TGFCAB D ON D.NUNOTA = X.DESTINO
+         WHERE D.TIPMOV = 'V'`);
+      // um pedido com mais de uma nota: fica a primeira (a de menor NUNOTA)
+      const porPedido = new Map();
+      for (const r of linhas) {
+        const atual = porPedido.get(Number(r.ORIGEM));
+        if (!atual || Number(r.NUNOTA) < atual.nunota) porPedido.set(Number(r.ORIGEM), { pedidoNunota: Number(r.ORIGEM), nunota: Number(r.NUNOTA), numero: r.NUMNOTA == null ? null : Number(r.NUMNOTA) });
+      }
+      return [...porPedido.values()];
+    },
+
+    // os cadastros do fechamento: motoristas (parceiro com MOTORISTA = S), veículos e regiões (a rota vira a região)
+    async motoristas() {
+      const linhas = await q("SELECT CODPARC, NOMEPARC FROM TGFPAR WHERE MOTORISTA = 'S' AND ATIVO = 'S' ORDER BY NOMEPARC");
+      return linhas.map((r) => ({ codigo: Number(r.CODPARC), nome: texto(r.NOMEPARC) }));
+    },
+    async veiculos() {
+      const linhas = await q("SELECT CODVEICULO, PLACA, MARCAMODELO FROM TGFVEI WHERE ATIVO = 'S' AND CODVEICULO > 0 ORDER BY MARCAMODELO, PLACA");
+      return linhas.map((r) => ({ codigo: Number(r.CODVEICULO), nome: [texto(r.MARCAMODELO), texto(r.PLACA).toUpperCase()].filter(Boolean).join(" · ") }));
+    },
+    async regioes() {
+      const linhas = await q("SELECT CODREG, NOMEREG FROM TSIREG WHERE CODREG > 0");
+      return linhas.map((r) => ({ codigo: Number(r.CODREG), nome: texto(r.NOMEREG) }));
+    },
+
+    // Cria a Ordem de carga do Atacado (CODEMP 1), do jeito que as ordens lançadas à mão estão hoje: Tipo de carga R,
+    // Situação A e a mesma transportadora da última ordem. O número quem dá é o Sankhya (TGFNUM). A marca
+    // "Romaneio WMS R-0007" vai na observação do motorista: se a resposta se perder, a ordem é achada por ela
+    // (e nunca é criada duas vezes).
+    async criarOrdemDeCarga({ marca, motorista, veiculo, km, saida, regiao }) {
+      const achar = async () => (await q(`SELECT TOP 1 ORDEMCARGA FROM TGFORD WHERE CODEMP = 1
+          AND CONVERT(varchar(400), OBSMOTORISTA) = '${String(marca).replace(/[^A-Za-z0-9 \-]/g, "")}' ORDER BY ORDEMCARGA DESC`))[0]?.ORDEMCARGA;
+      const existente = await achar();
+      if (existente) return Number(existente);
+      const [ultima] = await q("SELECT TOP 1 CODPARCTRANSP FROM TGFORD WHERE CODEMP = 1 AND CODPARCTRANSP IS NOT NULL ORDER BY ORDEMCARGA DESC");
+      await cliente.criarRegistro("OrdemCarga", {
+        CODEMP: 1, SITUACAO: "A", TIPCARGA: "R", CODPARCMOTORISTA: inteiro(motorista), CODVEICULO: inteiro(veiculo),
+        KMINIC: inteiro(km), HORASAIDA: saida, CODREG: regiao == null ? "" : inteiro(regiao),
+        CODPARCTRANSP: ultima?.CODPARCTRANSP ?? "", OBSMOTORISTA: marca,
+      });
+      const numero = await achar();
+      if (!numero) throw new Error("o Sankhya aceitou a Ordem de carga, mas ela não foi encontrada depois");
+      return Number(numero);
+    },
   };
 }
 

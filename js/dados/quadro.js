@@ -50,8 +50,20 @@ export const desconectarDispositivo = (sessao, id, buscar) =>
 // Ouve o canal de tempo real (SSE): o quadro mudou (outra Gestão), chegaram ações ou o batimento de um coletor,
 // ou um aparelho entrou / saiu. O navegador reconecta sozinho se a conexão cair. Devolve uma função para fechar.
 // O EventSource não manda cabeçalhos: por isso o token vai no endereço.
+// v105: os quadros da mesma tela dividem UMA conexão (Separação, Conferência, Embarque e Ocorrências abriam uma
+// cada; o navegador só deixa 6 conexões por servidor, e com duas Gestões abertas os pedidos ficavam esperando).
+const canais = new Map(); // token → { fonte, ouvintes }
 export function ouvirQuadro(sessao, aoAvisar) {
-  const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);
-  for (const evento of ["quadro", "acoes", "contato", "dispositivos"]) fonte.addEventListener(evento, () => aoAvisar(evento));
-  return () => fonte.close();
+  let canal = canais.get(sessao.token);
+  if (!canal) {
+    const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);
+    canal = { fonte, ouvintes: new Set() };
+    for (const evento of ["quadro", "acoes", "contato", "dispositivos"]) fonte.addEventListener(evento, () => canal.ouvintes.forEach((f) => f(evento)));
+    canais.set(sessao.token, canal);
+  }
+  canal.ouvintes.add(aoAvisar);
+  return () => {
+    canal.ouvintes.delete(aoAvisar);
+    if (!canal.ouvintes.size) { canal.fonte.close(); canais.delete(sessao.token); }
+  };
 }

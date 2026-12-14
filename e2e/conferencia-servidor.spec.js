@@ -132,6 +132,8 @@ async function gestao(browser, login) {
   await page.locator("#loginForm button[type=submit]").click();
   await expect(page).toHaveURL(login === "montagem" ? /montagem\.html/ : /gestao\.html/);
   await page.evaluate(() => localStorage.setItem("wms-bb-gx-sim", "off"));
+  // a Gestão terminou de montar (as iniciais no círculo são a última coisa): antes disso o clique na aba se perde
+  await expect(page.locator("#userName")).not.toBeEmpty();
   await page.locator('.gx-tab[data-board="conf"]').click();
   // espera a Gestão trocar a simulação pelo quadro de verdade (a caixa "Separados" do servidor)
   await expect(page.locator('#board .gx-list[data-col="conferente"]')).toBeVisible();

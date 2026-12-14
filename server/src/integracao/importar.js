@@ -4,7 +4,8 @@
 //   2) traz as notas 1224 novas e junta na remessa de produção (1231);
 //   3) traz as notas de compra (com data de recebimento) e as notas de produção novas;
 //   4) confere se os pedidos já trazidos mudaram no Sankhya (antes de começar: atualiza; depois: avisa o gestor);
-//   5) grava no Sankhya o que estiver na fila (marca de importado, lixeira...).
+//   5) grava no Sankhya o que estiver na fila (marca de importado, lixeira...);
+//   6) v105: vê quais pedidos conferidos já faturaram (nota TIPMOV V) e cria a Ordem de carga dos romaneios fechados.
 // Primeiro lê tudo no Sankhya (rede), depois grava cada documento numa transação curta do banco do WMS.
 // As regras puras estão em compartilhado/regras/integracao.js; `fonte` é o Sankhya (fonte-sankhya.js) ou, nos testes,
 // uma fonte falsa com as mesmas funções.
@@ -16,6 +17,8 @@ import {
 } from "../../../compartilhado/regras/integracao.js";
 import { ROTAS } from "../../../compartilhado/regras/rotas.js";
 import { criarComparador } from "../../../compartilhado/regras/ordem-separacao.js";
+import { regiaoDaRota, numeroDoRomaneio } from "../../../compartilhado/regras/romaneio.js";
+import { pedidosSemNota, gravarNotas, ordensPendentes, marcarOcCriada, marcarOcErro } from "../consultas/romaneios.js";
 
 const ESCRITAS_POR_CICLO = 20;
 export const MAXIMO_DE_TENTATIVAS = 50;
@@ -77,6 +80,9 @@ export async function ciclo(pool, fonte) {
   await parte("notas de compra", () => trazerNotas(pool, fonte, marco, "compra", resumo));
   await parte("notas de produção", () => trazerNotas(pool, fonte, marco, "producao", resumo));
   await parte("pedidos alterados", () => conferirAlteracoes(pool, fonte, resumo));
+  // v105: o romaneio (a Ordem de carga pede a escrita do número nas notas, que sai logo abaixo, no mesmo ciclo)
+  if (fonte.faturamentos) await parte("faturamento", () => trazerFaturamentos(pool, fonte, resumo));
+  if (fonte.criarOrdemDeCarga) await parte("ordens de carga", () => criarOrdensDeCarga(pool, fonte, resumo));
   // por último: a marca de importado do que acabou de entrar sai no mesmo ciclo
   await parte("gravar no Sankhya", () => gravarEscritas(pool, fonte, resumo));
 
@@ -108,6 +114,43 @@ async function gravarEscritas(pool, fonte, resumo) {
       if (e.tentativas + 1 >= MAXIMO_DE_TENTATIVAS) {
         await registrar(pool, "erro", `Desisti de gravar no Sankhya o NUNOTA ${e.nunota} depois de ${MAXIMO_DE_TENTATIVAS} tentativas: ${erro.message}`, { nunota: e.nunota });
       }
+    }
+  }
+}
+
+// ---------- 6) v105: faturamento e Ordem de carga ----------
+// o pedido conferido que ganhou nota de venda no Sankhya passa a poder entrar num romaneio
+async function trazerFaturamentos(pool, fonte, resumo) {
+  const semNota = await pedidosSemNota(pool);
+  if (!semNota.length) return;
+  const notas = await fonte.faturamentos(semNota.map((p) => p.nunota));
+  const n = await gravarNotas(pool, notas);
+  if (n) { resumo.atualizados += n; await registrar(pool, "atualizado", `${n} pedido(s) faturado(s) no Sankhya: já podem entrar num romaneio.`); }
+}
+
+// o romaneio fechado vira a Ordem de carga do Sankhya; depois o número dela vai para cada nota (fila de escritas)
+let regioesEmCache = null;
+async function criarOrdensDeCarga(pool, fonte, resumo) {
+  const pendentes = await ordensPendentes(pool);
+  if (!pendentes.length) return;
+  regioesEmCache ||= await fonte.regioes();
+  for (const r of pendentes) {
+    const marca = `Romaneio WMS ${numeroDoRomaneio(r.id)}`;
+    try {
+      const rota = ROTAS.find((x) => x.id === r.rota);
+      const numero = await fonte.criarOrdemDeCarga({
+        marca, motorista: r.motorista_codigo, veiculo: r.veiculo_codigo, km: r.km,
+        saida: dataHoraParaOSankhya(new Date(r.saida)), regiao: regiaoDaRota(rota?.nome || r.rota, regioesEmCache),
+      });
+      await emTransacao(pool, async (c) => {
+        await marcarOcCriada(c, r.id, numero);
+        for (const nunota of r.notas) await pedirEscrita(c, nunota, { ORDEMCARGA: numero });
+        await registrar(c, "atualizado", `${marca}: Ordem de carga ${numero} criada no Sankhya (${r.notas.length} nota(s)).`, { documento: numeroDoRomaneio(r.id) });
+      });
+      resumo.atualizados++; // as telas redesenham (o número da ordem aparece no romaneio)
+    } catch (e) {
+      await marcarOcErro(pool, r.id, e.message);
+      resumo.erros.push(`${marca}: ${e.message}`);
     }
   }
 }

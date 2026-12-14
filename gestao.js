@@ -13,6 +13,7 @@ import { telaOcorrencias, ligarOcorrencias } from "./gestao-ocorrencias.js";
 import { telaAoVivo, ligarAoVivo } from "./gestao-ao-vivo.js";
 import { ligarQuadroReal, desenhar as desenharQuadroReal, resumoDoQuadroReal, textoDaBusca } from "./gestao-separacao-real.js";
 import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDaConferenciaReal, textoDaBuscaDaConferencia } from "./gestao-conferencia-real.js";
+import { ligarQuadroDoEmbarque, desenhar as desenharEmbarqueReal, resumoDoEmbarqueReal, textoDaBuscaDoEmbarque, ligarRetiradas, desenharRetiradas, resumoDasRetiradas } from "./gestao-embarque-real.js";
 import { abrirDispositivos } from "./gestao-dispositivos.js";
 import { abrirEquipe } from "./gestao-equipe.js";
 import { ordemDaDemonstracao } from "./js/dados/ordem-separacao.js";
@@ -511,11 +512,14 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   // Fase 1e: com o servidor, a aba Separação é o quadro de verdade (gestao-separacao-real.js); as outras abas
   // continuam a simulação, com o aviso "Simulação" no topo
   // Fase 2 (v67): com o servidor, a aba Conferência também é o quadro de verdade (gestao-conferencia-real.js)
-  let quadroReal = false, conferenciaReal = false;
+  // v105: com o servidor, a aba Embarque (romaneios) e a tela de Retiradas também são de verdade (gestao-embarque-real.js)
+  let quadroReal = false, conferenciaReal = false, embarqueReal = false, retiradasReal = false;
   const realSep = () => quadroReal && board === "sep";
   const realConf = () => conferenciaReal && board === "conf";
+  const realEmb = () => embarqueReal && board === "emb";
+  const realRet = () => retiradasReal && RET;
   // a aba aberta é um quadro do servidor (os eventos e o desenho da simulação ficam de fora)
-  const real = () => realSep() || realConf();
+  const real = () => realSep() || realConf() || realEmb() || realRet();
   let flashId = null; // id ou lista de ids destacados no próximo render
   const intelOn = (k) => !MONT && !!db.intel?.[k]; // distribuição inteligente ligada neste quadro?
   const isFlash = (id) => flashId === id || (Array.isArray(flashId) && flashId.includes(id));
@@ -833,6 +837,8 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     // aba Separação com o servidor: o quadro de verdade se desenha sozinho (e redesenha quando o servidor avisa)
     if (realSep()) { desenharQuadroReal(); applySearch(); tickTimers(); return; }
     if (realConf()) { desenharConferenciaReal(); applySearch(); tickTimers(); return; }
+    if (realEmb()) { desenharEmbarqueReal(); applySearch(); return; }
+    if (realRet()) { desenharRetiradas(); applySearch(); return; }
     [...sel].forEach((id) => { if (!db[SELB].inbox.includes(id)) sel.delete(id); });
     [...selSep].forEach((id) => { if (!db.sep.inbox.includes(id)) selSep.delete(id); });
     const b = $("#board");
@@ -862,7 +868,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (board === "ocorr" || board === "vivo") { $("#boardTitle").textContent = ""; $("#kpis").innerHTML = ""; $("#actions").innerHTML = ""; return; }
     if (MONT) return renderTopMont();
     $("#tbLib").textContent = db.lib.inbox.length;
-    $("#tbEmb").textContent = db.emb.inbox.length;
+    $("#tbEmb").textContent = embarqueReal ? resumoDoEmbarqueReal().semOperador : db.emb.inbox.length;
     const fora = reais().filter(foraPend).length;
     $("#tbRota").textContent = fora; $("#tbRota").hidden = !fora;
 
@@ -870,7 +876,15 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const T = { sep: "Distribuição da separação", conf: "Distribuição da conferência", lib: "Liberação para faturamento", emb: "Embarque · romaneios", rota: "Acompanhamento por rota" };
     $("#boardTitle").textContent = RET ? "Retiradas · pedidos aguardando" : T[board];
     let k = "", a = "";
-    if (realConf()) {
+    if (realRet()) {
+      const q = resumoDasRetiradas();
+      k = kp(q.total, "pedidos") + kp(q.aguardando, "aguardando retirada") + kp(q.retirados, "retirados hoje", "green");
+    } else if (realEmb()) {
+      const q = resumoDoEmbarqueReal();
+      k = kp(q.semOperador, "sem operador", q.semOperador ? "red" : "") + kp(q.carregando, "carregando") + kp(q.aFechar, "aguardando fechar", q.aFechar ? "red" : "")
+        + kp(q.faturados, "faturados sem romaneio") + kp(q.fechados, "fechados hoje", "green");
+      a = `<span class="hint">Monte o romaneio na coluna Romaneios e arraste para o operador que vai carregar</span>`;
+    } else if (realConf()) {
       const q = resumoDaConferenciaReal();
       k = kp(q.caixa, "na caixa de entrada") + kp(q.conferindo, "em conferência") + kp(q.naFila, "na fila") + kp(q.hoje, "conferidos hoje", "green");
     } else if (realSep()) {
@@ -1276,8 +1290,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   function applySearch() {
     const q = query.trim().toLowerCase();
     const hayP = (p) => p.op ? `${p.id} montagem ${nameOf(p.sep.resp)} ${nameOf(p.conf.resp)}` : `${p.id} ${p.cli.cod} ${p.cli.nome} ${p.vendedor} ${p.aguardando ? "aguardando retirada" : rotaOf(p.rota)?.nome || "sem rota"} ${p.cli.cidade} ${p.cli.bairro} ${p.nota || ""} ${p.carga || ""}`;
+    if (realRet()) { $$(".ac-row").forEach((el) => el.classList.toggle("q-miss", !!q && !el.textContent.toLowerCase().includes(q))); return; }
     if (real()) {
-      const texto = realConf() ? textoDaBuscaDaConferencia : textoDaBusca;
+      const texto = realConf() ? textoDaBuscaDaConferencia : realEmb() ? textoDaBuscaDoEmbarque : textoDaBusca;
       $$(".card").forEach((el) => el.classList.toggle("q-miss", !!q && !texto(el.dataset.id).toLowerCase().includes(q))); return;
     }
     $$(".card").forEach((el) => {
@@ -2225,10 +2240,18 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   }
 
   // Fase 1e: com o servidor, a aba Separação vira o quadro de verdade
-  ligarQuadroDaConferencia({ sess, setor: SETOR, container: $("#board"), ativa: () => realConf(), toast, aoMudar: () => renderTop() })
+  // (o usuário de retiradas só vê a tela dele: não liga os quadros)
+  if (!RET) ligarQuadroDaConferencia({ sess, setor: SETOR, container: $("#board"), ativa: () => realConf(), toast, aoMudar: () => renderTop() })
     .then((ligou) => { conferenciaReal = ligou; if (ligou) render(true); });
-  ligarQuadroReal({ sess, setor: SETOR, container: $("#board"), ativa: () => realSep(), toast, aoMudar: () => renderTop() })
+  if (!RET) ligarQuadroReal({ sess, setor: SETOR, container: $("#board"), ativa: () => realSep(), toast, aoMudar: () => renderTop() })
     .then((ligou) => { quadroReal = ligou; if (ligou) render(true); });
+  // v105: o Embarque (romaneios) do coordenador de expedição e a tela de Retiradas
+  if (!MONT && !RET && sess.perfil === "coord") {
+    ligarQuadroDoEmbarque({ sess, container: $("#board"), ativa: () => realEmb(), toast, aoMudar: () => renderTop(), abrirJanela: openModal, fecharJanela: closeModal })
+      .then((ligou) => { embarqueReal = ligou; if (ligou) render(true); });
+  }
+  if (RET) ligarRetiradas({ sess, container: $("#board"), toast, aoMudar: () => renderTop() })
+    .then((ligou) => { retiradasReal = ligou; if (ligou) render(true); });
 
   // ---------- início ----------
   load();
