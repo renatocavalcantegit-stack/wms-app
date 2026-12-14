@@ -35,6 +35,7 @@ async function montar(pool, conferencias) {
   )).rows;
   const entregar = await aEntregarDosPedidos(pool, conferencias.filter((c) => c.status === "cancelado").map((c) => c.pedido), "conferente");
   const ciencias = await cienciasDosPedidos(pool, ids);
+  const acrescimos = await numerosDosAcrescimos(pool, pedidos.map((p) => p.acrescimo_de).filter(Boolean));
   const doPedido = Map.groupBy(pedidos, (p) => p.pedido_pai || p.id);
   const itensDe = Map.groupBy(itens, (i) => i.pedido_id);
   const contagensDe = Map.groupBy(contagens, (x) => x.pedido);
@@ -51,6 +52,8 @@ async function montar(pool, conferencias) {
       // v76: a observação do vendedor (cada parte leva o texto do pedido original) e quem já leu
       observacao_pedido: base.observacao_pedido ?? null, observacao_para: base.observacao_para ?? null,
       ciencias: ciencias.get(c.pedido) || [],
+      // v103: acréscimo → o original e qual acréscimo ele é (1º, 2º...), para a etiqueta e o embarque
+      acrescimo_de: base.acrescimo_de ?? null, acrescimo_numero: base.acrescimo_de ? acrescimos.get(c.pedido) ?? null : null,
       separador_nome: [...new Set(prontas.map((p) => p.separador_nome).filter(Boolean))].join(" + ") || null,
       doca: partes.length ? null : base.doca ?? null,
       separado_em: prontas.length ? new Date(Math.max(...prontas.map((p) => +new Date(p.fim || 0)))) : null,
@@ -62,6 +65,18 @@ async function montar(pool, conferencias) {
       entregar: entregar.get(c.pedido) || null, // cancelado: o que o conferente leva ao estoque { numero, itens }
     };
   });
+}
+
+// v103: o número de cada acréscimo dentro do original (1º, 2º...), pela ordem do Sankhya (NUNOTA).
+// Conta também os cancelados, para o número de uma etiqueta já impressa nunca mudar.
+export async function numerosDosAcrescimos(pool, originais) {
+  if (!originais.length) return new Map();
+  const linhas = (await pool.query(
+    `SELECT id, row_number() OVER (PARTITION BY acrescimo_de ORDER BY nunota NULLS LAST, id) AS n
+       FROM pedidos WHERE acrescimo_de = ANY($1) AND pedido_pai IS NULL`,
+    [[...new Set(originais)]],
+  )).rows;
+  return new Map(linhas.map((r) => [r.id, Number(r.n)]));
 }
 
 const COLUNAS = `c.pedido, c.setor, c.status, c.designado_para, c.ordem_fila, c.conferente, coalesce(u.nome, c.conferente) AS conferente_nome,

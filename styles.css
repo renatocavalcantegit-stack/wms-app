@@ -390,6 +390,11 @@ a.btn { text-decoration: none; }
 .vchip.on { border: 2px solid var(--ok); background: var(--ok); }
 .vchip svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .vchip.pop { animation: bump .35s ease; }
+/* v103: acréscimo no embarque — grupo de volumes próprio dentro do cartão do pedido original */
+.vchip.emb-acr { border-color: #E0A030; background: #FFF4DC; color: #8A5A00; }
+.emb-grp { margin: 8px 0 6px; display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.emb-grp .obs-btn { margin-left: auto; }
+.emb-tag { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #FFF4DC; color: #8A5A00; font-family: Inter, sans-serif; font-style: normal; font-size: 11px; font-weight: 700; vertical-align: 2px; }
 .done-check.warn circle { fill: var(--warn-soft); stroke: var(--warn); }
 .done-check.warn path { stroke: var(--warn); }
 .done .kpi-n { font-size: 22px; word-break: break-all; }

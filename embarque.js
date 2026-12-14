@@ -3,6 +3,7 @@ import { seedEmbarque } from "./js/demo-dados.js";
 import { obsLinhas } from "./compartilhado/regras/volumes.js";
 import { parseVolume } from "./compartilhado/regras/etiqueta-volume.js";
 import { numeroDoPedido as nP, textoSemPrefixo, mesmoPedido } from "./compartilhado/regras/numero-pedido.js";
+import { ehAcrescimo, nomeComAcrescimo, tituloDoAcrescimo, agruparComAcrescimos, pedidosDoGrupo } from "./compartilhado/regras/acrescimo.js";
 import { lerPedidosDaConferencia } from "./js/dados/conferencia.js";
 import { $, $$, esc } from "./js/util.js";
 import { session } from "./js/sessao.js";
@@ -14,7 +15,7 @@ import { show, openSheet, closeSheets, toast, beep, vibrate, openCam, getUser, C
 export const Embarque = (() => {
   "use strict";
 
-  const STORE = "wms-bb-emb-v2"; // v2: clientes e rotas do Ceará na demonstração
+  const STORE = "wms-bb-emb-v3"; // v2: clientes e rotas do Ceará na demonstração · v3: acréscimo na demonstração
 
   let cargas = load();
   let filter = "abertas";
@@ -31,6 +32,7 @@ export const Embarque = (() => {
         if (p.obs === undefined) p.obs = seed.get(p.id)?.obs || null;
         // v76: a observação do pedido (texto do vendedor) e para quem ela é obrigatória
         if (p.obsPedido === undefined) Object.assign(p, { obsPedido: seed.get(p.id)?.obsPedido || null, obsPara: seed.get(p.id)?.obsPara ?? null });
+        if (p.acrescimoDe === undefined) Object.assign(p, { acrescimoDe: seed.get(p.id)?.acrescimoDe || null, acrescimoN: seed.get(p.id)?.acrescimoN || null });
       }));
     }
     importConferidos(d);
@@ -46,8 +48,10 @@ export const Embarque = (() => {
     // (a quantidade de volumes acompanha enquanto o pedido ainda não começou a ser bipado)
     const confObs = new Map(conf.filter((o) => o.conf && o.conf.obs).map((o) => [o.id, o.conf]));
     const doPedido = new Map(conf.filter((o) => temObservacao(o.obsPedido)).map((o) => [o.id, o]));
+    const acrescimos = new Map(conf.filter((o) => o.acrescimoDe).map((o) => [o.id, o])); // v103
     d.forEach((c) => c.pedidos.forEach((p) => {
       const x = doPedido.get(p.id); if (x) Object.assign(p, { obsPedido: x.obsPedido, obsPara: x.obsPara ?? null });
+      const a = acrescimos.get(p.id); if (a) Object.assign(p, { acrescimoDe: a.acrescimoDe, acrescimoN: a.acrescimoN || null });
       const k = confObs.get(p.id); if (!k) return;
       p.obs = k.obs;
       if (!p.lidos.length && k.volumes) p.volumes = k.volumes;
@@ -63,7 +67,7 @@ export const Embarque = (() => {
       d.unshift(av);
     }
     novos.forEach((o) => av.pedidos.push({ id: o.id, cliente: o.cliente, cidade: o.cidade, volumes: o.conf.volumes || 1, lidos: [], obs: o.conf.obs || null,
-      obsPedido: o.obsPedido || null, obsPara: o.obsPara ?? null }));
+      obsPedido: o.obsPedido || null, obsPara: o.obsPara ?? null, acrescimoDe: o.acrescimoDe || null, acrescimoN: o.acrescimoN || null }));
   }
 
   document.addEventListener("wms:reset", () => {
@@ -76,6 +80,9 @@ export const Embarque = (() => {
   const lidos = (c) => c.pedidos.reduce((t, p) => t + p.lidos.length, 0);
   const done = (c) => c.status === "embarcada" || c.status === "parcial";
   const loadOrder = (c) => [...c.pedidos].reverse(); // última entrega entra primeiro
+  // v103: o acréscimo vai junto do original (um documento só); o pedido só fica completo com todos os grupos
+  const gruposDaCarga = (c) => agruparComAcrescimos(loadOrder(c));
+  const grupoCompleto = (g) => pedidosDoGrupo(g).every((x) => x.lidos.length === x.volumes);
 
   // ---------- lista de cargas ----------
   function home() {
@@ -124,16 +131,20 @@ export const Embarque = (() => {
     const el = e.target.closest(".carga"); if (!el) return;
     const c = cargas.find((x) => x.id === el.dataset.id);
     $("#scId").textContent = c.id;
-    $("#scSub").textContent = `${c.rota} · ${c.pedidos.length} pedidos · ${totVol(c)} volumes`;
+    $("#scSub").textContent = `${c.rota} · ${gruposDaCarga(c).length} pedidos · ${totVol(c)} volumes`;
     $("#scTag").outerHTML = tagOf(c).replace('class="tag', 'id="scTag" class="tag');
     $("#scVeic").textContent = `${c.veiculo} · ${c.placa}`;
     $("#scMot").textContent = c.motorista;
     $("#scDoca").textContent = c.doca;
     $("#scSaida").textContent = c.saida;
-    $("#scList").innerHTML = loadOrder(c).map((p, k) => `<div class="line">
+    $("#scList").innerHTML = gruposDaCarga(c).map((g, k) => {
+      const p = g.principal, ps = pedidosDoGrupo(g);
+      const acr = g.acrescimos.length ? ` <em class="emb-tag">+ ${g.acrescimos.length > 1 ? `${g.acrescimos.length} acréscimos` : "acréscimo"}</em>` : "";
+      return `<div class="line">
       <span class="load-n">${k + 1}º</span>
-      <span class="line-desc"><b>${nP(p.id)}</b> · ${esc(p.cliente)}<small>${esc(p.cidade)}</small></span>
-      ${obsBtn(p)}<span class="line-q">${p.lidos.length}/${p.volumes} vol.</span></div>`).join("");
+      <span class="line-desc"><b>${ehAcrescimo(p) ? nomeComAcrescimo(p) : nP(p.id)}</b>${acr} · ${esc(p.cliente)}<small>${esc(p.cidade)}</small></span>
+      ${obsBtn(p)}<span class="line-q">${ps.reduce((t, x) => t + x.lidos.length, 0)}/${ps.reduce((t, x) => t + x.volumes, 0)} vol.</span></div>`;
+    }).join("");
     obsBack = "sheetCarga";
     const go = $("#scGo");
     go.dataset.id = c.id;
@@ -164,19 +175,28 @@ export const Embarque = (() => {
     $(".truck").classList.toggle("full", l === t);
     $("#loadFinish").textContent = l === t ? "Finalizar embarque" : `Finalizar embarque (${t - l} pendentes)`;
 
-    const next = loadOrder(c).find((p) => p.lidos.length < p.volumes);
-    $("#loadList").innerHTML = loadOrder(c).map((p, k) => {
-      const ok = p.lidos.length === p.volumes;
-      const chips = Array.from({ length: p.volumes }, (_, i) => {
-        const v = i + 1, on = p.lidos.includes(v);
-        return `<button class="vchip ${on ? "on" : ""} ${flash && flash.id === p.id && flash.vol === v ? "pop" : ""}" data-id="${p.id}" data-vol="${v}">${on ? CHECK : v}</button>`;
-      }).join("");
-      return `<div class="lp ${ok ? "ok" : ""} ${next === p ? "next" : ""}">
+    // v103: o acréscimo entra no cartão do original (mesmo documento), com os volumes num grupo separado
+    const grupos = gruposDaCarga(c);
+    const next = grupos.find((g) => !grupoCompleto(g));
+    const chipsDe = (p, acr) => Array.from({ length: p.volumes }, (_, i) => {
+      const v = i + 1, on = p.lidos.includes(v);
+      return `<button class="vchip ${on ? "on" : acr ? "emb-acr" : ""} ${flash && flash.id === p.id && flash.vol === v ? "pop" : ""}" data-id="${p.id}" data-vol="${v}">${on ? CHECK : v}</button>`;
+    }).join("");
+    $("#loadList").innerHTML = grupos.map((g, k) => {
+      const p = g.principal, ok = grupoCompleto(g), ps = pedidosDoGrupo(g);
+      const lidosG = ps.reduce((t, x) => t + x.lidos.length, 0), volG = ps.reduce((t, x) => t + x.volumes, 0);
+      const comAcr = g.acrescimos.length > 0 || ehAcrescimo(p);
+      const titulo = ehAcrescimo(p) ? nomeComAcrescimo(p) : nP(p.id);
+      const blocos = g.acrescimos.length
+        ? `<p class="emb-grp">Pedido · ${p.volumes} volume${p.volumes > 1 ? "s" : ""}</p><div class="vchips">${chipsDe(p, false)}</div>`
+          + g.acrescimos.map((a) => `<p class="emb-grp">${esc(tituloDoAcrescimo(a).charAt(0) + tituloDoAcrescimo(a).slice(1).toLowerCase())} (nº ${nP(a.id)}) · ${a.volumes} volume${a.volumes > 1 ? "s" : ""}${obsBtn(a)}</p><div class="vchips">${chipsDe(a, true)}</div>`).join("")
+        : `<div class="vchips">${chipsDe(p, ehAcrescimo(p))}</div>`;
+      return `<div class="lp ${ok ? "ok" : ""} ${next === g ? "next" : ""}">
         <span class="load-n">${ok ? CHECK : k + 1 + "º"}</span>
         <div class="lp-body">
-          <p class="lp-t"><b>${nP(p.id)}</b>${obsBtn(p)}<span>${p.lidos.length}/${p.volumes}</span></p>
-          <p class="lp-s">${esc(p.cliente)} · ${esc(p.cidade)}</p>
-          <div class="vchips">${chips}</div>
+          <p class="lp-t"><b>${titulo}${comAcr && !ehAcrescimo(p) ? `<em class="emb-tag">+ acréscimo</em>` : ""}</b>${obsBtn(p)}<span>${lidosG}/${volG}</span></p>
+          <p class="lp-s">${esc(p.cliente)} · ${esc(p.cidade)}${g.acrescimos.length ? " · 1 documento" : ""}</p>
+          ${blocos}
         </div>
       </div>`;
     }).join("");
@@ -214,10 +234,11 @@ export const Embarque = (() => {
     if (v.vol < 1 || v.vol > p.volumes) return fail(`Volume ${v.vol} não existe`, `${p.id} tem ${p.volumes} volume(s).`);
     if (p.lidos.includes(v.vol)) return fail("Volume já embarcado", `${p.id} · volume ${v.vol}/${p.volumes} foi lido antes.`);
 
-    // aviso de ordem de carregamento (aceita, mas alerta)
-    const order = loadOrder(cur);
-    const next = order.find((x) => x.lidos.length < x.volumes);
-    const outOfOrder = next && order.indexOf(p) > order.indexOf(next);
+    // aviso de ordem de carregamento (aceita, mas alerta) · v103: pedido e acréscimos contam como um só
+    const grupos = gruposDaCarga(cur);
+    const doP = grupos.findIndex((g) => pedidosDoGrupo(g).includes(p));
+    const next = grupos.find((g) => !grupoCompleto(g));
+    const outOfOrder = next && doP > grupos.indexOf(next);
 
     $("#loadForm").classList.remove("err");
     p.lidos.push(v.vol);
@@ -225,11 +246,13 @@ export const Embarque = (() => {
     save();
 
     const complete = p.lidos.length === p.volumes;
+    const nome = nomeComAcrescimo(p); // v103: "10423 · acréscimo 1"
+    const g = grupos[doP], faltamG = pedidosDoGrupo(g).reduce((t, x) => t + x.volumes - x.lidos.length, 0);
     if (outOfOrder) {
-      setLast("warn", `${p.id} · vol. ${v.vol}/${p.volumes} embarcado`, `Atenção: ${next.id} deveria entrar antes (entrega posterior).`);
+      setLast("warn", `${nome} · vol. ${v.vol}/${p.volumes} embarcado`, `Atenção: ${nomeComAcrescimo(next.principal)} deveria entrar antes (entrega posterior).`);
       beep(true); vibrate([30, 40, 30]);
     } else {
-      setLast("ok", `${p.id} · vol. ${v.vol}/${p.volumes} embarcado`, complete ? `${p.cliente} — pedido completo ✓` : `${p.cliente} — faltam ${p.volumes - p.lidos.length}`);
+      setLast("ok", `${nome} · vol. ${v.vol}/${p.volumes} embarcado`, !faltamG ? `${p.cliente} — pedido completo ✓` : `${p.cliente} — faltam ${faltamG}`);
       beep(true); vibrate(30);
     }
     render({ id: p.id, vol: v.vol });
@@ -254,7 +277,7 @@ export const Embarque = (() => {
   function mostrarObservacaoObrigatoria() {
     const { p, momentos: [momento] } = obsPend;
     $("#obpTitulo").textContent = momento === "fim" ? "Verifique novamente a observação" : "Leia a observação do pedido";
-    $("#obpSub").textContent = `${nP(p.id)} · ${momento === "fim" ? "último volume · você aplicou o que ela pede?" : "1º volume embarcado"}`;
+    $("#obpSub").textContent = `${nomeComAcrescimo(p)} · ${momento === "fim" ? "último volume · você aplicou o que ela pede?" : "1º volume embarcado"}`;
     $("#obpTexto").innerHTML = caixaDoTexto(p.obsPedido);
     $("#obpOk").textContent = momento === "fim" ? "Li e apliquei" : "Li e entendi";
     $("#obpNao").hidden = momento !== "fim";
@@ -289,7 +312,7 @@ export const Embarque = (() => {
     const c = cur && cur.pedidos.some((x) => x.id === id) ? cur : cargas.find((x) => x.pedidos.some((p) => p.id === id));
     const p = c.pedidos.find((x) => x.id === id), o = p.obs || { tipos: {} };
     obsBack = back;
-    $("#soId").textContent = `${nP(p.id)} · ${p.volumes} volume${p.volumes > 1 ? "s" : ""}`;
+    $("#soId").textContent = `${nomeComAcrescimo(p)} · ${p.volumes} volume${p.volumes > 1 ? "s" : ""}`;
     $("#soCli").textContent = `${p.cliente} · ${p.cidade}`;
     // v76: a observação do pedido (do vendedor) vem antes da dos volumes (da conferência)
     $("#soPed").hidden = !temObservacao(p.obsPedido);
@@ -336,7 +359,7 @@ export const Embarque = (() => {
     $("#sfTitle").textContent = parcial ? "Embarque parcial?" : "Finalizar embarque";
     $("#sfSub").textContent = parcial ? `${falt.length} volume(s) não foram lidos e ficarão na doca.` : `${totVol(c)} volumes no veículo ${c.placa}.`;
     $("#sfMissing").innerHTML = falt.map(({ p, v }) => `<div class="line"><span class="dot falta">!</span>
-      <span class="line-desc"><b>${nP(p.id)}</b> · volume ${v}/${p.volumes}<small>${esc(p.cliente)}</small></span></div>`).join("");
+      <span class="line-desc"><b>${nomeComAcrescimo(p)}</b> · volume ${v}/${p.volumes}<small>${esc(p.cliente)}</small></span></div>`).join("");
     $("#sfObsWrap").hidden = !parcial;
     const go = $("#sfGo");
     go.className = "btn block " + (parcial ? "danger" : "primary");

@@ -139,6 +139,8 @@ function card(c, { col, pos = "", primeiro = false }) {
   const cls = ["card", MONT() && "op", vivo && "live", primeiro && !vivo && col !== "inbox" && "waiting", marcado && "sel"].filter(Boolean).join(" ");
   const topo = `${marcavel ? `<span class="cb" data-gcsel="${esc(c.pedido)}" title="Selecionar">${marcado ? CHECK : ""}</span>` : ""}${destinoTag(c)}`
     + (c.partes?.length ? `<span class="c-parte" title="Pedido dividido na separação">${c.partes.length} PARTES</span>` : "")
+    // v103: acréscimo mostra qual é e de qual pedido (a etiqueta sai com o número do original)
+    + (c.acrescimo_de ? `<span class="c-acrescimo">ACRÉSCIMO${c.acrescimo_numero ? ` ${c.acrescimo_numero}` : ""} de ${esc(nP(c.acrescimo_de))}</span>` : "")
     + (MONT() && c.prioridade === "alta" ? `<span class="c-prio">PRIORIDADE</span>` : "") + (pos ? `<span class="c-pos">${pos}</span>` : "");
   const idade = col === "inbox" ? `<span class="c-age">${haQuanto(agora() - Date.parse(c.chegou_em))}</span>` : "";
   let vivoHtml = "";
@@ -401,7 +403,7 @@ function htmlDoPedido(c) {
   }).join("");
   return `
     <header class="dr-head">
-      <div><p class="dr-k">${MONT() ? "Pedido de montagem" : "Pedido"}</p><h2>${esc(nP(c.pedido))}</h2></div>
+      <div><p class="dr-k">${MONT() ? "Pedido de montagem" : c.acrescimo_de ? `Acréscimo${c.acrescimo_numero ? ` ${c.acrescimo_numero}` : ""} de ${esc(nP(c.acrescimo_de))}` : "Pedido"}</p><h2>${esc(nP(c.pedido))}</h2></div>
       <span class="stage ${etapa.cls}">${esc(etapa.txt)}</span>
       <button class="dr-x" data-gcfechar="1" aria-label="Fechar">×</button>
     </header>

@@ -68,6 +68,7 @@ Cada mudança de tela aprovada daqui para frente entra nesta lista.
 | v100 | Ícones do menu do Estoque | os ícones das abas da Gestão de Estoque voltam em qualquer largura (com o menu em linha própria, há espaço; em telas até 1600 px, ícone e espaços um pouco menores para caber em 1366 px) |
 | v101 | Editar endereço | na Gestão de Estoque › Endereços, o gestor de estoque corrige a máscara (rua, prédio, andar, apto) e o tipo (picking ↔ aéreo) sem mudar o ID nem o QR; picking com produto, mínimo/máximo ou tarefa não vira aéreo; os pedidos em separação passam para o código novo e o coletor aceita o código anterior |
 | v102 | Número sem prefixo | as telas e a etiqueta de volume mostram só o número do pedido (10423 em vez de PV-10423, também para RP- e OP-); o id interno, o banco, o QR da etiqueta e o Sankhya não mudam; a busca e a leitura aceitam o número com ou sem prefixo |
+| v103 | Etiqueta do acréscimo | a etiqueta de volume do acréscimo mostra grande o número do pedido original e a faixa "ACRÉSCIMO 1 · nº 10431", com numeração de volumes própria (VOL 1/2) e o QR do próprio acréscimo; no embarque o acréscimo entra no cartão do original (um documento só), com os volumes num grupo separado; a fila do posto e o quadro da conferência dizem de qual pedido ele é |
 
 ## Estrutura
 

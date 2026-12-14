@@ -9,6 +9,7 @@ import { USERS } from "../../js/sessao.js";
 import { ciclo, ligar } from "../src/integracao/importar.js";
 import { criarIntegrador } from "../src/integracao/integrador.js";
 import { excluirNota } from "../src/consultas/notas-entrada.js";
+import { numerosDosAcrescimos } from "../src/consultas/conferencia.js";
 import { GRUPO_KITS } from "../../compartilhado/regras/integracao.js";
 
 // ---------- o Sankhya falso ----------
@@ -122,6 +123,11 @@ test("acréscimo (1314): entra ligado ao pedido original", async () => {
   sk.itens.push({ nunota: 1003, sequencia: 1, produto: picking.produto, qtd: 1, grupo: 5000000, uso: "R" });
   await integradorAgora();
   assert.equal((await pool.query("SELECT acrescimo_de FROM pedidos WHERE id = 'PV-1003'")).rows[0].acrescimo_de, "PV-1002");
+  // v103: o 2º acréscimo do mesmo original ganha o número 2 (pela ordem do Sankhya), para a etiqueta e o embarque
+  sk.pedidos.push(cab(1004, { top: 1314, acrescimo: true, original: 1002 }));
+  sk.itens.push({ nunota: 1004, sequencia: 1, produto: picking.produto, qtd: 1, grupo: 5000000, uso: "R" });
+  await integradorAgora();
+  assert.deepEqual([...(await numerosDosAcrescimos(pool, ["PV-1002"])).entries()].sort(), [["PV-1003", 1], ["PV-1004", 2]]);
 });
 
 test("remessa de produção: as notas 1224 da mesma 1231 viram um pedido; depois de começado, vira parte nova", async () => {

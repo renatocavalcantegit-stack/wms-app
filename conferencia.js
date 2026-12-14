@@ -15,6 +15,7 @@ import { somDePedidoNovo } from "./js/som.js";
 import { devolverNaConferencia, marcarEntregue } from "./js/dados/ocorrencias.js";
 import { ehAguardando, ehPrioridade } from "./compartilhado/regras/aguardando.js";
 import { numeroDoPedido as nP, textoSemPrefixo } from "./compartilhado/regras/numero-pedido.js";
+import { tituloDoAcrescimo } from "./compartilhado/regras/acrescimo.js";
 import { lerDevolucao, faltaTirar, faltaPostar, devolucaoPendente, MOTIVOS_OCORRENCIA } from "./compartilhado/regras/ocorrencias.js";
 import { Etiqueta } from "./etiqueta.js";
 import { lerQuantidade, quantidadePositiva, arredondarQtd as arr, formatarQtd as fq } from "./compartilhado/regras/quantidade.js";
@@ -144,7 +145,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
         : ehAguardando(o) ? `<span class="tag alta">Aguardando · cliente retira</span>`
         : prioridade(o) ? `<span class="tag alta">Prioridade</span>` : `<span class="tag">Na fila</span>`;
       return `<tr data-id="${o.id}">
-        <td class="pid">${nP(o.id)}</td><td>${esc(o.cliente)}${temObservacao(o.obsPedido) ? `<br>${marcaDaObservacao(true)}` : ""}</td><td class="muted">${o.cidade}</td>
+        <td class="pid">${nP(o.id)}${o.acrescimoDe ? `<small class="conf-acr">${tituloDoAcrescimo(o).toLowerCase()} de ${nP(o.acrescimoDe)}</small>` : ""}</td><td>${esc(o.cliente)}${temObservacao(o.obsPedido) ? `<br>${marcaDaObservacao(true)}` : ""}</td><td class="muted">${o.cidade}</td>
         <td class="r">${o.itens.length}</td><td class="r strong">${sum(o.itens, (i) => i.sep)}</td>
         <td>${esc(o.operador || "—")}</td><td class="doca-cel">${docasDo(o)}</td><td>${tag}${o.conf.volumes && o.conf.fim && o.conf.status !== "cancelado" ? `<button class="lb-btn" data-print="${o.id}">Etiquetas</button>` : ""}</td></tr>`;
     }).join("");

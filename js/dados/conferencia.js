@@ -130,6 +130,8 @@ export function conferenciaDoServidor(c) {
     ordem: c.ordem_fila ?? null,
     // observação do vendedor (v76): o texto, para quem é obrigatória (null = o padrão) e quem já leu
     obsPedido: c.observacao_pedido || null, obsPara: c.observacao_para ?? null, ciencias: c.ciencias || [],
+    // v103: acréscimo → o pedido original e qual acréscimo ele é (etiqueta e embarque)
+    acrescimoDe: c.acrescimo_de || null, acrescimoN: c.acrescimo_numero || null,
     itens,
     conf: {
       status: c.status, itens: contado, fora, log: [], inicio: ms(c.inicio), fim: ms(c.fim), volumes: c.volumes || 0,

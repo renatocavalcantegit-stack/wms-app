@@ -762,7 +762,9 @@ Aprovada em 11/12/2026 ("pode implementar"). Regras puras: `compartilhado/regras
     (nomes das tabelas de endereço), cidade, vendedor, observação, aguardando (`AD_PEDAGUARDANDO`), DTNEG e DTMOV.
     A **rota** vem da TGFRTP (rota do parceiro) pelo nome; sem par no WMS, o coordenador escolhe, como hoje.
   - **Acréscimo**: TOP 1314, com o pedido original em `AD_PEDIDOORIGINAL` (ou no orçamento 1303 de origem). Entra como
-    pedido, com a etiqueta "ACRÉSCIMO de PV-…". As telas e a regra de liberar o faturamento vêm na v97.
+    pedido, com a etiqueta "ACRÉSCIMO de …". As telas e a regra de liberar o faturamento vêm na v97.
+    v103: a conferência recebe `acrescimo_de` e `acrescimo_numero` (1º, 2º... do mesmo original, pela ordem do NUNOTA,
+    contando os cancelados para o número nunca mudar). A etiqueta sai com o número do original e a faixa "ACRÉSCIMO N".
   - **Remessa de produção**: as notas 1224 (uma por OP) juntam no pedido da remessa 1231 (`RP-<1231>`) na Montagem.
     Se a remessa já começou, a nota nova vira uma parte nova (`RP-<1231>-2`).
   - **Produção avulsa** (exceção): a OP que o coordenador de produção lança sem remessa cai como nota 1224 sem 1231.

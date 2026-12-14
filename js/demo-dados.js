@@ -204,6 +204,8 @@ export const seedEmbarque = () => {
     c("CG-0233", "F&P", "Truck", "RFA-2C33", "Antônio Neto", "01", "13:00", [
       p("PV-10404", "Alameda Arco Comercial", "Quixadá · CE", 3, { pneu: 1, caixa: 1, outro: 1 }, "", "Bomba de oficina"),
       p("PV-10423", "Estação Cedro Comercial", "Limoeiro do Norte · CE", 5, { caixa: 3, pneu: 2 }, "Pneus amarrados em par"),
+      // v103: acréscimo do PV-10423 (mesmo documento): volumes próprios, embarca no cartão do original
+      { ...p("PV-10431", "Estação Cedro Comercial", "Limoeiro do Norte · CE", 2, { caixa: 2 }), acrescimoDe: "PV-10423", acrescimoN: 1 },
     ]),
   ];
 };
