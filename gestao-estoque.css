@@ -11,6 +11,10 @@ body.ge { background: var(--card); min-height: 100vh; }
 .ge .gx-mod { grid-area: mod; display: inline-block; justify-self: start; }
 .ge .gx-tools { grid-area: tools; }
 .ge .gx-tabs { grid-area: tabs; justify-self: start; margin: 10px 0 0; max-width: 100%; overflow-x: auto; }
+/* com as abas numa linha só delas, os ícones voltam em qualquer largura (a gestao.css esconde abaixo de 1600 px,
+   quando as abas dividiam a linha com o usuário); em tela menor, ícone e espaços um pouco menores para caber em 1366 px */
+.ge .gx-tab svg { display: block; }
+@media (max-width: 1600px) { .ge .gx-tab { padding: 0 9px; gap: 6px; } .ge .gx-tab svg { width: 16px; height: 16px; } }
 .ge .gx-tab.soon { gap: 6px; }
 .ge-main { max-width: 1400px; margin: 0 auto; padding: 18px 24px 40px; display: flex; flex-direction: column; gap: 12px; }
 .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px; }
