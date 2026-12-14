@@ -1287,7 +1287,29 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   }
 
   // ---------- busca ----------
-  function applySearch() {
+  // v106: a busca também traz o encontrado para a vista (com 200 pedidos na caixa, ele ficava lá embaixo):
+  // ao digitar, rola até o primeiro; Enter vai para o próximo (Shift+Enter, o anterior); o campo mostra "2/5".
+  function applySearch() { filtrarBusca(); marcarAchado(); }
+  let achado = null; // data-id do card (ou da linha) em destaque
+  const achados = () => (query.trim() ? $$("#board .card:not(.q-miss), #board .ac-row:not(.q-miss)") : []);
+  function marcarAchado() {
+    const lista = achados(), i = lista.findIndex((el) => el.dataset.id === achado);
+    $$("#board .gx-achado").forEach((el) => el.classList.remove("gx-achado"));
+    if (i >= 0) lista[i].classList.add("gx-achado");
+    const n = $("#buscaN");
+    n.hidden = !query.trim();
+    n.textContent = !lista.length ? "0" : i >= 0 ? `${i + 1}/${lista.length}` : String(lista.length);
+  }
+  function focarBusca(passo) {
+    const lista = achados();
+    if (!lista.length) { achado = null; return marcarAchado(); }
+    const atual = lista.findIndex((el) => el.dataset.id === achado);
+    const i = passo === 0 || atual < 0 ? 0 : (atual + passo + lista.length) % lista.length;
+    achado = lista[i].dataset.id;
+    marcarAchado();
+    lista[i].scrollIntoView({ block: "center", inline: "nearest" }); // sem "smooth": o redesenho do quadro interrompia a rolagem
+  }
+  function filtrarBusca() {
     const q = query.trim().toLowerCase();
     const hayP = (p) => p.op ? `${p.id} montagem ${nameOf(p.sep.resp)} ${nameOf(p.conf.resp)}` : `${p.id} ${p.cli.cod} ${p.cli.nome} ${p.vendedor} ${p.aguardando ? "aguardando retirada" : rotaOf(p.rota)?.nome || "sem rota"} ${p.cli.cidade} ${p.cli.bairro} ${p.nota || ""} ${p.carga || ""}`;
     if (realRet()) { $$(".ac-row").forEach((el) => el.classList.toggle("q-miss", !!q && !el.textContent.toLowerCase().includes(q))); return; }
@@ -1303,7 +1325,8 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     });
     $$(".ac-row").forEach((el) => el.classList.toggle("q-miss", !!q && !hayP(P(el.dataset.id)).toLowerCase().includes(q)));
   }
-  $("#search").addEventListener("input", (e) => { query = e.target.value; applySearch(); lupaTexto(); });
+  $("#search").addEventListener("input", (e) => { query = e.target.value; applySearch(); focarBusca(0); lupaTexto(); });
+  $("#search").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); focarBusca(e.shiftKey ? -1 : 1); } });
 
   // busca do topo: campo no espaço livre; com pouco espaço vira só a lupa, que abre ao clicar.
   // A tecla "/" (fora de campos de texto) leva o cursor para a busca nos dois casos.
@@ -2241,16 +2264,16 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
 
   // Fase 1e: com o servidor, a aba Separação vira o quadro de verdade
   // (o usuário de retiradas só vê a tela dele: não liga os quadros)
-  if (!RET) ligarQuadroDaConferencia({ sess, setor: SETOR, container: $("#board"), ativa: () => realConf(), toast, aoMudar: () => renderTop() })
+  if (!RET) ligarQuadroDaConferencia({ sess, setor: SETOR, container: $("#board"), ativa: () => realConf(), toast, aoMudar: () => { renderTop(); applySearch(); } })
     .then((ligou) => { conferenciaReal = ligou; if (ligou) render(true); });
-  if (!RET) ligarQuadroReal({ sess, setor: SETOR, container: $("#board"), ativa: () => realSep(), toast, aoMudar: () => renderTop() })
+  if (!RET) ligarQuadroReal({ sess, setor: SETOR, container: $("#board"), ativa: () => realSep(), toast, aoMudar: () => { renderTop(); applySearch(); } })
     .then((ligou) => { quadroReal = ligou; if (ligou) render(true); });
   // v105: o Embarque (romaneios) do coordenador de expedição e a tela de Retiradas
   if (!MONT && !RET && sess.perfil === "coord") {
-    ligarQuadroDoEmbarque({ sess, container: $("#board"), ativa: () => realEmb(), toast, aoMudar: () => renderTop(), abrirJanela: openModal, fecharJanela: closeModal })
+    ligarQuadroDoEmbarque({ sess, container: $("#board"), ativa: () => realEmb(), toast, aoMudar: () => { renderTop(); applySearch(); }, abrirJanela: openModal, fecharJanela: closeModal })
       .then((ligou) => { embarqueReal = ligou; if (ligou) render(true); });
   }
-  if (RET) ligarRetiradas({ sess, container: $("#board"), toast, aoMudar: () => renderTop() })
+  if (RET) ligarRetiradas({ sess, container: $("#board"), toast, aoMudar: () => { renderTop(); applySearch(); } })
     .then((ligou) => { retiradasReal = ligou; if (ligou) render(true); });
 
   // ---------- início ----------

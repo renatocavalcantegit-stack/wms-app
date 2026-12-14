@@ -45,3 +45,21 @@ test("arrastando um card até perto da borda direita, o quadro rola sozinho", as
   await page.waitForTimeout(300);
   expect(await board.evaluate((b) => b.scrollLeft)).toBe(parado);
 });
+
+test("v106: a busca leva ao último pedido da caixa cheia, com destaque; Enter vai para o próximo", async ({ page }) => {
+  // enche a caixa de entrada com pedidos de teste
+  for (let i = 0; i < 30; i++) await page.locator('#actions [data-act="novoPedido"]').click();
+  const ultimo = page.locator('.col.inbox .gx-list .card').last();
+  const id = await ultimo.getAttribute("data-id");
+  await expect(ultimo).not.toBeInViewport();
+  await page.locator("#search").fill(id.replace(/^[A-Z]+-/, ""));
+  const card = page.locator(`.col.inbox .card[data-id="${id}"]`);
+  await expect(card).toBeInViewport();
+  await expect(card).toHaveClass(/gx-achado/);
+  await expect(page.locator("#buscaN")).toHaveText("1/1");
+  // várias: Enter passa para a segunda
+  await page.locator("#search").fill("Fortaleza");
+  await expect(page.locator("#buscaN")).toHaveText(/^1\/\d+$/);
+  await page.locator("#search").press("Enter");
+  await expect(page.locator("#buscaN")).toHaveText(/^2\/\d+$/);
+});
