@@ -552,3 +552,41 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 .c-acrescimo { font-size: 10.5px; font-weight: 800; letter-spacing: .3px; padding: 3px 6px; border-radius: 6px; background: #F3E8FF; color: #7E22CE; }
 .c-sankhya { font-size: 10.5px; font-weight: 800; letter-spacing: .3px; padding: 3px 6px; border-radius: 6px; background: var(--warn-soft); color: var(--warn); }
 .dr-sankhya { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+
+/* ===================== romaneio do embarque (v104) ===================== */
+.card.rom .c-main { align-items: center; }
+.rom-sit { font-size: 10.5px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; padding: 2px 7px; border-radius: 6px; background: #EEF2FF; color: #3730A3; white-space: nowrap; }
+.rom-sit.live { background: #FEF3C7; color: #92400E; }
+.rom-sit.ok { background: #DCFCE7; color: #166534; }
+.rom-sit.warn { background: #FEF3C7; color: #B45309; }
+.rom-ordem { margin: 6px 0 0; font-size: 12px; color: var(--ink-2); line-height: 1.45; }
+.rom-fila { margin: 4px 0 0; font-size: 11.5px; color: var(--ink-3); }
+.rom-fech { margin: 6px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.card.rom-pronto { box-shadow: 0 0 0 2px #16A34A inset; }
+.rom-fechar { width: 100%; height: 36px; margin-top: 8px; font-size: 13px; }
+.rom-novo { width: 100%; margin-top: 8px; padding: 10px; border: 1.5px dashed var(--ink-3); border-radius: 12px; background: var(--card); font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; color: var(--ink); }
+.rom-novo:hover { border-color: var(--coral); color: var(--coral); }
+.gx-modal .rom-sub { margin-top: -8px; }
+.rom-topo { display: grid; grid-template-columns: 180px 1fr; gap: 10px; }
+.rom-topo select, .rom-bipe input, .rom-fech-grid input { height: 46px; width: 100%; box-sizing: border-box; border-radius: 12px; border: 1.5px solid var(--line); padding: 0 12px; font: inherit; font-size: 15px; background: #fff; outline: none; }
+.rom-bipe input:focus, .rom-fech-grid input:focus { border-color: var(--coral); }
+.rom-lista { display: flex; flex-direction: column; max-height: 46vh; overflow: auto; }
+.rom-linha { display: grid; grid-template-columns: 34px 1fr auto auto 28px; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 14px; cursor: grab; background: var(--card); }
+.rom-linha small { color: var(--ink-3); margin-left: 4px; }
+.rom-nf { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: #DCFCE7; color: #166534; white-space: nowrap; }
+.rom-vol { font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+.rom-outra { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: #FEF3C7; color: #B45309; }
+.rom-x { border: 0; background: none; font-size: 20px; line-height: 1; color: var(--ink-3); cursor: pointer; }
+.rom-x:hover { color: var(--coral); }
+.rom-vazio { padding: 14px 4px; color: var(--ink-3) !important; }
+.gx-modal .rom-erro { padding: 8px 10px; border-radius: 10px; background: #FEE2E2; color: #991B1B; font-size: 13px; }
+.gx-modal .rom-erro[hidden] { display: none; }
+.rom-dica { margin-right: auto; align-self: center; font-size: 12px; color: var(--ink-3); }
+.rom-fech-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.rom-fech-grid .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
+.rom-hora { display: flex; gap: 6px; align-items: center; }
+.rom-hora input { width: 96px !important; flex: none; font-weight: 700; }
+.ac-ret { display: block; margin-top: 6px; }
+/* v104: usuário de retiradas: só o Acompanhamento dos aguardando */
+.gx-ret #tabs { display: none; }
+.gx-ret .ac-row { cursor: default; }

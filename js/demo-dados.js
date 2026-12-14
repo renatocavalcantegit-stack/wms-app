@@ -26,6 +26,14 @@ export const MOTORISTAS = [
   { id: "m1", nome: "José Carlos" }, { id: "m2", nome: "Severino Lima" }, { id: "m3", nome: "Antônio Neto" },
   { id: "m4", nome: "Cícero Gomes" }, { id: "m5", nome: "Edilson Ramos" },
 ];
+// v104: operadores de embarque (colunas do quadro de romaneios) e veículos do fechamento (fictícios na demonstração;
+// com o servidor, motoristas e veículos vêm do Sankhya)
+export const OPERADORES_EMBARQUE = [{ id: "e1", nome: "Wellington" }, { id: "e2", nome: "Jardel" }, { id: "e3", nome: "Raimundo" }];
+export const VEICULOS_DEMO = [
+  { id: "v1", nome: "Fiorino 1", placa: "ABC1D23" }, { id: "v2", nome: "Fiorino 2", placa: "BCD2E34" },
+  { id: "v3", nome: "Fiorino 3", placa: "CDE3F45" }, { id: "v4", nome: "Ducato", placa: "DEF4G56" },
+  { id: "v5", nome: "Strada", placa: "EFG5H67" }, { id: "v6", nome: "Caminhão", placa: "FGH6I78" },
+];
 // setor atual de cada pessoa nos painéis (demonstração; no sistema real vem do app de cada um).
 // Quem não está aqui trabalha na expedição; todos os conferentes ficam na expedição.
 export const EQUIPE_SETOR = { s9: "mont", s10: "mont", s11: "mont", s12: "mont" };
@@ -187,21 +195,22 @@ export const seedEmbarque = () => {
   // obs: composição dos volumes informada na conferência (demonstração)
   const p = (id, cliente, cidade, volumes, tipos, atencao = "", outro = "") =>
     comObservacao({ id, cliente, cidade, volumes, lidos: [], obs: tipos ? { tipos, outro, atencao, por: "Diego", em: null } : null });
-  const c = (id, rota, veiculo, placa, motorista, doca, saida, pedidos) => ({
-    id, rota, veiculo, placa, motorista, doca, saida, pedidos, status: "aberta", inicio: null, fim: null, operador: null, log: [], obs: "",
+  // v104: romaneio montado pelo coordenador (rota e pedidos na ordem de entrega); motorista e veículo só no fechamento
+  const c = (id, rota, doca, pedidos) => ({
+    id, rota, doca, pedidos, status: "aberta", inicio: null, fim: null, operador: null, log: [], obs: "",
   });
   return [
-    c("CG-0231", "Centro / Eusébio", "VUC", "QYK-4B21", "José Carlos", "02", "10:30", [
+    c("R-0001", "Centro", "02", [
       p("PV-10401", "Farol Cedro Comercial", "Fortaleza · CE", 2, { caixa: 1, sacola: 1 }),
       p("PV-10402", "Paineira Cedro Comercial", "Fortaleza · CE", 2, { pneuaro: 1, caixa: 1 }),
       p("PV-10421", "Horizonte Cedro Comercial", "Fortaleza · CE", 3, { caixa: 2, pneuaro: 1 }, "Vai ter acréscimo de 1 caixa de câmaras"),
       p("PV-10425", "Trilha Solar Comercial", "Eusébio · CE", 2, { caixa: 1, sacola: 1 }),
     ]),
-    c("CG-0232", "Ceará Transporte", "Toco", "PCZ-7H90", "Severino Lima", "03", "11:15", [
+    c("R-0002", "Ceará Transporte", "03", [
       p("PV-10424", "Diego Valente Pires", "Sobral · CE", 4, { amarrado: 1, aro: 2, caixa: 1 }, "Amarrado com 4 aros 29"),
       p("PV-10403", "Brisa Cedro Comercial", "Sobral · CE", 2, { caixa: 2 }),
     ]),
-    c("CG-0233", "F&P", "Truck", "RFA-2C33", "Antônio Neto", "01", "13:00", [
+    c("R-0003", "F&P", "01", [
       p("PV-10404", "Alameda Arco Comercial", "Quixadá · CE", 3, { pneu: 1, caixa: 1, outro: 1 }, "", "Bomba de oficina"),
       p("PV-10423", "Estação Cedro Comercial", "Limoeiro do Norte · CE", 5, { caixa: 3, pneu: 2 }, "Pneus amarrados em par"),
       // v103: acréscimo do PV-10423 (mesmo documento): volumes próprios, embarca no cartão do original

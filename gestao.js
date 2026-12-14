@@ -3,7 +3,8 @@
 // Montagem (montagem.html, body data-setor="mont"): pedidos OP com Separação e Conferência (ou conferência dispensada).
 import * as R from "./compartilhado/regras/rotas.js";
 import { PERFIS, SETORES, session, logout, sairNoServidor } from "./js/sessao.js";
-import { PRODUTOS, ENDERECOS, COMPONENTES, EQUIPE_SETOR, SEPARADORES, CONFERENTES, FATURISTAS, MOTORISTAS, docaDeExpedicao } from "./js/demo-dados.js";
+import { PRODUTOS, ENDERECOS, COMPONENTES, EQUIPE_SETOR, SEPARADORES, CONFERENTES, FATURISTAS, MOTORISTAS, OPERADORES_EMBARQUE, VEICULOS_DEMO, docaDeExpedicao } from "./js/demo-dados.js";
+import { numeroDoRomaneio, acharPorPedidoOuNota, motivoParaNaoEntrar, horarioDeSaida, validarFechamento } from "./compartilhado/regras/romaneio.js";
 import {
   validarLote, posicoesDoLote, montarParadas, MAX_PEDIDOS_LOTE, validarDivisao, sugerirDivisao, validarPartes, ruasDaParte, MIN_PARTES, MAX_PARTES,
 } from "./compartilhado/regras/separacao.js";
@@ -27,11 +28,14 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
 
   const sess = session();
   const MONT = document.body.dataset.setor === "mont", SETOR = MONT ? "mont" : "exp";
-  if (!sess || sess.perfil !== (MONT ? "coordmont" : "coord")) { location.replace("./"); return; }
+  // v104: o usuário de RETIRADAS também abre a Gestão de Expedição, mas só vê os pedidos aguardando (o cliente retira
+  // na empresa) e marca "Retirado"; não mexe nos quadros nem nos pedidos
+  const RET = !MONT && sess?.perfil === "ret";
+  if (!sess || (sess.perfil !== (MONT ? "coordmont" : "coord") && !RET)) { location.replace("./"); return; }
 
   // v4 dos dados: doca de expedição, lotes (vários pedidos numa viagem) e pedido dividido entre separadores
   // (a chave nova descarta a simulação antiga)
-  const STORE = MONT ? "wms-bb-gestao-mont-v7" : "wms-bb-gestao-v8";
+  const STORE = MONT ? "wms-bb-gestao-mont-v7" : "wms-bb-gestao-v9"; // v9: romaneios no embarque (v104)
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -40,11 +44,11 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   const pad = (n) => String(n).padStart(2, "0");
 
   // ---------- cadastros de demonstração (js/demo-dados.js e js/demo-clientes.js) ----------
-  const SEPS = SEPARADORES, CONFS = CONFERENTES, FATS = FATURISTAS, MOTS = MOTORISTAS;
-  const PEOPLE = [...SEPS, ...CONFS, ...FATS, ...MOTS];
+  // v104: o embarque tem uma coluna por OPERADOR de embarque; o motorista e o veículo só entram no fechamento do romaneio
+  const SEPS = SEPARADORES, CONFS = CONFERENTES, FATS = FATURISTAS, MOTS = MOTORISTAS, OPS = OPERADORES_EMBARQUE;
+  const PEOPLE = [...SEPS, ...CONFS, ...FATS, ...MOTS, ...OPS];
   const AV = ["#E10600", "#0E0E10", "#2563EB", "#EA580C", "#16A34A", "#7C3AED", "#0891B2", "#A16207", "#DB2777", "#475569"];
   const OPERADOR = "Operador de doca";
-  const VEICULOS = { VUC: 40, Toco: 80, Truck: 140 };
   // clientes: [código, nome, cidade, bairro, vendedor, rota]; a posição no ranking dá o peso (quem compra mais aparece mais)
   const CLI = CLIENTES.map(([cod, nome, cidade, bairro, vendedor, rota], i) => ({ cod, nome, cidade, bairro, vendedor, rota, peso: 1 / (i + 25) }));
   const CLI_COM_ROTA = CLI.filter((c) => c.rota);
@@ -59,12 +63,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     pegarSeg: [30, 60],      // separador / conferente começa o pedido que recebeu
     pegarFatSeg: [20, 40],   // a faturista abre o próximo pedido da fila
     faturarSeg: [120, 180],  // faturar um pedido no Sankhya
-    cargaSeg: 180,           // de quanto em quanto tempo o ERP monta carga com os faturados
-    esperaCargaSeg: 300,     // o faturado espera pelo menos isso antes de entrar numa carga
-    pegarCargaSeg: 60,       // o operador de doca começa a carga do motorista
+    pegarCargaSeg: 60,       // o operador de embarque começa o romaneio que recebeu
     bipVolumeSeg: [12, 25],  // bipar um volume no carregamento
     opMin: [20, 40],         // chega um pedido de montagem (OP)
-    retiradaSeg: [1200, 3600], // o cliente do pedido aguardando chega para retirar (20 a 60 min depois do faturamento)
   };
   // pedidos feitos por pessoa a cada hora de expediente (para os contadores de "hoje" ao abrir o painel)
   const POR_HORA = { sep: 178 / 8 / 9, conf: 178 / 6 / 9, lib: 178 / 9, mont: 1 };
@@ -74,7 +75,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     sep: { people: SEPS, nome: "Separação", verbo: "Separando" },
     conf: { people: CONFS, nome: "Conferência", verbo: "Conferindo" },
     lib: { people: FATS, nome: "Faturamento", verbo: "Faturando" },
-    emb: { people: MOTS, nome: "Embarque", verbo: "Carregando" },
+    emb: { people: OPS, nome: "Embarque", verbo: "Carregando" },
   };
   if (MONT) { delete BOARDS.lib; delete BOARDS.emb; }
   // setor em que cada separador / conferente está atuando agora (escolhido no app de cada um)
@@ -105,6 +106,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   // ---------- helpers ----------
   let db;
   const P = (id) => db.pedidos[id];
+  // v104: db.cargas guarda os ROMANEIOS (R-0001…), montados pelo coordenador (compartilhado/regras/romaneio.js).
+  // Situação: aberto → carregando (o operador bipa) → carregado (o operador terminou) → fechado (o coordenador
+  // informou motorista, veículo, Km e saída; com o servidor, vira a Ordem de carga do Sankhya).
   const C = (id) => db.cargas[id];
 
   // ---------- lote: vários pedidos numa viagem só (um cartão "L-n" no quadro da separação) ----------
@@ -149,6 +153,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   const pct = (p, k) => Math.round((doneU(p, k) / units(p)) * 100);
   const live = (p, k) => !!(p[k] && p[k].inicio && !p[k].fim);
   const isLive = (k, id) => (k === "emb" ? C(id).status === "carregando" : live(E(id), k));
+  const travado = (k, id) => (k === "emb" ? C(id).status !== "aberto" : isLive(k, id)); // romaneio começado não muda de operador
   const curItem = (p, k) => p.itens.find((i) => i[k] < i.qtd);
   const nameOf = (id) => (PEOPLE.find((x) => x.id === id) || {}).nome || "—";
   const initials = (n) => n.split(" ").map((x) => x[0]).slice(0, 2).join("");
@@ -159,8 +164,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   const cargaVol = (c) => c.pedidos.reduce((t, id) => t + (P(id).volumes || 0), 0);
   const cargaLidos = (c) => c.pedidos.reduce((t, id) => t + (c.lidos[id] || 0), 0);
   const cargaPedOk = (c) => c.pedidos.filter((id) => (c.lidos[id] || 0) >= P(id).volumes).length;
-  const cargaCur = (c) => c.pedidos.find((id) => (c.lidos[id] || 0) < P(id).volumes);
-  const placa = () => { const L = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return `${pick(L)}${pick(L)}${pick(L)}-${rint(1, 9)}${pick(L)}${rint(10, 99)}`; };
+  // a última entrega entra primeiro no veículo
+  const cargaCur = (c) => [...c.pedidos].reverse().find((id) => (c.lidos[id] || 0) < P(id).volumes);
+  const veiculoOf = (id) => VEICULOS_DEMO.find((v) => v.id === id) || null;
   const blank = () => ({ resp: null, atrib: null, inicio: null, fim: null });
   const sameDay = (ts) => R.iso(new Date(ts)) === hoje();
 
@@ -308,25 +314,20 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     save();
   }
 
-  // carga montada no ERP (Sankhya) chega pronta e faturada
-  function erpCarga(rid, ids, mot, ts = now()) {
-    const vol = ids.reduce((t, id) => t + P(id).volumes, 0);
-    const veic = Object.entries(VEICULOS).find(([, cap]) => cap >= vol)?.[0] || "Truck";
+  // v104: romaneio montado pelo coordenador com pedidos faturados, na ordem de entrega do motorista
+  function criarRomaneio(rid, ids, ts = now(), por = sess.nome) {
     const c = {
-      id: "CG-" + String(db.cargaSeq++).padStart(4, "0"), rota: rid, motorista: mot || null, veiculo: veic, placa: placa(),
-      doca: pad(rint(1, 4)), data: ids.map((id) => P(id).embarque).sort()[0] || hoje(), pedidos: [...ids], lidos: {},
-      status: "aguardando", atrib: ts, inicio: null, fim: null, alertas: [], hist: [], criado: ts,
+      id: numeroDoRomaneio(db.romSeq++), rota: rid, pedidos: [...ids], lidos: {}, status: "aberto", operador: null,
+      atrib: ts, inicio: null, fim: null, fechadoEm: null, fech: null, oc: null, alertas: [], hist: [], criado: ts, por,
     };
     db.cargas[c.id] = c;
-    ids.forEach((id) => {
+    ids.forEach((id, i) => {
       const p = P(id); p.etapa = "emb"; p.carga = c.id;
-      const i = db.mont.indexOf(id); if (i >= 0) db.mont.splice(i, 1);
-      log(p, `Incluído na carga ${c.id} pelo Sankhya`, ts);
-      if (mot) log(p, `Carga ${c.id} com motorista ${nameOf(mot)}`, ts);
+      const k = db.mont.indexOf(id); if (k >= 0) db.mont.splice(k, 1);
+      log(p, `Incluído no romaneio ${c.id} · ${i + 1}ª entrega · por ${por}`, ts);
     });
-    log(c, `Carga montada no Sankhya · ${ids.length} pedidos · ${vol} volumes · ${veic} ${c.placa}`, ts);
-    if (mot) log(c, `Motorista definido no ERP: ${nameOf(mot)}`, ts);
-    (mot ? db.emb.cols[mot] : db.emb.inbox).push(c.id);
+    log(c, `Romaneio montado por ${por} · ${ids.length} pedidos · ${cargaVol(c)} volumes`, ts);
+    db.emb.inbox.push(c.id);
     return c;
   }
 
@@ -335,7 +336,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (MONT) return seedMont();
     rnd = mulberry32(2026);
     db = {
-      v: 5, seq: 10431, cargaSeq: 240, nfSeq: 236001, loteSeq: 1, pedidos: {}, cargas: {}, mont: [], lotes: {},
+      v: 5, seq: 10431, romSeq: 1, ocSeq: 4801, nfSeq: 236001, loteSeq: 1, pedidos: {}, cargas: {}, mont: [], lotes: {},
       sep: { inbox: [], cols: {} }, conf: { inbox: [], cols: {} }, lib: { inbox: [], cols: {} }, emb: { inbox: [], cols: {} }, stats: {}, tick: 0,
       ret: [], // pedidos aguardando faturados, esperando o cliente retirar
       intel: { sep: false, conf: false }, // distribuição inteligente (o coordenador liga e desliga)
@@ -343,7 +344,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     SEPS.forEach((x) => { db.sep.cols[x.id] = []; db.stats[x.id] = aqui(x.id) ? feitosHoje("sep") : 0; });
     CONFS.forEach((x) => { db.conf.cols[x.id] = []; db.stats[x.id] = feitosHoje("conf"); });
     FATS.forEach((x) => { db.lib.cols[x.id] = []; db.stats[x.id] = feitosHoje("lib"); });
-    MOTS.forEach((x) => { db.emb.cols[x.id] = []; db.stats[x.id] = 0; });
+    OPS.forEach((x) => { db.emb.cols[x.id] = []; db.stats[x.id] = 0; });
     const t = now();
 
     // horário de hoje (se ainda não chegou, usa o mesmo horário de ontem)
@@ -374,7 +375,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
         Object.assign(p.lib, { resp: f, atrib: stamp(p, 0.45), inicio: stamp(p, 0.5), fim: stamp(p, 0.53) });
         p.nota = db.nfSeq++;
         log(p, `Liberado para faturamento → ${nameOf(f)} · Sankhya atualizado`, p.lib.atrib);
-        log(p, `Faturado por ${nameOf(f)} · NF ${p.nota} · ${p.aguardando ? "aguardando retirada pelo cliente" : "aguardando montagem de carga no ERP"}`, p.lib.fim);
+        log(p, `Faturado por ${nameOf(f)} · NF ${p.nota} · ${p.aguardando ? "aguardando retirada pelo cliente" : "aguardando romaneio"}`, p.lib.fim);
         p.mont = p.lib.fim;
       }
       p.etapa = upto;
@@ -438,37 +439,39 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     }));
     FATS.forEach((f) => renumLib(f.id));
 
-    // --- faturados aguardando montagem de carga no ERP (Itaitinga espera a quarta-feira)
-    ["centro", "centro", "maracanau", "messejana", "itaitinga"].forEach((r) => { const p = makePedido({ rota: r, chegada: early() }); advance(p, "mont"); db.mont.push(p.id); });
+    // --- faturados aguardando romaneio (Itaitinga espera a quarta-feira)
+    ["centro", "centro", "maracanau", "messejana", "itaitinga", "caucaia", "eusebio"].forEach((r) => { const p = makePedido({ rota: r, chegada: early() }); advance(p, "mont"); db.mont.push(p.id); });
 
-    // --- cargas vindas do ERP
-    const mkCarga = ({ rota, mot, n, status = "aguardando", frac = 0, minsAgo = 10 }) => {
+    // --- romaneios (v104): montados pelo coordenador, carregados pelos operadores de embarque, fechados pelo coordenador
+    const mkRom = ({ rota, op = null, n, status = "aberto", frac = 0, minsAgo = 10, fech = null, faltam = 0 }) => {
       const ids = [];
       for (let i = 0; i < n; i++) { const p = makePedido({ rota, chegada: early() }); advance(p, "mont"); db.mont.push(p.id); ids.push(p.id); }
-      const c = erpCarga(rota, ids, mot, t - (minsAgo + 15) * MIN);
-      if (mot) c.atrib = t - minsAgo * MIN;
+      const c = criarRomaneio(rota, ids, t - (minsAgo + 15) * MIN, sess.nome);
+      if (op) { db.emb.inbox.splice(db.emb.inbox.indexOf(c.id), 1); db.emb.cols[op].push(c.id); c.operador = op; c.atrib = t - minsAgo * MIN; log(c, `Romaneio designado a ${nameOf(op)}`, c.atrib); }
       if (status === "carregando") {
-        c.status = "carregando"; c.inicio = t - minsAgo * MIN; log(c, `Carregamento iniciado na doca ${c.doca} · ${OPERADOR}`, c.inicio);
+        c.status = "carregando"; c.inicio = t - minsAgo * MIN; log(c, `Carregamento iniciado por ${nameOf(op)}`, c.inicio);
         let left = Math.round(cargaVol(c) * frac);
-        c.pedidos.forEach((id) => { const a = Math.min(P(id).volumes, left); c.lidos[id] = a; left -= a; });
-        c.alertas.push({ t: t - 2 * MIN, txt: `Bip duplicado: ${c.pedidos[0]} vol. 1 — ignorado` });
+        [...c.pedidos].reverse().forEach((id) => { const a = Math.min(P(id).volumes, left); c.lidos[id] = a; left -= a; });
+        c.alertas.push({ t: t - 2 * MIN, txt: `Bip duplicado: ${c.pedidos[c.pedidos.length - 1]} vol. 1 — ignorado` });
       }
-      if (status === "embarcada") {
-        Object.assign(c, { status: "embarcada", inicio: t - (minsAgo + 18) * MIN, fim: t - minsAgo * MIN });
-        c.pedidos.forEach((id) => { c.lidos[id] = P(id).volumes; const p = P(id); p.etapa = "fim"; p.embarcado = c.fim; log(p, `Embarcado · ${c.veiculo} ${c.placa}`, c.fim); });
-        log(c, `Carregamento iniciado na doca ${c.doca} · ${OPERADOR}`, c.inicio); log(c, `Embarcada · ${c.veiculo} ${c.placa}`, c.fim);
-        const l = db.emb.cols[mot]; l.splice(l.indexOf(c.id), 1); db.stats[mot]++;
+      if (status === "carregado" || status === "fechado") {
+        c.inicio = t - (minsAgo + 18) * MIN; c.fim = t - minsAgo * MIN;
+        c.pedidos.forEach((id) => (c.lidos[id] = P(id).volumes));
+        if (faltam) c.lidos[c.pedidos[0]] = P(c.pedidos[0]).volumes - faltam;
+        c.status = "carregado"; c.parcial = faltam > 0;
+        log(c, `Carregamento iniciado por ${nameOf(op)}`, c.inicio);
+        log(c, faltam ? `Carregamento finalizado PARCIAL por ${nameOf(op)} · ${faltam} volume(s) ficaram na doca` : `Carregamento finalizado por ${nameOf(op)} · aguardando o fechamento`, c.fim);
       }
+      if (status === "fechado") fecharRomaneio(c, fech, t - (minsAgo - 3) * MIN, sess.nome);
       return c;
     };
-    mkCarga({ rota: "maranguape", mot: "m3", n: 2, status: "embarcada", minsAgo: 35 });
-    mkCarga({ rota: "fp", mot: "m5", n: 2, status: "embarcada", minsAgo: 50 });
-    mkCarga({ rota: "centro", mot: "m1", n: 4, status: "carregando", frac: 0.55, minsAgo: 9 });
-    mkCarga({ rota: "eusebio", mot: "m1", n: 3 });
-    mkCarga({ rota: "nortlog", mot: "m2", n: 2, minsAgo: 1 });
-    mkCarga({ rota: "messejana", mot: "m4", n: 3, status: "carregando", frac: 0.85, minsAgo: 14 });
-    mkCarga({ rota: "caucaia", mot: null, n: 3, minsAgo: 6 });
-    mkCarga({ rota: "cearatransp", mot: null, n: 2, minsAgo: 12 });
+    mkRom({ rota: "maranguape", op: "e3", n: 2, status: "fechado", minsAgo: 35, fech: { motorista: "m3", veiculo: "v2", km: 149622, saida: horarioDeSaida(t - 30 * MIN) } });
+    mkRom({ rota: "fp", op: "e1", n: 3, status: "fechado", minsAgo: 50, faltam: 1, fech: { motorista: "m5", veiculo: "v4", km: 186875, saida: horarioDeSaida(t - 45 * MIN) } });
+    mkRom({ rota: "centro", op: "e1", n: 4, status: "carregando", frac: 0.55, minsAgo: 9 });
+    mkRom({ rota: "eusebio", op: "e1", n: 3 });
+    mkRom({ rota: "messejana", op: "e2", n: 3, status: "carregado", minsAgo: 4 });
+    mkRom({ rota: "nortlog", op: "e2", n: 2, minsAgo: 1 });
+    mkRom({ rota: "caucaia", n: 3, minsAgo: 6 });
 
     // --- pedidos aguardando (o cliente retira na empresa): na caixa, na fila de um separador, no faturamento,
     // aguardando retirada e um já retirado
@@ -481,7 +484,6 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
 
     // próximos eventos da simulação
     db.proxChegada = t + entre(RITMO.chegadaSeg);
-    db.proxCarga = t + RITMO.cargaSeg * SEG;
     rnd = Math.random;
     save();
   }
@@ -501,6 +503,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   if (!(MONT ? ["sep", "conf"] : ["sep", "conf", "lib", "emb", "rota"]).includes(board)) board = "sep";
   const filters = { sep: "todos", conf: "todos", lib: "todos", emb: "todas" };
   let acRota = localStorage.getItem("wms-bb-gx-acrota") || "todas", acF = "todos";
+  if (RET) { board = "rota"; acRota = "aguardando"; acF = "emb"; document.body.classList.add("gx-ret"); }
   let query = "";
   let openRef = null; // { t: "p" | "c", id }
   let sim = localStorage.getItem("wms-bb-gx-sim") !== "off";
@@ -578,11 +581,12 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   function moveCore(k, id, toCol, idx) {
     const from = locate(k, id);
     if (!from) return "Item não encontrado";
-    if (isLive(k, id)) return k === "emb" ? "Carga em carregamento não pode ser movida" : "Pedido em andamento não pode ser movido";
+    if (travado(k, id)) return k === "emb" ? "Romaneio que já começou a carregar não muda de operador" : "Pedido em andamento não pode ser movido";
     const B = db[k], to = toCol === "inbox" ? B.inbox : B.cols[toCol];
     from.list.splice(from.list.indexOf(id), 1);
     if (idx == null) idx = to.length;
-    if (toCol !== "inbox" && to[0] && isLive(k, to[0])) idx = Math.max(1, idx);
+    if (k === "emb" && toCol !== "inbox") idx = Math.max(to.filter((x) => x !== id && travado(k, x)).length, idx); // depois dos que já começaram
+    else if (toCol !== "inbox" && to[0] && isLive(k, to[0])) idx = Math.max(1, idx);
     idx = Math.min(Math.max(0, idx), to.length);
     to.splice(idx, 0, id);
     const changed = from.col !== toCol;
@@ -590,10 +594,10 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (k === "emb") {
       const c = C(id);
       if (changed) {
-        c.motorista = toCol === "inbox" ? null : toCol; c.atrib = now();
-        const txt = c.motorista ? `Carga designada ao motorista ${nameOf(toCol)}` : "Motorista removido — carga voltou para a caixa de entrada";
+        c.operador = toCol === "inbox" ? null : toCol; c.atrib = now();
+        const txt = c.operador ? `Romaneio designado a ${nameOf(toCol)}` : "Operador removido — romaneio voltou para a coluna Romaneios";
         log(c, txt); c.pedidos.forEach((pid) => log(P(pid), `${c.id}: ${txt.toLowerCase()}`));
-      } else if (toCol !== "inbox") log(c, `Ordem alterada na fila de ${nameOf(toCol)} · ${idx + 1}ª`);
+      } else if (toCol !== "inbox") log(c, `Ordem alterada na fila de ${nameOf(toCol)}`);
       return null;
     }
 
@@ -630,7 +634,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
       const n = db.lib.cols[toCol].filter((x) => !live(P(x), "lib")).length;
       toast(same ? `Ordem de faturamento atualizada no Sankhya (${n} pedido(s) de ${nameOf(toCol)})` : `${id} liberado p/ faturamento · ${nameOf(toCol)} · ordem ${P(id).lib.ordem} enviada ao Sankhya`);
     } else if (k === "lib") toast(`${id} voltou para a caixa · liberação cancelada no Sankhya`);
-    else if (k === "emb") toast(toCol === "inbox" ? `${id} sem motorista` : `${id} → ${nameOf(toCol)}`);
+    else if (k === "emb") toast(toCol === "inbox" ? `${id} sem operador` : `${id} → ${nameOf(toCol)}`);
     else toast(`${isLote(id) ? `Lote ${id}` : nomeP(P(id))} → ${toCol === "inbox" ? "caixa de entrada" : nameOf(toCol)}`);
   }
 
@@ -799,10 +803,10 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     }
     if (p.etapa === "ret") return S("Aguardando retirada", "ship", "emb", `NF ${p.nota} · cliente retira na empresa`);
     if (p.retirado) return S("Retirado pelo cliente", "done", "fim", fmtTime(p.retirado));
-    if (p.etapa === "mont") return S("Aguardando montagem de carga", "erp", "emb", `NF ${p.nota}`);
-    if (p.etapa === "emb") { const c = C(p.carga); return S("Aguardando embarque", "ship", "emb", `${c.id}${c.status === "carregando" ? " · carregando" : c.motorista ? "" : " · sem motorista"}`); }
+    if (p.etapa === "mont") return S("Aguardando romaneio", "erp", "emb", `NF ${p.nota}`);
+    if (p.etapa === "emb") { const c = C(p.carga); return S(c.status === "carregado" ? "Carregado · aguardando fechar" : "Aguardando embarque", "ship", "emb", `${c.id}${c.status === "carregando" ? " · carregando" : c.operador ? ` · ${nameOf(c.operador)}` : " · sem operador"}`); }
     const c = C(p.carga);
-    return S("Embarcado", "done", "fim", c ? `${c.id} · ${c.placa}` : "");
+    return S("Embarcado", "done", "fim", c ? `${c.id}${c.oc ? ` · OC ${c.oc}` : ""}` : "");
   }
 
   // ---------- render ----------
@@ -863,8 +867,8 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     $("#tbRota").textContent = fora; $("#tbRota").hidden = !fora;
 
     const td = hoje();
-    const T = { sep: "Distribuição da separação", conf: "Distribuição da conferência", lib: "Liberação para faturamento", emb: "Embarque · cargas do ERP", rota: "Acompanhamento por rota" };
-    $("#boardTitle").textContent = T[board];
+    const T = { sep: "Distribuição da separação", conf: "Distribuição da conferência", lib: "Liberação para faturamento", emb: "Embarque · romaneios", rota: "Acompanhamento por rota" };
+    $("#boardTitle").textContent = RET ? "Retiradas · pedidos aguardando" : T[board];
     let k = "", a = "";
     if (realConf()) {
       const q = resumoDaConferenciaReal();
@@ -882,13 +886,14 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
         + `<button class="btn ${on ? "primary" : "ghost"} gx-intel ${on ? "on" : ""}" data-act="intel" title="${on ? "Ligada: aguardando e pedidos de hoje dentro do horário vão direto para quem tem a menor fila. Clique para desligar." : "Clique para ligar: aguardando e pedidos de hoje dentro do horário vão direto para quem tem a menor fila"}"><i></i>Distribuição inteligente${on ? " · ligada" : ""}</button>`;
     } else if (board === "lib") {
       const fat = Object.values(db.pedidos).filter((p) => p.lib.fim && sameDay(p.lib.fim)).length;
-      k = kp(db.lib.inbox.length, "aguardando liberação") + kp(queued("lib"), "liberados na fila") + kp(firstLive("lib"), "faturando") + kp(db.mont.length, "aguardando carga no ERP") + kp(fat, "faturados hoje", "green");
+      k = kp(db.lib.inbox.length, "aguardando liberação") + kp(queued("lib"), "liberados na fila") + kp(firstLive("lib"), "faturando") + kp(db.mont.length, "aguardando romaneio") + kp(fat, "faturados hoje", "green");
       a = `<span class="hint">Arrastar para a faturista libera o pedido no Sankhya · a ordem da fila é a prioridade</span><button class="btn primary" data-act="autoDist">Liberar automaticamente</button>`;
     } else if (board === "emb") {
-      const cs = Object.values(db.cargas), emb = cs.filter((c) => c.status === "embarcada" && sameDay(c.fim)).length;
-      k = kp(db.emb.inbox.length, "sem motorista", db.emb.inbox.length ? "red" : "") + kp(firstLive("emb"), "carregando") + kp(queued("emb"), "na fila") + kp(db.mont.length, "pedidos aguardando carga no ERP")
-        + kp(db.ret.length, "aguardando retirada") + kp(emb, "embarcadas hoje", "green");
-      a = `<span class="hint">Cargas montadas no Sankhya · com motorista já caem na coluna dele</span><button class="btn primary" data-act="autoDist">Designar motoristas</button>`;
+      const cs = Object.values(db.cargas), fechados = cs.filter((c) => c.status === "fechado" && sameDay(c.fechadoEm)).length;
+      k = kp(db.emb.inbox.length, "sem operador", db.emb.inbox.length ? "red" : "") + kp(cs.filter((c) => c.status === "carregando").length, "carregando")
+        + kp(cs.filter((c) => c.status === "carregado").length, "aguardando fechar", cs.some((c) => c.status === "carregado") ? "red" : "")
+        + kp(db.mont.length, "faturados sem romaneio") + kp(fechados, "fechados hoje", "green");
+      a = `<span class="hint">Monte o romaneio na coluna Romaneios e arraste para o operador que vai carregar</span>`;
     } else {
       const ps = reais().filter((p) => naAba(p, acRota));
       k = acRota === "aguardando"
@@ -1021,32 +1026,35 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     </article>`;
   }
 
-  // card de carga (embarque)
+  // card do romaneio (embarque, v104)
+  const SIT = { aberto: ["aberto", ""], carregando: ["carregando", "live"], carregado: ["carregado", "ok"], fechado: ["fechado", "ok"] };
   function cargaCard(c, o = {}) {
     const vol = cargaVol(c), lid = cargaLidos(c), isL = c.status === "carregando";
-    const waiting = o.first && !isL && o.col !== "inbox";
-    const cls = ["card", "cg", isL && "live", waiting && "waiting", isFlash(c.id) && "flash"].filter(Boolean).join(" ");
-    const cidades = new Set(c.pedidos.map((id) => P(id).cli.cidade)).size;
-    let liveHtml = "";
-    if (isL) {
-      const cur = cargaCur(c), pc = vol ? Math.round((lid / vol) * 100) : 0, al = c.alertas[c.alertas.length - 1];
-      liveHtml = `<div class="c-live">
-        <div class="cl-row"><span class="cl-tag"><i></i>Carregando · doca ${c.doca}</span><span class="timer" data-since="${c.inicio}">00:00</span></div>
+    const waiting = o.first && c.status === "aberto" && o.col !== "inbox";
+    const cls = ["card", "cg", "rom", isL && "live", waiting && "waiting", c.status === "carregado" && "rom-pronto", isFlash(c.id) && "flash"].filter(Boolean).join(" ");
+    let corpo = "";
+    if (c.status === "fechado") {
+      const v = veiculoOf(c.fech.veiculo);
+      corpo = `<p class="rom-fech">${esc(v ? v.nome : "—")} · ${esc(nameOf(c.fech.motorista))} · saída ${c.fech.saida}</p>`;
+    } else if (isL || c.status === "carregado") {
+      const pc = vol ? Math.round((lid / vol) * 100) : 0, cur = cargaCur(c), al = c.alertas[c.alertas.length - 1];
+      corpo = `<div class="c-live">
+        ${isL ? `<div class="cl-row"><span class="cl-tag"><i></i>Carregando · ${esc(nameOf(c.operador))}</span><span class="timer" data-since="${c.inicio}">00:00</span></div>` : ""}
         <div class="cl-bar"><i style="width:${pc}%"></i></div>
-        <div class="cl-row small"><b>${pc}%</b><span>${cargaPedOk(c)}/${c.pedidos.length} pedidos · ${lid}/${vol} vol.</span></div>
-        ${cur ? `<p class="cl-cur"><span class="gaddr">${nP(cur)}</span>${esc(P(cur).cli.nome)} · vol. ${Math.min((c.lidos[cur] || 0) + 1, P(cur).volumes)}/${P(cur).volumes}</p>` : ""}
-        ${al && now() - al.t < 30000 ? `<p class="cl-alert">${ICON_WARN}${esc(al.txt)}</p>` : ""}
-      </div>`;
-    } else if (waiting) {
-      liveHtml = `<div class="c-live"><div class="cl-row"><span class="cl-tag"><i></i>Aguardando início · doca ${c.doca}</span><span class="timer" data-since="${c.atrib || now()}">00:00</span></div></div>`;
+        <div class="cl-row small"><b>${lid}/${vol} volumes</b><span>${cargaPedOk(c)}/${c.pedidos.length} pedidos</span></div>
+        ${isL && cur ? `<p class="cl-cur"><span class="gaddr">${nP(cur)}</span>${esc(P(cur).cli.nome)} · vol. ${Math.min((c.lidos[cur] || 0) + 1, P(cur).volumes)}/${P(cur).volumes}</p>` : ""}
+        ${isL && al && now() - al.t < 30000 ? `<p class="cl-alert">${ICON_WARN}${esc(textoSemPrefixo(al.txt))}</p>` : ""}
+      </div>
+      ${c.status === "carregado" ? `<button class="btn primary rom-fechar" data-fechar="${c.id}">Fechar romaneio</button>` : ""}`;
+    } else {
+      corpo = `<p class="rom-ordem">${c.pedidos.map((id, i) => `${i + 1}º ${nP(id)}`).join(" · ")}</p>${waiting ? `<p class="rom-fila">aguardando ${esc(nameOf(c.operador))} começar</p>` : ""}`;
     }
-    const t = R.tag(c.data, hoje());
-    return `<article class="${cls}" draggable="${!isL}" data-id="${c.id}" style="--rc:${rotaOf(c.rota).cor}">
-      <div class="c-top">${rotaTag(c.rota)}<span class="c-erp">SANKHYA</span>${o.pos ? `<span class="c-pos">${o.pos}</span>` : ""}</div>
-      <div class="c-main"><p class="c-id">${c.id}</p><span class="etag ${t.cls}" title="Embarque: ${t.sub}">${t.label}</span></div>
-      <div class="truck-line"><span class="plate">${c.placa}</span><span>${c.veiculo} · Doca ${c.doca}</span></div>
-      <div class="c-nums"><span><b>${c.pedidos.length}</b> pedidos</span><span><b>${vol}</b> vol.</span><span><b>${cidades}</b> ${cidades > 1 ? "cidades" : "cidade"}</span>${o.col === "inbox" ? `<span class="c-age">${fmtAge(c.criado)}</span>` : ""}</div>
-      ${liveHtml}
+    const [txt, tcls] = c.status === "carregado" && c.parcial ? ["parcial", "warn"] : c.status === "fechado" ? [c.parcial ? "parcial" : `OC ${c.oc}`, c.parcial ? "warn" : "ok"] : SIT[c.status];
+    return `<article class="${cls}" draggable="${c.status === "aberto"}" data-id="${c.id}" style="--rc:${rotaOf(c.rota).cor}">
+      <div class="c-top">${rotaTag(c.rota)}${o.pos ? `<span class="c-pos">${o.pos}</span>` : ""}</div>
+      <div class="c-main"><p class="c-id">${c.id}</p><span class="rom-sit ${tcls}">${txt}</span></div>
+      <div class="c-nums"><span><b>${c.pedidos.length}</b> pedidos</span><span><b>${vol}</b> vol.</span>${o.col === "inbox" ? `<span class="c-age">${fmtAge(c.criado)}</span>` : ""}</div>
+      ${corpo}
     </article>`;
   }
 
@@ -1095,11 +1103,11 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
         + (fo ? chip("fora", "Fora do horário", fo, "red") : "") + chip("hoje", "Hoje", cnt(FILTROS.hoje))
         + (ag || f === "aguardando" ? chip("aguardando", `<i></i>${AGUARDANDO.nome}`, ag, "", `style="--rc:${AGUARDANDO.cor}"`) : "");
     }
-    const title = { sep: "Caixa de entrada", conf: "Separados", lib: "Conferidos", emb: "Cargas do ERP" }[k];
+    const title = { sep: "Caixa de entrada", conf: "Separados", lib: "Conferidos", emb: "Romaneios" }[k];
     const sub = MONT ? { sep: "Pedidos de montagem aguardando separador", conf: "Aguardando conferente ou conferência dispensada" }[k]
-      : { sep: "Pedidos recebidos aguardando separador", conf: "Aguardando conferente", lib: "Aguardando liberação para faturamento", emb: "Montadas no Sankhya · aguardando motorista" }[k];
+      : { sep: "Pedidos recebidos aguardando separador", conf: "Aguardando conferente", lib: "Aguardando liberação para faturamento", emb: "Montados pelo coordenador · arraste para um operador" }[k];
     const cards = ids.map((id) => (k === "emb" ? cargaCard(C(id), { col: "inbox" }) : k === "lib" ? libCard(P(id), { col: "inbox" }) : isLote(id) ? loteCard(LT(id), { col: "inbox" }) : pedidoCard(P(id), k, { col: "inbox" }))).join("");
-    let extra = "";
+    let extra = k === "emb" ? `<button class="rom-novo" data-act="novoRom">+ Novo romaneio</button>` : "";
     // separação: pedidos marcados viram um lote (uma viagem, uma caixa por pedido)
     if (k === "sep" && selSep.size) {
       const un = [...selSep].reduce((t, id) => t + units(P(id)), 0);
@@ -1138,27 +1146,28 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
 
   function personCol(k, person) {
     const l = db[k].cols[person.id];
-    const busy = l[0] && isLive(k, l[0]);
+    const busy = k === "emb" ? l.some((id) => isLive(k, id)) : l[0] && isLive(k, l[0]);
     const L = BOARDS[k];
     // setor atual da pessoa: na montagem mostra os dois; na expedição, só quem foi para a montagem
     const sx = temSetor(k) ? setorOf(person.id) : "exp", away = temSetor(k) && !aqui(person.id);
     const sxTag = temSetor(k) && (MONT || sx === "mont") ? `<span class="sx-tag ${sx}">Na ${sx === "mont" ? "montagem" : "expedição"}</span>` : "";
     const st = busy ? `<span class="st work"><i></i>${L.verbo}</span>` : away ? `<span class="st away"><i></i>${l.length ? "Fila aguardando · está em outro setor" : "Atuando em outro setor"}</span>`
+      : k === "emb" && l.length && l.every((id) => C(id).status === "carregado") ? `<span class="st wait"><i></i>Carregado · falta fechar</span>`
       : l.length ? `<span class="st wait"><i></i>Aguardando início</span>` : `<span class="st"><i></i>Livre</span>`;
     let m;
-    if (k === "emb") m = [[l.length, "cargas"], [l.reduce((t, id) => t + cargaVol(C(id)) - cargaLidos(C(id)), 0), "vol. a carregar"], [db.stats[person.id], "embarcadas"]];
+    if (k === "emb") m = [[l.length, "romaneios"], [l.reduce((t, id) => t + cargaVol(C(id)) - cargaLidos(C(id)), 0), "vol. a carregar"], [db.stats[person.id], "fechados hoje"]];
     else if (k === "lib") m = [[l.length, "na fila"], [l.reduce((t, id) => t + P(id).volumes, 0), "volumes"], [db.stats[person.id], "faturados"]];
     else m = [[l.reduce((t, id) => t + (isLote(id) ? LT(id).pedidos.length : 1), 0), "pedidos"], [l.reduce((t, id) => t + units(E(id)) - doneU(E(id), k), 0), "un. pendentes"], [db.stats[person.id], "hoje"]];
     const cards = l.map((id, i) => {
-      const o = { col: person.id, first: i === 0, pos: busy && i === 0 ? "" : `${busy ? i : i + 1}${k === "emb" ? "ª" : "º"}` };
+      const o = { col: person.id, first: i === 0, pos: k === "emb" ? (C(id).status === "aberto" ? `${l.filter((x) => C(x).status === "aberto").indexOf(id) + 1}º da fila` : "") : busy && i === 0 ? "" : `${busy ? i : i + 1}º` };
       return k === "emb" ? cargaCard(C(id), o) : k === "lib" ? libCard(P(id), o) : isLote(id) ? loteCard(LT(id), o) : pedidoCard(P(id), k, o);
     }).join("");
-    const empty = { sep: "Arraste pedidos para cá", conf: "Arraste pedidos para cá", lib: "Arraste para liberar no Sankhya", emb: "Arraste cargas para este motorista" }[k];
+    const empty = { sep: "Arraste pedidos para cá", conf: "Arraste pedidos para cá", lib: "Arraste para liberar no Sankhya", emb: "Arraste romaneios para este operador" }[k];
     return `<section class="col ${away ? "away" : ""}">
       <header class="col-head">
         <div class="person">
           <span class="avatar" style="--av:${avColor(person.id)}">${initials(person.nome)}</span>
-          <div class="person-n"><div class="ch-row"><h3>${esc(person.nome)}</h3>${k === "emb" ? `<span class="role">Motorista</span>` : k === "lib" ? `<span class="role">Faturista</span>` : sxTag}</div>${st}</div>
+          <div class="person-n"><div class="ch-row"><h3>${esc(person.nome)}</h3>${k === "emb" ? `<span class="role">Embarque</span>` : k === "lib" ? `<span class="role">Faturista</span>` : sxTag}</div>${st}</div>
         </div>
         <div class="metrics">${m.map(([v, s]) => `<div><b>${v}</b><small>${s}</small></div>`).join("")}</div>
       </header>
@@ -1186,27 +1195,6 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     </section>`;
   }
 
-  // embarque: pedidos aguardando já faturados, esperando o cliente retirar na empresa (não entram em carga)
-  function retCol() {
-    const cards = db.ret.map((id) => {
-      const p = P(id);
-      return `<article class="card ret-card ${isFlash(id) ? "flash" : ""}" draggable="false" data-id="${id}" style="--rc:${AGUARDANDO.cor}">
-        <div class="c-top">${agTag}</div>
-        <div class="c-main"><p class="c-id">${nP(id)}</p><span class="c-age">faturado ${fmtTime(p.lib.fim || p.ret)}</span></div>
-        <p class="c-cli"><b>${p.cli.cod}</b>${esc(p.cli.nome)}</p>
-        <div class="c-nums"><span><b>${p.volumes}</b> vol.</span><span>NF <b>${p.nota}</b></span>${p.ret ? `<span class="c-age">${fmtAge(p.ret)}</span>` : ""}</div>
-        ${p.doca ? `<p class="c-doca">Doca ${docasHtml(p)}</p>` : ""}
-        <button class="c-skip" data-retirar="${id}">Retirado pelo cliente</button>
-      </article>`;
-    }).join("");
-    return `<section class="col ret-col">
-      <header class="col-head">
-        <div class="ch-row"><h3>Aguardando retirada</h3><span class="count">${db.ret.length}</span></div>
-        <p class="ch-sub">Pedidos aguardando já faturados · o cliente retira na empresa</p>
-      </header>
-      <div class="gx-list" data-col="ret">${cards || `<div class="col-empty">Nenhum pedido esperando o cliente</div>`}</div>
-    </section>`;
-  }
   // dá baixa: o cliente retirou o pedido aguardando
   function retirar(id, por = sess.nome) {
     const p = P(id), i = db.ret.indexOf(id);
@@ -1216,7 +1204,19 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     return true;
   }
 
-  const renderPeople = (k) => inboxCol(k) + (k === "emb" ? retCol() : "") + peopleOf(k).map((x) => personCol(k, x)).join("") + (MONT && k === "conf" ? doneCol() : "");
+  // v104: romaneios fechados hoje (o aguardando retirada passou para o Acompanhamento, filtro "Aguardando retirada")
+  function fechadosCol() {
+    const cs = Object.values(db.cargas).filter((c) => c.status === "fechado" && sameDay(c.fechadoEm)).sort((a, b) => b.fechadoEm - a.fechadoEm);
+    return `<section class="col done-col">
+      <header class="col-head">
+        <div class="ch-row"><h3>Fechados e embarcados hoje</h3><span class="count">${cs.length}</span></div>
+        <p class="ch-sub">Motorista, veículo e saída informados · Ordem de carga no Sankhya</p>
+      </header>
+      <div class="gx-list" data-col="done">${cs.map((c) => cargaCard(c, { col: "done" })).join("") || `<div class="col-empty">Nenhum romaneio fechado hoje</div>`}</div>
+    </section>`;
+  }
+
+  const renderPeople = (k) => inboxCol(k) + peopleOf(k).map((x) => personCol(k, x)).join("") + (k === "emb" ? fechadosCol() : "") + (MONT && k === "conf" ? doneCol() : "");
 
   // ---------- acompanhamento por rota ----------
   function renderRota() {
@@ -1238,13 +1238,13 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (!F[acF]) acF = "todos";
     const ehAg = acRota === "aguardando";
     const fchips = (ehAg ? [["todos", "Todos"], ["sep", "Separação"], ["conf", "Conferência"], ["fat", "Faturamento"], ["emb", "Aguardando retirada"], ["fim", "Retirados"]]
-      : [["todos", "Todos"], ["fora", "Fora do horário", "red"], ["hoje", "Embarque hoje"], ["sep", "Separação"], ["conf", "Conferência"], ["fat", "Faturamento"], ["emb", "Carga / embarque"], ["fim", "Embarcados"]])
+      : [["todos", "Todos"], ["fora", "Fora do horário", "red"], ["hoje", "Embarque hoje"], ["sep", "Separação"], ["conf", "Conferência"], ["fat", "Faturamento"], ["emb", "Romaneio / embarque"], ["fim", "Embarcados"]])
       .map(([id, l, c]) => { const n = base.filter(F[id]).length; if (id === "fora" && !n) return ""; return `<button class="ac-fc ${c || ""} ${acF === id ? "active" : ""}" data-acf="${id}">${l} <b>${n}</b></button>`; }).join("");
 
     const rows = base.filter(F[acF]).sort((a, b) => (foraPend(b) - foraPend(a)) || ((a.etapa === "fim") - (b.etapa === "fim"))
       || String(a.embarque || "0").localeCompare(String(b.embarque || "0")) || a.chegada - b.chegada);
     const r = R.rota(acRota), showRota = !r && !ehAg;
-    const cargaMot = (p) => { const c = p.carga && C(p.carga); return c ? (c.motorista ? esc(nameOf(c.motorista)) : `<span class="muted">a designar</span>`) : "—"; };
+    const cargaMot = (p) => { const c = p.carga && C(p.carga); return c ? (c.fech ? esc(nameOf(c.fech.motorista)) : `<span class="muted">${c.id}</span>`) : "—"; };
     const tr = rows.map((p) => {
       const s = sts.get(p.id), e = embInfo(p);
       return `<tr class="ac-row ${foraPend(p) ? "fora" : ""} ${p.etapa === "fim" ? "fim" : ""}" data-id="${p.id}">
@@ -1253,7 +1253,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
         <td>${esc(p.vendedor)}</td>
         <td class="ac-loc">${esc(p.cli.cidade)}<small>${esc(p.cli.bairro)}</small></td>
         <td>${embTag(p, true)}<small>${e ? `${e.sub} · ` : ""}chegou ${fmtTime(p.chegada)}</small></td>
-        <td><span class="spill ${s.cls}"><i></i>${s.txt}</span>${s.sub ? `<small>${esc(s.sub)}</small>` : ""}</td>
+        <td><span class="spill ${s.cls}"><i></i>${s.txt}</span>${s.sub ? `<small>${esc(s.sub)}</small>` : ""}${p.etapa === "ret" ? `<button class="c-skip ac-ret" data-retirar="${p.id}">Retirado</button>` : ""}</td>
         <td class="ac-ppl"><span><em>Sep.</em>${p.partesSep ? esc([...new Set(p.partesSep.map((x) => nameOf(x.resp)))].join(" + ")) : p.sep.resp ? esc(nameOf(p.sep.resp)) : "—"}</span><span><em>Conf.</em>${p.conf.resp ? esc(nameOf(p.conf.resp)) : "—"}</span>${p.doca || p.partesSep ? `<span><em>Doca</em>${docasHtml(p)}</span>` : ""}</td>
         <td class="mono">${p.nota || "—"}</td>
         <td>${cargaMot(p)}</td>
@@ -1262,7 +1262,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const rule = ehAg ? `<div class="ac-rule">${agTag}<span>O cliente retira na empresa · entra como prioridade, sem rota, sem horário de corte e sem carga · depois do faturamento fica aguardando retirada</span></div>`
       : r ? `<div class="ac-rule">${rotaTag(r.id)}<span>${esc(R.regraTexto(r))}</span></div>`
       : `<div class="ac-rule"><b>${acRota === "semrota" ? "Pedidos sem rota cadastrada" : "Todas as rotas"}</b></div>`;
-    return `<div class="ac-rotas">${tabsHtml}</div>
+    return `${RET ? "" : `<div class="ac-rotas">${tabsHtml}</div>`}
       <section class="ac-panel">
         <div class="ac-bar">${rule}<div class="ac-f">${fchips}</div></div>
         <table class="ac-table">
@@ -1282,7 +1282,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     }
     $$(".card").forEach((el) => {
       const id = el.dataset.id, c = board === "emb" && C(id);
-      const hay = c ? `${c.id} ${rotaOf(c.rota).nome} ${nameOf(c.motorista)} ${c.placa} ${c.pedidos.map((x) => hayP(P(x))).join(" ")}`
+      const hay = c ? `${c.id} ${rotaOf(c.rota).nome} ${c.fech ? `${nameOf(c.fech.motorista)} ${veiculoOf(c.fech.veiculo)?.nome} OC ${c.oc}` : ""} ${c.pedidos.map((x) => hayP(P(x))).join(" ")}`
         : isLote(id) ? `${id} lote ${LT(id).pedidos.map((x) => hayP(P(x))).join(" ")}` : hayP(P(id));
       el.classList.toggle("q-miss", !!q && !hay.toLowerCase().includes(q));
     });
@@ -1344,12 +1344,13 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   boardEl.addEventListener("dragover", (e) => {
     if (real()) return;
     const list = e.target.closest(".gx-list");
-    if (!list || !dragId || list.dataset.col === "ret") return;
+    if (!list || !dragId || (board === "emb" && list.dataset.col === "done")) return; // v104: fechados hoje não recebem
     e.preventDefault();
     const cards = $$(".card:not(.dragging)", list);
     let before = null;
     for (const c of cards) { const r = c.getBoundingClientRect(); if (e.clientY < r.top + r.height / 2) { before = c; break; } }
     if (before && before.classList.contains("live")) before = cards[cards.indexOf(before) + 1] || null; // não passa à frente do que está em andamento
+    while (before && before.classList.contains("rom") && before.getAttribute("draggable") === "false") before = cards[cards.indexOf(before) + 1] || null; // nem do romaneio começado
     if (before) list.insertBefore(ph, before); else list.appendChild(ph);
     $$(".gx-list.over").forEach((l) => l !== list && l.classList.remove("over"));
     list.classList.add("over");
@@ -1357,7 +1358,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   boardEl.addEventListener("drop", (e) => {
     if (real()) return;
     const list = e.target.closest(".gx-list");
-    if (!list || !dragId || list.dataset.col === "ret") return;
+    if (!list || !dragId || (board === "emb" && list.dataset.col === "done")) return; // v104: fechados hoje não recebem
     e.preventDefault();
     const seq = [...list.children].filter((x) => x === ph || (x.classList.contains("card") && !x.classList.contains("dragging")));
     let idx = seq.indexOf(ph);
@@ -1421,6 +1422,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (e.target.closest("[data-agrupar]")) return agrupar(sortInbox(db.sep.inbox, "sep").filter((id) => selSep.has(id)));
     const sk = e.target.closest("[data-skip]");
     if (sk) { e.stopPropagation(); return pularConf(sk.dataset.skip === "sel" ? sortInbox(db.conf.inbox, "conf").filter((id) => sel.has(id)) : [sk.dataset.skip]); }
+    if (e.target.closest("[data-act='novoRom']")) return abrirRomaneio();
+    const fe = e.target.closest("[data-fechar]");
+    if (fe) { e.stopPropagation(); return abrirFechamento(fe.dataset.fechar); }
     const rr = e.target.closest("[data-retirar]");
     if (rr) {
       e.stopPropagation(); const id = rr.dataset.retirar;
@@ -1438,7 +1442,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const af = e.target.closest("[data-acf]");
     if (af) { acF = af.dataset.acf; render(); return; }
     const row = e.target.closest(".ac-row");
-    if (row) return openDrawer({ t: "p", id: row.dataset.id });
+    if (row) return RET ? null : openDrawer({ t: "p", id: row.dataset.id });
     const c = e.target.closest(".card");
     if (c) openDrawer({ t: board === "emb" && C(c.dataset.id) ? "c" : isLote(c.dataset.id) ? "l" : "p", id: c.dataset.id });
   });
@@ -1466,6 +1470,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
         : "Distribuição inteligente desligada · os pedidos novos ficam na caixa de entrada");
     }
     if (act === "autoDist") autoDistribute(board);
+    if (act === "novoRom") abrirRomaneio();
     if (act === "sugerirLotes") sugerirLotes();
   }
 
@@ -1553,8 +1558,8 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (!ids.length) return toast(`Ninguém da ${BOARDS[k].nome.toLowerCase()} está atuando na ${SETORES[SETOR]} agora`);
     cand.forEach((id) => moveCore(k, id, ids.slice().sort((a, b) => loadOf(a) - loadOf(b))[0], null));
     save(); render();
-    const what = { sep: "distribuído(s) por carga de trabalho", conf: "distribuído(s) por carga de trabalho", lib: "liberado(s) no Sankhya", emb: "designada(s) aos motoristas" }[k];
-    toast(`${cand.length} ${k === "emb" ? "carga(s)" : "pedido(s)"} ${what}${skipped ? ` · ${skipped} sem rota ficaram na caixa` : ""}`);
+    const what = { sep: "distribuído(s) por carga de trabalho", conf: "distribuído(s) por carga de trabalho", lib: "liberado(s) no Sankhya", emb: "designado(s) aos operadores" }[k];
+    toast(`${cand.length} ${k === "emb" ? "romaneio(s)" : "pedido(s)"} ${what}${skipped ? ` · ${skipped} sem rota ficaram na caixa` : ""}`);
   }
 
   // ---------- distribuição inteligente (compartilhado/regras/distribuicao.js) ----------
@@ -1743,7 +1748,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
           <div class="dr-f"><small>Retirada</small><b>${p.retirado ? `Retirado às ${fmtTime(p.retirado)}` : p.etapa === "ret" ? "Aguardando o cliente" : "—"}</b><span>${p.retirado || p.etapa === "ret" ? `NF ${p.nota}` : "não entra em carga · depois do faturamento"}</span></div>` : `
           <div class="dr-f"><small>Rota</small>${rotaLocked ? `<b>${esc(r ? r.nome : "—")}</b>` : `<select id="drRota" class="${p.rota ? "" : "warn"}"><option value="">— Sem rota —</option>${rotaOptions(p.rota)}</select>`}</div>
           <div class="dr-f"><small>Embarque</small>${e ? `<div class="dr-emb">${embTag(p)}<span>${e.sub}${p.embDef ? " · definido pelo coordenador" : ""}</span></div><span>${r ? `Corte ${r.corte}${r.semanal != null ? ` de ${R.DIAS[r.semanal].toLowerCase()}` : ""} · altere no Acompanhamento` : ""}</span>` : `<b>—</b><span>Defina a rota</span>`}</div>
-          <div class="dr-f"><small>Carga</small>${carga ? `<b><a href="#" id="drCarga">${carga.id}</a></b><span>${carga.motorista ? esc(nameOf(carga.motorista)) : "sem motorista"} · ${carga.veiculo} ${carga.placa}</span>` : `<b>—</b><span>${p.etapa === "mont" ? "aguardando montagem no ERP" : "ainda não faturado"}</span>`}</div>`}`}
+          <div class="dr-f"><small>Romaneio</small>${carga ? `<b><a href="#" id="drCarga">${carga.id}</a>${carga.oc ? ` · OC ${carga.oc}` : ""}</b><span>${carga.fech ? `${esc(nameOf(carga.fech.motorista))} · ${esc(veiculoOf(carga.fech.veiculo)?.nome || "")} · saída ${carga.fech.saida}` : carga.operador ? `operador ${esc(nameOf(carga.operador))}` : "sem operador"}</span>` : `<b>—</b><span>${p.etapa === "mont" ? "faturado · aguardando romaneio" : "ainda não faturado"}</span>`}</div>`}`}
         </div>
         ${sepInfo ? `<div class="dr-grid">${sepInfo}</div>` : ""}
         <div class="dr-nums">
@@ -1864,10 +1869,11 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (!c) return closeDrawer();
     const vol = cargaVol(c), lid = cargaLidos(c), pc = vol ? Math.round((lid / vol) * 100) : 0, cur = cargaCur(c);
     const loc = locate("emb", c.id);
-    const st = c.status === "embarcada" ? { txt: `Embarcada · ${fmtTime(c.fim)}`, cls: "" } : c.status === "carregando" ? { txt: `Carregando · doca ${c.doca}`, cls: "live" }
-      : !c.motorista ? { txt: "Aguardando motorista", cls: "wait" } : { txt: `Na fila de ${nameOf(c.motorista)} · ${loc ? loc.list.indexOf(c.id) + 1 : 1}ª`, cls: "wait" };
+    const st = c.status === "fechado" ? { txt: `Fechado · ${fmtTime(c.fechadoEm)}`, cls: "" } : c.status === "carregado" ? { txt: c.parcial ? "Carregado parcial · falta fechar" : "Carregado · falta fechar", cls: "wait" }
+      : c.status === "carregando" ? { txt: `Carregando · ${nameOf(c.operador)}`, cls: "live" }
+      : !c.operador ? { txt: "Sem operador", cls: "wait" } : { txt: `Na fila de ${nameOf(c.operador)}`, cls: "wait" };
     const liveHtml = c.status === "carregando" ? `<div class="dr-live">
-        <div class="cl-row"><span class="cl-tag"><i></i>Bipando agora · ${OPERADOR}</span><span class="timer" data-since="${c.inicio}">00:00</span></div>
+        <div class="cl-row"><span class="cl-tag"><i></i>Bipando agora · ${esc(nameOf(c.operador))}</span><span class="timer" data-since="${c.inicio}">00:00</span></div>
         <div class="cl-row"><span class="big">${pc}%</span><span><b>${cargaPedOk(c)}</b>/${c.pedidos.length} pedidos · <b>${lid}</b>/${vol} volumes</span></div>
         <div class="cl-bar"><i style="width:${pc}%"></i></div>
         ${cur ? `<div class="now"><span class="gaddr">${nP(cur)}</span><p>${esc(P(cur).cli.nome)}<small>${esc(P(cur).cli.cidade)} · ${esc(P(cur).cli.bairro)} · ${c.lidos[cur] || 0}/${P(cur).volumes} vol. carregados</small></p></div>` : ""}
@@ -1879,19 +1885,22 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
         <td>${dot}</td><td class="r">${i + 1}º</td><td><b>${nP(id)}</b>${isNow ? `<span class="now-tag">agora</span>` : ""}<small>NF ${p.nota}</small></td>
         <td>${esc(p.cli.nome)}<small>${esc(p.cli.cidade)} · ${esc(p.cli.bairro)}</small></td><td class="r">${v}/${p.volumes}</td></tr>`;
     }).join("");
-    const t = R.tag(c.data, hoje());
+    const v = c.fech && veiculoOf(c.fech.veiculo);
+    const acoes = c.status === "aberto" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" id="drRomEd">Editar pedidos e ordem</button>${c.operador ? "" : `<button class="btn ghost" id="drRomDes">Desfazer romaneio</button>`}</div></section>`
+      : c.status === "carregado" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" id="drRomFe">Fechar romaneio</button></div></section>` : "";
     $("#drawer").innerHTML = `
       <header class="dr-head">
-        <div><p class="dr-k">Carga · Sankhya</p><h2>${c.id}</h2></div>
+        <div><p class="dr-k">Romaneio${c.oc ? ` · Ordem de carga ${c.oc}` : ""}</p><h2>${c.id}</h2></div>
         <span class="stage ${st.cls}">${esc(st.txt)}</span>
         <button class="dr-x" id="drClose" aria-label="Fechar">×</button>
       </header>
       <div class="dr-body">
         <div class="dr-grid">
-          <div class="dr-f"><small>Rota</small><b>${rotaTag(c.rota)}</b><span>Embarque ${t.label.toLowerCase()} · ${t.sub}</span></div>
-          <div class="dr-f"><small>Motorista</small><b>${c.motorista ? esc(nameOf(c.motorista)) : "— a designar —"}</b><span>${c.motorista ? "" : "arraste a carga para a coluna do motorista"}</span></div>
-          <div class="dr-f"><small>Veículo</small><b><span class="plate">${c.placa}</span> ${c.veiculo}</b><span>Doca ${c.doca}</span></div>
-          <div class="dr-f"><small>Carregamento</small><b>${c.status === "embarcada" ? `${fmtTime(c.inicio)}–${fmtTime(c.fim)} · ${fmtDur(c.fim - c.inicio)}` : c.status === "carregando" ? `desde ${fmtTime(c.inicio)}` : "não iniciado"}</b><span>Bip: ${OPERADOR}</span></div>
+          <div class="dr-f"><small>Rota</small><b>${rotaTag(c.rota)}</b><span>montado por ${esc(c.por || "—")} · ${fmtTime(c.criado)}</span></div>
+          <div class="dr-f"><small>Operador de embarque</small><b>${c.operador ? esc(nameOf(c.operador)) : "— a designar —"}</b><span>${c.operador ? (loc && c.status === "aberto" ? "na fila" : "") : "arraste o romaneio para a coluna do operador"}</span></div>
+          <div class="dr-f"><small>Motorista</small><b>${c.fech ? esc(nameOf(c.fech.motorista)) : "—"}</b><span>${c.fech ? `saída ${c.fech.saida}` : "informado no fechamento"}</span></div>
+          <div class="dr-f"><small>Veículo</small><b>${v ? `<span class="plate">${v.placa}</span> ${esc(v.nome)}` : "—"}</b><span>${c.fech ? `Km inicial ${c.fech.km.toLocaleString("pt-BR")}` : "informado no fechamento"}</span></div>
+          <div class="dr-f"><small>Carregamento</small><b>${c.fim ? `${fmtTime(c.inicio)}–${fmtTime(c.fim)} · ${fmtDur(c.fim - c.inicio)}` : c.status === "carregando" ? `desde ${fmtTime(c.inicio)}` : "não iniciado"}</b><span>${c.parcial ? "parcial: volumes ficaram na doca" : ""}</span></div>
         </div>
         <div class="dr-nums">
           <div><b>${c.pedidos.length}</b><small>pedidos</small></div>
@@ -1900,8 +1909,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
           <div><b>${(c.alertas || []).length}</b><small>alertas</small></div>
         </div>
         ${liveHtml}
+        ${acoes}
         <section>
-          <h4 class="dr-h">Pedidos · ordem de carregamento</h4>
+          <h4 class="dr-h">Pedidos · ordem de entrega</h4>
           <table class="dr-items"><thead><tr><th></th><th class="r">#</th><th>Pedido</th><th>Cliente</th><th class="r">Volumes</th></tr></thead><tbody>${rows}</tbody></table>
         </section>
         ${c.alertas.length ? `<section><h4 class="dr-h">Alertas do bip</h4><ul class="dr-alerts">${c.alertas.map((a) => `<li>${ICON_WARN}<span><time>${fmtTime(a.t)}</time>${esc(textoSemPrefixo(a.txt))}</span></li>`).join("")}</ul></section>` : ""}
@@ -1910,6 +1920,130 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     tickTimers();
     $("#drClose").onclick = closeDrawer;
     $$("#drawer tr[data-pid]").forEach((tr) => (tr.onclick = () => openDrawer({ t: "p", id: tr.dataset.pid })));
+    if ($("#drRomEd")) $("#drRomEd").onclick = () => abrirRomaneio(c.id);
+    if ($("#drRomFe")) $("#drRomFe").onclick = () => abrirFechamento(c.id);
+    if ($("#drRomDes")) $("#drRomDes").onclick = () => {
+      if (!confirm(`Desfazer o romaneio ${c.id}? Os ${c.pedidos.length} pedidos voltam a ficar sem romaneio.`)) return;
+      desfazerRomaneio(c); save(); closeDrawer(); render(); toast(`${c.id} desfeito · pedidos sem romaneio`);
+    };
+  }
+
+  // ---------- romaneio (v104): montar, editar e fechar ----------
+  // Janela "Novo romaneio": rota + bipe ou digitação do pedido ou da NF, na ordem de entrega do motorista.
+  // Só entra pedido faturado (regras em compartilhado/regras/romaneio.js); arrastar as linhas muda a ordem.
+  function abrirRomaneio(editarId = null) {
+    const ed = editarId ? C(editarId) : null;
+    if (ed && ed.status !== "aberto") return toast("Romaneio que já começou a carregar não muda");
+    let ids = ed ? [...ed.pedidos] : [];
+    let rota = ed ? ed.rota : "";
+    const candidatos = () => Object.values(db.pedidos).filter((p) => !p.op).map((p) => ({ id: p.id, nota: p.nota, aguardando: !!p.aguardando,
+      cancelado: !!p.cancelado, romaneio: p.carga && !ids.includes(p.id) && C(p.carga)?.id !== editarId ? p.carga : null, p }));
+    const sugestoes = db.mont.map((id) => `<option value="${nP(id)}">NF ${P(id).nota} · ${esc(P(id).cli.nome)} · ${esc(rotaOf(P(id).rota)?.nome || "")}</option>`).join("");
+    openModal(`<h2>${ed ? `Editar ${ed.id}` : "Novo romaneio"}</h2>
+      <p class="rom-sub">Bipe ou digite o pedido ou a NF, na ordem de entrega do motorista</p>
+      <div class="rom-topo">
+        <select id="romRota"><option value="">Rota…</option>${rotaOptions(rota)}</select>
+        <form id="romForm" class="rom-bipe"><input id="romIn" list="romSug" autocomplete="off" placeholder="Pedido ou NF" aria-label="Pedido ou NF"><datalist id="romSug">${sugestoes}</datalist></form>
+      </div>
+      <div id="romLista" class="rom-lista"></div>
+      <p id="romErro" class="rom-erro" hidden></p>
+      <div class="m-act"><span class="rom-dica">arraste as linhas para mudar a ordem</span><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="romOk">${ed ? "Salvar" : "Criar romaneio"}</button></div>`);
+    $("#modal").classList.add("wide");
+    const erro = (txt) => { const el = $("#romErro"); el.textContent = txt || ""; el.hidden = !txt; };
+    const lista = () => {
+      $("#romLista").innerHTML = ids.length ? ids.map((id, i) => {
+        const p = P(id), outra = rota && p.rota !== rota;
+        return `<div class="rom-linha" draggable="true" data-i="${i}"><b>${i + 1}º</b><span>${nP(id)} <small>${esc(p.cli.nome)}</small>${outra ? ` <em class="rom-outra">${esc(rotaOf(p.rota)?.nome || "sem rota")}</em>` : ""}</span>
+          <span class="rom-nf">NF ${p.nota}</span><span class="rom-vol">${p.volumes} vol.</span><button type="button" class="rom-x" data-tirar="${i}" aria-label="Tirar ${nP(id)}">×</button></div>`;
+      }).join("") : `<p class="rom-vazio">Nenhum pedido ainda</p>`;
+    };
+    lista();
+    $("#romRota").onchange = (e) => { rota = e.target.value; lista(); };
+    $("#romForm").onsubmit = (e) => {
+      e.preventDefault();
+      const t = $("#romIn").value; $("#romIn").value = "";
+      const achou = acharPorPedidoOuNota(t, candidatos());
+      if (!achou) return erro(`${t.trim()} não encontrado`);
+      if (ids.includes(achou.id)) return erro(`${nP(achou.id)} já está neste romaneio`);
+      const motivo = motivoParaNaoEntrar(achou, { romaneioAtual: editarId });
+      if (motivo) return erro(motivo);
+      if (!rota) { rota = achou.p.rota; $("#romRota").value = rota; }
+      ids.push(achou.id); erro(""); lista();
+    };
+    $("#romLista").onclick = (e) => { const x = e.target.closest("[data-tirar]"); if (x) { ids.splice(+x.dataset.tirar, 1); lista(); } };
+    let de = null;
+    $("#romLista").ondragstart = (e) => { const l = e.target.closest(".rom-linha"); if (l) { de = +l.dataset.i; e.dataTransfer.effectAllowed = "move"; } };
+    $("#romLista").ondragover = (e) => { if (de != null) e.preventDefault(); };
+    $("#romLista").ondrop = (e) => {
+      e.preventDefault(); const l = e.target.closest(".rom-linha"); if (de == null || !l) return;
+      const para = +l.dataset.i; const [id] = ids.splice(de, 1); ids.splice(para, 0, id); de = null; lista();
+    };
+    $("#romOk").onclick = () => {
+      if (!rota) return erro("Escolha a rota");
+      if (!ids.length) return erro("Bipe ou digite pelo menos um pedido");
+      if (ed) {
+        ed.pedidos.filter((id) => !ids.includes(id)).forEach((id) => { const p = P(id); p.etapa = "mont"; p.carga = null; db.mont.push(id); log(p, `Retirado do romaneio ${ed.id} por ${sess.nome}`); });
+        ids.filter((id) => !ed.pedidos.includes(id)).forEach((id) => { const p = P(id); p.etapa = "emb"; p.carga = ed.id; const k = db.mont.indexOf(id); if (k >= 0) db.mont.splice(k, 1); log(p, `Incluído no romaneio ${ed.id} por ${sess.nome}`); });
+        Object.assign(ed, { rota, pedidos: ids }); log(ed, `Romaneio editado por ${sess.nome} · ${ids.length} pedidos`);
+        flashId = ed.id; save(); closeModal(); render(); if (openRef) renderDrawer();
+        return toast(`${ed.id} atualizado`);
+      }
+      const c = criarRomaneio(rota, ids);
+      flashId = c.id; save(); closeModal(); render();
+      toast(`${c.id} criado · ${ids.length} pedidos · arraste para um operador`);
+    };
+    $("#romIn").focus();
+  }
+
+  function desfazerRomaneio(c) {
+    c.pedidos.forEach((id) => { const p = P(id); p.etapa = "mont"; p.carga = null; db.mont.push(id); log(p, `Romaneio ${c.id} desfeito por ${sess.nome}`); });
+    const l = locate("emb", c.id); if (l) l.list.splice(l.list.indexOf(c.id), 1);
+    delete db.cargas[c.id];
+  }
+
+  // Fecha: o que foi carregado sai com o motorista; pedido sem nenhum volume no veículo volta a ficar sem romaneio.
+  // Com o servidor, aqui o WMS cria a Ordem de carga no Sankhya (na demonstração, um número de exemplo).
+  function fecharRomaneio(c, fech, t = now(), por = sess.nome) {
+    const ficaram = c.pedidos.filter((id) => !(c.lidos[id] > 0));
+    ficaram.forEach((id) => { const p = P(id); p.etapa = "mont"; p.carga = null; db.mont.push(id); log(p, `Nenhum volume carregado · voltou a ficar sem romaneio (${c.id})`, t); });
+    c.pedidos = c.pedidos.filter((id) => c.lidos[id] > 0);
+    Object.assign(c, { status: "fechado", fech, fechadoEm: t, oc: db.ocSeq++ });
+    const v = veiculoOf(fech.veiculo);
+    c.pedidos.forEach((id) => {
+      const p = P(id), falta = p.volumes - (c.lidos[id] || 0);
+      p.etapa = "fim"; p.embarcado = t;
+      log(p, `Embarcado · ${c.id} · ${v?.nome} ${v?.placa} · ${nameOf(fech.motorista)}${falta ? ` · ${falta} volume(s) ficaram na doca` : ""}`, t);
+    });
+    log(c, `Fechado por ${por} · ${nameOf(fech.motorista)} · ${v?.nome} ${v?.placa} · Km ${fech.km} · saída ${fech.saida} · Ordem de carga ${c.oc}`, t);
+    const l = locate("emb", c.id); if (l) l.list.splice(l.list.indexOf(c.id), 1);
+    if (c.operador) db.stats[c.operador] = (db.stats[c.operador] || 0) + 1;
+  }
+
+  function abrirFechamento(id) {
+    const c = C(id);
+    if (!c || c.status !== "carregado") return toast("Só fecha o romaneio que o operador terminou de carregar");
+    const vol = cargaVol(c), lid = cargaLidos(c);
+    openModal(`<h2>Fechar romaneio ${c.id} · ${esc(rotaOf(c.rota).nome)}</h2>
+      <p class="rom-sub">${lid}/${vol} volumes no veículo · ${c.pedidos.filter((x) => c.lidos[x] > 0).length} notas · cria a Ordem de carga no Sankhya</p>
+      ${lid < vol ? `<p class="rom-erro">Carregamento parcial: ${vol - lid} volume(s) ficaram na doca${c.pedidos.some((x) => !(c.lidos[x] > 0)) ? " · pedido sem nenhum volume volta a ficar sem romaneio" : ""}</p>` : ""}
+      <div class="rom-fech-grid">
+        <label class="field"><span>Motorista</span><select id="feMot"><option value="">Escolha…</option>${MOTS.map((m) => `<option value="${m.id}">${esc(m.nome)}</option>`).join("")}</select></label>
+        <label class="field"><span>Veículo</span><select id="feVei"><option value="">Escolha…</option>${VEICULOS_DEMO.map((v) => `<option value="${v.id}">${esc(v.nome)} · ${v.placa}</option>`).join("")}</select></label>
+        <label class="field"><span>Km inicial</span><input id="feKm" inputmode="numeric" autocomplete="off"></label>
+        <label class="field"><span>Horário de saída</span><span class="rom-hora"><input id="feSai" inputmode="numeric" maxlength="5" placeholder="HH:MM" value="${horarioDeSaida(now())}"><button type="button" class="gchip" data-sai="0">agora</button><button type="button" class="gchip" data-sai="15">+15 min</button></span></label>
+      </div>
+      <p id="feErro" class="rom-erro" hidden></p>
+      <div class="m-act"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="feOk">Fechar e enviar ao Sankhya</button></div>`);
+    $("#modal").classList.add("wide");
+    $$("#modal [data-sai]").forEach((b) => (b.onclick = () => ($("#feSai").value = horarioDeSaida(now(), +b.dataset.sai))));
+    $("#feOk").onclick = () => {
+      const r = validarFechamento({ motorista: $("#feMot").value, veiculo: $("#feVei").value, km: $("#feKm").value, saida: $("#feSai").value });
+      if (!r.ok) { $("#feErro").textContent = r.erro; $("#feErro").hidden = false; return; }
+      fecharRomaneio(c, r.fechamento);
+      flashId = c.id; save(); closeModal(); render(); if (openRef) renderDrawer();
+      toast(`${c.id} fechado · Ordem de carga ${c.oc} · ${nameOf(r.fechamento.motorista)}`);
+    };
+    $("#feMot").focus();
   }
 
   document.addEventListener("keydown", (e) => {
@@ -2005,35 +2139,23 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
       p.lib.fim = now(); p.nota = db.nfSeq++; l.shift(); db.stats[fid]++;
       // aguardando: não entra em carga, fica esperando o cliente retirar
       if (p.aguardando) { p.etapa = "ret"; p.ret = now(); db.ret.push(p.id); log(p, `Faturado por ${nameOf(fid)} · NF ${p.nota} · aguardando retirada pelo cliente`); }
-      else { p.etapa = "mont"; p.mont = now(); db.mont.push(p.id); log(p, `Faturado por ${nameOf(fid)} · NF ${p.nota} · aguardando montagem de carga no ERP`); }
+      else { p.etapa = "mont"; p.mont = now(); db.mont.push(p.id); log(p, `Faturado por ${nameOf(fid)} · NF ${p.nota} · aguardando romaneio`); }
       renumLib(fid); if (l[0]) P(l[0]).lib.atrib = now();
       changed = true;
       if (board === "lib") toast(`${p.id} faturado · NF ${p.nota}`);
     });
 
-    // ERP monta a carga com os faturados que embarcam hoje (mesma rota)
-    if (now() >= (db.proxCarga || 0)) {
-      db.proxCarga = now() + RITMO.cargaSeg * SEG;
-      const td = hoje(), ready = db.mont.filter((id) => now() - (P(id).mont || 0) > RITMO.esperaCargaSeg * SEG && P(id).embarque && P(id).embarque <= td);
-      if (ready.length) {
-        const g = {}; ready.forEach((id) => (g[P(id).rota] = g[P(id).rota] || []).push(id));
-        const [rid, ids] = Object.entries(g).sort((a, b) => b[1].length - a[1].length)[0];
-        const mot = Math.random() < 0.5 ? MOTS[Math.floor(Math.random() * MOTS.length)].id : null;
-        const c = erpCarga(rid, ids, mot);
-        flashId = c.id; changed = true;
-        if (board === "emb") toast(`Sankhya: carga ${c.id} (${rotaOf(rid).nome}) recebida${mot ? ` → ${nameOf(mot)}` : " · sem motorista"}`);
-      }
-    }
-
-    // carregamento: o operador de doca bipa os volumes da carga atual de cada motorista
-    Object.entries(db.emb.cols).forEach(([mid, l]) => {
-      if (!l.length) return;
-      const c = C(l[0]);
-      if (c.status !== "carregando") {
+    // carregamento (v104): cada operador bipa os volumes do romaneio dele; ao terminar, o romaneio fica
+    // "carregado" esperando o coordenador fechar, e o operador passa para o próximo da fila
+    Object.entries(db.emb.cols).forEach(([oid, l]) => {
+      const id = l.find((x) => C(x).status === "carregando") || l.find((x) => C(x).status === "aberto");
+      if (!id) return;
+      const c = C(id);
+      if (c.status === "aberto") {
         if (now() - (c.atrib || 0) < RITMO.pegarCargaSeg * SEG) return;
         c.status = "carregando"; c.inicio = now(); changed = true;
-        log(c, `Carregamento iniciado na doca ${c.doca} · ${OPERADOR}`);
-        c.pedidos.forEach((id) => log(P(id), `Carregamento iniciado (${c.id}, doca ${c.doca})`));
+        log(c, `Carregamento iniciado por ${nameOf(oid)}`);
+        c.pedidos.forEach((pid) => log(P(pid), `Carregamento iniciado (${c.id}, ${nameOf(oid)})`));
         return;
       }
       // um volume bipado a cada 12–25 segundos
@@ -2042,28 +2164,22 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
       const cur = cargaCur(c);
       if (cur) {
         if (Math.random() < 0.05) {
-          const txt = Math.random() < 0.5 ? `Bip duplicado: ${cur} vol. ${Math.max(1, c.lidos[cur] || 0)} — ignorado` : `Volume de outra carga recusado: PV-${10300 + Math.floor(Math.random() * 100)} vol. 1`;
+          const txt = Math.random() < 0.5 ? `Bip duplicado: ${cur} vol. ${Math.max(1, c.lidos[cur] || 0)} — ignorado` : `Volume de outro romaneio recusado: PV-${10300 + Math.floor(Math.random() * 100)} vol. 1`;
           c.alertas.push({ t: now(), txt }); log(c, txt); changed = true; return;
         }
         c.lidos[cur] = (c.lidos[cur] || 0) + 1; changed = true;
         if (c.lidos[cur] >= P(cur).volumes) log(P(cur), `Todos os volumes carregados (${c.id})`);
       }
       if (!cargaCur(c)) {
-        c.status = "embarcada"; c.fim = now();
-        l.shift(); db.stats[mid]++;
-        c.pedidos.forEach((id) => { const p = P(id); p.etapa = "fim"; p.embarcado = now(); log(p, `Embarcado · ${c.veiculo} ${c.placa}`); });
-        log(c, `Embarcada · ${c.veiculo} ${c.placa}`);
-        if (l[0]) C(l[0]).atrib = now();
-        toast(`${c.id} embarcada · ${nameOf(mid)} · ${c.placa}`);
+        c.status = "carregado"; c.fim = now();
+        log(c, `Carregamento finalizado por ${nameOf(oid)} · aguardando o fechamento`);
+        const prox = l.find((x) => C(x).status === "aberto"); if (prox) C(prox).atrib = now();
+        toast(`${c.id} carregado por ${nameOf(oid)} · falta fechar o romaneio`);
       }
     });
 
-    // o cliente do pedido aguardando chega e retira (simulação)
-    db.ret.slice().forEach((id) => {
-      const p = P(id);
-      if (!p.retPrevista) p.retPrevista = (p.ret || now()) + entre(RITMO.retiradaSeg);
-      if (now() >= p.retPrevista && retirar(id, null)) { changed = true; if (board === "emb") toast(`${id} retirado pelo cliente`); }
-    });
+    // v104: a retirada do pedido aguardando não é mais simulada: quem marca "Retirado" é o usuário de retiradas
+    // (ou o coordenador, no Acompanhamento › Aguardando)
 
     // integração simulada: chega um pedido novo de tempos em tempos
     if (now() >= (db.proxChegada || 0)) {
@@ -2083,8 +2199,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     }));
     Object.values(db.lotes || {}).forEach((l) => { if (live(l, "sep")) l.sep.inicio += parado; else if (l.sep.atrib && !l.sep.fim) l.sep.atrib += parado; });
     Object.values(db.cargas).forEach((c) => { if (c.atrib) c.atrib += parado; if (c.proxBip) c.proxBip += parado; });
-    (db.ret || []).forEach((id) => { const p = P(id); if (p.retPrevista) p.retPrevista += parado; });
-    ["proxChegada", "proxCarga", "proxOP"].forEach((x) => { if (db[x]) db[x] += parado; });
+    ["proxChegada", "proxOP"].forEach((x) => { if (db[x]) db[x] += parado; });
   }
   $("#simBtn").addEventListener("click", () => {
     sim = !sim; localStorage.setItem("wms-bb-gx-sim", sim ? "on" : "off");

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=103">
+  <link rel="stylesheet" href="styles.css?v=104">
 </head>
 <body>
 
@@ -237,7 +237,7 @@
     </div>
   </section>
 
-  <!-- ===== EMBARQUE · CARGAS ===== -->
+  <!-- ===== EMBARQUE · ROMANEIOS (v104) ===== -->
   <section id="viewEmbHome" class="view" hidden>
     <header class="appbar">
       <span class="appbar-logo"><img src="assets/logo-doteo.svg" alt="doteo."><small>Beach Bike Atacado</small></span>
@@ -251,13 +251,13 @@
         <h1 class="hello-title">Embarque</h1>
       </div>
       <div class="kpis">
-        <div class="kpi"><span id="eKpiAb" class="kpi-n">0</span><span class="kpi-l">Cargas abertas</span></div>
+        <div class="kpi"><span id="eKpiAb" class="kpi-n">0</span><span class="kpi-l">Romaneios a carregar</span></div>
         <div class="kpi"><span id="eKpiVol" class="kpi-n">0</span><span class="kpi-l">Volumes a embarcar</span></div>
-        <div class="kpi accent"><span id="eKpiOk" class="kpi-n">0</span><span class="kpi-l">Embarcadas</span></div>
+        <div class="kpi accent"><span id="eKpiOk" class="kpi-n">0</span><span class="kpi-l">Carregados</span></div>
       </div>
       <div class="tabs" id="eTabs">
-        <button class="tab active" data-filter="abertas">Abertas</button>
-        <button class="tab" data-filter="embarcadas">Embarcadas</button>
+        <button class="tab active" data-filter="abertas">A carregar</button>
+        <button class="tab" data-filter="embarcadas">Carregados</button>
       </div>
       <div id="cargaList" class="orders"></div>
     </main>
@@ -323,7 +323,7 @@
     </main>
 
     <footer class="pick-foot">
-      <button id="loadFinish" class="btn primary grow">Finalizar embarque</button>
+      <button id="loadFinish" class="btn primary grow">Finalizar carregamento</button>
     </footer>
   </section>
 
@@ -333,7 +333,7 @@
       <div class="done-check">
         <svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg>
       </div>
-      <h1 id="ldTitle">Carga embarcada</h1>
+      <h1 id="ldTitle">Romaneio carregado</h1>
       <p id="ldSub" class="muted"></p>
       <div class="done-stats">
         <div><span id="ldTime" class="kpi-n">–</span><span class="kpi-l">Tempo</span></div>
@@ -341,7 +341,7 @@
         <div><span id="ldPed" class="kpi-n">0</span><span class="kpi-l">Pedidos</span></div>
       </div>
       <div id="ldMissing" class="done-list"></div>
-      <button id="ldBack" class="btn primary block">Voltar às cargas</button>
+      <button id="ldBack" class="btn primary block">Voltar aos romaneios</button>
     </div>
   </section>
 
@@ -356,10 +356,10 @@
       <span id="scTag" class="tag"></span>
     </div>
     <div class="carga-facts">
-      <div><small>Veículo</small><b id="scVeic"></b></div>
-      <div><small>Motorista</small><b id="scMot"></b></div>
+      <div><small>Rota</small><b id="scRota"></b></div>
+      <div><small>Pedidos</small><b id="scPed"></b></div>
       <div><small>Doca</small><b id="scDoca"></b></div>
-      <div><small>Saída</small><b id="scSaida"></b></div>
+      <div><small>Volumes</small><b id="scVol"></b></div>
     </div>
     <div id="scList" class="sheet-list"></div>
     <button id="scGo" class="btn primary block">Iniciar embarque</button>
@@ -498,6 +498,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=103"></script>
+  <script type="module" src="app.js?v=104"></script>
 </body>
 </html>

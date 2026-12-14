@@ -144,11 +144,11 @@ test("cancelado com o separador no meio: a devolução espera ele marcar a entre
 });
 
 test("pedido com volume bipado no caminhão não aceita ocorrência; cancelado sai da carga", () => {
-  localStorage.setItem("wms-bb-emb-v2", JSON.stringify([{ id: "CG-1", pedidos: [{ id: "PV-10421", lidos: [1] }, { id: "PV-10423", lidos: [] }] }]));
+  localStorage.setItem("wms-bb-emb-v4", JSON.stringify([{ id: "CG-1", pedidos: [{ id: "PV-10421", lidos: [1] }, { id: "PV-10423", lidos: [] }] }]));
   assert.equal(abrirPedido("exp", "PV-10421").bloqueio, MSG_EM_CARREGAMENTO);
   assert.equal(registrarOcorrencia("exp", "PV-10421", { ...ok, tipo: "cancelamento" }).msg, MSG_EM_CARREGAMENTO);
   assert.equal(registrarOcorrencia("exp", "PV-10423", { ...ok, tipo: "cancelamento" }).ok, true);
-  assert.deepEqual(JSON.parse(localStorage.getItem("wms-bb-emb-v2"))[0].pedidos.map((p) => p.id), ["PV-10421"]);
+  assert.deepEqual(JSON.parse(localStorage.getItem("wms-bb-emb-v4"))[0].pedidos.map((p) => p.id), ["PV-10421"]);
 });
 
 test("devolução entra na doca de devolução e fica pendente de armazenar", () => {

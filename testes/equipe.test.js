@@ -38,7 +38,7 @@ test("quem não separa nem confere fica com o setor da Expedição; na edição 
 });
 
 test("o gestor de expedição cadastra todos; o de estoque, só estoquistas; os outros, ninguém", () => {
-  assert.equal(perfisQueGerencia("coord").length, 7);
+  assert.equal(perfisQueGerencia("coord").length, 8); // v104: + retiradas
   assert.deepEqual(perfisQueGerencia("gest"), ["estq"]);
   assert.ok(!gerenciaEquipe("sep") && !gerenciaEquipe("coordmont") && gerenciaEquipe("gest"));
   assert.equal(travaDaEquipe({ quem: "coord", eu: "coordenador", novo: { perfil: "gest", ativo: true } }), null);

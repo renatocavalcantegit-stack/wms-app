@@ -68,7 +68,7 @@ test("conferente: lê ao abrir o pedido e antes de finalizar (Esc e tocar fora n
 
 test("embarque: só pede quando o Sankhya marcar, no 1º e no último volume", async ({ page }) => {
   await entrar(page, "embarque");
-  await page.locator('.carga[data-id="CG-0232"]').click();
+  await page.locator('.carga[data-id="R-0002"]').click();
   await page.locator("#scGo").click();
   // PV-10403 não tem observação: não pede nada
   await page.locator("#loadInput").fill("PV-10403|1/2");

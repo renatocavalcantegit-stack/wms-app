@@ -32,18 +32,28 @@ test("aguardando: entra como prioridade, sem rota; a distribuição inteligente 
   await expect(page.locator('[data-act="intel"]')).not.toContainText("ligada");
 });
 
-test("aguardando: depois do faturamento fica aguardando retirada, e o Acompanhamento tem a aba Aguardando", async ({ page }) => {
-  await page.locator('.gx-tab[data-board="emb"]').click();
-  const ret = page.locator(".col.ret-col");
-  await expect(ret.locator(".count")).toHaveText("2");
-  const id = await ret.locator(".card").first().getAttribute("data-id");
-  await ret.locator(`[data-retirar="${id}"]`).click();
-  await expect(page.locator("#toast")).toContainText(`${nP(id)} retirado pelo cliente`);
-  await expect(ret.locator(".count")).toHaveText("1");
-
+test("aguardando: depois do faturamento fica aguardando retirada no Acompanhamento (v104: botão Retirado na linha)", async ({ page }) => {
   await page.locator('.gx-tab[data-board="rota"]').click();
   await page.locator('[data-rota="aguardando"]').click();
   await expect(page.locator(".ac-rule")).toContainText("O cliente retira na empresa");
+  await page.locator('[data-acf="emb"]').click();
+  const linhas = page.locator(".ac-row");
+  await expect(linhas).toHaveCount(2);
+  const id = await linhas.first().getAttribute("data-id");
+  await page.locator(`[data-retirar="${id}"]`).click();
+  await expect(page.locator("#toast")).toContainText(`${nP(id)} retirado pelo cliente`);
+  await expect(linhas).toHaveCount(1);
   await page.locator('[data-acf="fim"]').click();
   await expect(page.locator(`.ac-row[data-id="${id}"]`)).toContainText("Retirado pelo cliente");
+});
+
+test("retiradas (v104): o usuário de retiradas vê só os aguardando e marca Retirado", async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem("wms-bb-session", JSON.stringify({ login: "retiradas", nome: "Usuário de Retiradas", perfil: "ret", desde: Date.now() })));
+  await page.goto("gestao.html");
+  await expect(page.locator("#boardTitle")).toHaveText("Retiradas · pedidos aguardando");
+  await expect(page.locator("#tabs")).toBeHidden();
+  await expect(page.locator(".ac-row")).toHaveCount(2);
+  const id = await page.locator(".ac-row").first().getAttribute("data-id");
+  await page.locator(`[data-retirar="${id}"]`).click();
+  await expect(page.locator(".ac-row")).toHaveCount(1);
 });

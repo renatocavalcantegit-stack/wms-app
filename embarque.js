@@ -1,4 +1,7 @@
-// WMS Beach Bike — Embarque (mobile): leitura dos volumes etiquetados no caminhão
+// WMS Beach Bike — Embarque (mobile): leitura dos volumes etiquetados no veículo.
+// v104: o operador carrega ROMANEIOS montados pelo coordenador na Gestão (compartilhado/regras/romaneio.js). Ao
+// finalizar, o romaneio fica "carregado" e o coordenador fecha (motorista, veículo, Km e saída). Os status internos
+// continuam "aberta", "carregando", "embarcada" (todos os volumes) e "parcial".
 import { seedEmbarque } from "./js/demo-dados.js";
 import { obsLinhas } from "./compartilhado/regras/volumes.js";
 import { parseVolume } from "./compartilhado/regras/etiqueta-volume.js";
@@ -15,7 +18,7 @@ import { show, openSheet, closeSheets, toast, beep, vibrate, openCam, getUser, C
 export const Embarque = (() => {
   "use strict";
 
-  const STORE = "wms-bb-emb-v3"; // v2: clientes e rotas do Ceará na demonstração · v3: acréscimo na demonstração
+  const STORE = "wms-bb-emb-v4"; // v3: acréscimo na demonstração · v4: romaneios (v104)
 
   let cargas = load();
   let filter = "abertas";
@@ -61,9 +64,9 @@ export const Embarque = (() => {
     d.forEach((c) => (c.pedidos = c.pedidos.filter((p) => !(cancelados.has(p.id) && !p.lidos.length))));
     const novos = conf.filter((o) => (o.conf.status === "conferido" || o.conf.status === "divergente") && !inCarga.has(o.id));
     if (!novos.length) return;
-    let av = d.find((c) => c.id === "CG-AVULSA" && c.status !== "embarcada" && c.status !== "parcial");
+    let av = d.find((c) => c.id === "R-AVULSO" && c.status !== "embarcada" && c.status !== "parcial");
     if (!av) {
-      av = { id: "CG-AVULSA", rota: "Avulsa", veiculo: "A definir", placa: "—", motorista: "—", doca: "01", saida: "—", pedidos: [], status: "aberta", inicio: null, fim: null, operador: null, log: [], obs: "" };
+      av = { id: "R-AVULSO", rota: "Avulso", doca: "01", pedidos: [], status: "aberta", inicio: null, fim: null, operador: null, log: [], obs: "" };
       d.unshift(av);
     }
     novos.forEach((o) => av.pedidos.push({ id: o.id, cliente: o.cliente, cidade: o.cidade, volumes: o.conf.volumes || 1, lidos: [], obs: o.conf.obs || null,
@@ -94,28 +97,26 @@ export const Embarque = (() => {
 
     const list = filter === "abertas" ? ab.sort((a, b) => (b.status === "carregando") - (a.status === "carregando")) : cargas.filter(done);
     $("#cargaList").innerHTML = list.length ? list.map(card).join("")
-      : `<p class="empty">${filter === "abertas" ? "Nenhuma carga aguardando embarque. 🚚" : "Nenhuma carga embarcada ainda."}</p>`;
+      : `<p class="empty">${filter === "abertas" ? "Nenhum romaneio para carregar. 🚚" : "Nenhum romaneio carregado ainda."}</p>`;
     show("viewEmbHome");
   }
 
   function tagOf(c) {
     return c.status === "carregando" ? `<span class="tag andamento">Carregando</span>`
-      : c.status === "embarcada" ? `<span class="tag concluido">Embarcada</span>`
+      : c.status === "embarcada" ? `<span class="tag concluido">Carregado</span>`
       : c.status === "parcial" ? `<span class="tag alta">Parcial</span>`
-      : `<span class="tag">Aberta</span>`;
+      : `<span class="tag">Aberto</span>`;
   }
 
   function card(c) {
-    // lista enxuta: número da carga, motorista e veículo
+    // lista enxuta: número do romaneio, rota, pedidos e volumes (motorista e veículo só no fechamento, na Gestão)
     return `<button class="order carga ${done(c) ? "is-done" : ""}" data-id="${c.id}">
       <div class="order-top">
         <p class="order-id">${c.id}</p>${tagOf(c)}
       </div>
       <div class="carga-row">
-        <span class="carga-mot">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>${esc(c.motorista)}
-        </span>
-        <span class="carga-veic"><span class="plate">${esc(c.placa)}</span>${esc(c.veiculo)}</span>
+        <span class="carga-mot">${esc(c.rota)}</span>
+        <span class="carga-veic">${gruposDaCarga(c).length} pedidos · ${totVol(c)} vol. · doca ${esc(c.doca)}</span>
       </div>
     </button>`;
   }
@@ -133,10 +134,10 @@ export const Embarque = (() => {
     $("#scId").textContent = c.id;
     $("#scSub").textContent = `${c.rota} · ${gruposDaCarga(c).length} pedidos · ${totVol(c)} volumes`;
     $("#scTag").outerHTML = tagOf(c).replace('class="tag', 'id="scTag" class="tag');
-    $("#scVeic").textContent = `${c.veiculo} · ${c.placa}`;
-    $("#scMot").textContent = c.motorista;
+    $("#scRota").textContent = c.rota;
+    $("#scPed").textContent = gruposDaCarga(c).length;
     $("#scDoca").textContent = c.doca;
-    $("#scSaida").textContent = c.saida;
+    $("#scVol").textContent = totVol(c);
     $("#scList").innerHTML = gruposDaCarga(c).map((g, k) => {
       const p = g.principal, ps = pedidosDoGrupo(g);
       const acr = g.acrescimos.length ? ` <em class="emb-tag">+ ${g.acrescimos.length > 1 ? `${g.acrescimos.length} acréscimos` : "acréscimo"}</em>` : "";
@@ -149,7 +150,7 @@ export const Embarque = (() => {
     const go = $("#scGo");
     go.dataset.id = c.id;
     go.hidden = done(c);
-    go.textContent = c.status === "carregando" ? "Continuar embarque" : "Iniciar embarque";
+    go.textContent = c.status === "carregando" ? "Continuar carregamento" : "Iniciar carregamento";
     openSheet("sheetCarga");
   });
 
@@ -165,15 +166,15 @@ export const Embarque = (() => {
   function render(flash) {
     const c = cur, t = totVol(c), l = lidos(c);
     $("#lId").textContent = c.id;
-    $("#lRota").textContent = `${c.rota} · ${c.motorista}`;
+    $("#lRota").textContent = `Romaneio · ${c.rota}`;
     $("#lDoca").textContent = c.doca;
-    $("#lPlaca").textContent = c.placa;
-    $("#lVeic").textContent = `${c.veiculo} · saída ${c.saida}`;
+    $("#lPlaca").textContent = c.rota;
+    $("#lVeic").textContent = `${gruposDaCarga(c).length} pedidos`;
     $("#lLidos").textContent = l;
     $("#lTotal").textContent = t;
     $("#lProgress").style.width = (t ? (l / t) * 100 : 0) + "%";
     $(".truck").classList.toggle("full", l === t);
-    $("#loadFinish").textContent = l === t ? "Finalizar embarque" : `Finalizar embarque (${t - l} pendentes)`;
+    $("#loadFinish").textContent = l === t ? "Finalizar carregamento" : `Finalizar carregamento (${t - l} pendentes)`;
 
     // v103: o acréscimo entra no cartão do original (mesmo documento), com os volumes num grupo separado
     const grupos = gruposDaCarga(c);
@@ -228,7 +229,7 @@ export const Embarque = (() => {
     const p = cur.pedidos.find((x) => mesmoPedido(x.id, v.id)); // v102: o número digitado vale para PV e RP
     if (!p) {
       const other = cargas.find((c) => c !== cur && c.pedidos.some((x) => mesmoPedido(x.id, v.id)));
-      return fail(`${v.id} não é desta carga`, other ? `Pertence à ${other.id} · ${other.rota} (doca ${other.doca}). Não embarque.` : "Pedido não está programado em nenhuma carga.");
+      return fail(`${v.id} não é deste romaneio`, other ? `Pertence ao ${other.id} · ${other.rota} (doca ${other.doca}). Não embarque.` : "Pedido não está em nenhum romaneio.");
     }
     if (v.total && v.total !== p.volumes) return fail("Etiqueta desatualizada", `Etiqueta indica ${v.total} volumes, pedido tem ${p.volumes}. Reimprima na conferência.`);
     if (v.vol < 1 || v.vol > p.volumes) return fail(`Volume ${v.vol} não existe`, `${p.id} tem ${p.volumes} volume(s).`);
@@ -256,7 +257,7 @@ export const Embarque = (() => {
       beep(true); vibrate(30);
     }
     render({ id: p.id, vol: v.vol });
-    if (lidos(cur) === totVol(cur)) setTimeout(() => toast("Todos os volumes embarcados — finalize a carga"), 400);
+    if (lidos(cur) === totVol(cur)) setTimeout(() => toast("Todos os volumes no veículo — finalize o carregamento"), 400);
     // v76: observação do pedido marcada para o embarque: ao bipar o 1º volume e ao bipar o último
     const momentos = [p.lidos.length === 1 && "inicio", complete && "fim"].filter(Boolean);
     exigirObservacao(p, momentos);
@@ -349,21 +350,21 @@ export const Embarque = (() => {
     vibrate(40);
   });
 
-  $("#loadBack").addEventListener("click", () => { home(); toast("Embarque pausado · continue quando quiser"); });
+  $("#loadBack").addEventListener("click", () => { home(); toast("Carregamento pausado · continue quando quiser"); });
 
   // ---------- finalizar ----------
   $("#loadFinish").addEventListener("click", () => {
     const c = cur, falt = c.pedidos.flatMap((p) => Array.from({ length: p.volumes }, (_, i) => i + 1).filter((v) => !p.lidos.includes(v)).map((v) => ({ p, v })));
     if (lidos(c) === 0) return toast("Nenhum volume lido ainda");
     const parcial = falt.length > 0;
-    $("#sfTitle").textContent = parcial ? "Embarque parcial?" : "Finalizar embarque";
-    $("#sfSub").textContent = parcial ? `${falt.length} volume(s) não foram lidos e ficarão na doca.` : `${totVol(c)} volumes no veículo ${c.placa}.`;
+    $("#sfTitle").textContent = parcial ? "Carregamento parcial?" : "Finalizar carregamento";
+    $("#sfSub").textContent = parcial ? `${falt.length} volume(s) não foram lidos e ficarão na doca.` : `${totVol(c)} volumes no veículo · o coordenador fecha o romaneio.`;
     $("#sfMissing").innerHTML = falt.map(({ p, v }) => `<div class="line"><span class="dot falta">!</span>
       <span class="line-desc"><b>${nomeComAcrescimo(p)}</b> · volume ${v}/${p.volumes}<small>${esc(p.cliente)}</small></span></div>`).join("");
     $("#sfObsWrap").hidden = !parcial;
     const go = $("#sfGo");
     go.className = "btn block " + (parcial ? "danger" : "primary");
-    go.textContent = parcial ? "Embarcar parcial" : "Confirmar embarque";
+    go.textContent = parcial ? "Carregar parcial" : "Confirmar carregamento";
     openSheet("sheetFinish");
   });
 
@@ -372,8 +373,8 @@ export const Embarque = (() => {
     Object.assign(c, { status: parcial ? "parcial" : "embarcada", fim: Date.now(), obs: $("#sfObs").value.trim() });
     save(); closeSheets();
     const mins = Math.max(1, Math.round((c.fim - c.inicio) / 60000));
-    $("#ldTitle").textContent = parcial ? "Embarque parcial registrado" : "Carga embarcada";
-    $("#ldSub").textContent = `${c.id} · ${c.rota} · ${c.veiculo} ${c.placa}`;
+    $("#ldTitle").textContent = parcial ? "Carregamento parcial registrado" : "Romaneio carregado";
+    $("#ldSub").textContent = `${c.id} · ${c.rota} · o coordenador fecha (motorista, veículo e saída)`;
     $("#ldTime").textContent = mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, "0")}`;
     $("#ldVol").textContent = `${lidos(c)}/${totVol(c)}`;
     $("#ldPed").textContent = c.pedidos.length;

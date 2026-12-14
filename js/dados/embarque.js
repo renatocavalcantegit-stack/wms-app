@@ -1,6 +1,6 @@
-// WMS Beach Bike — leitura das cargas do Embarque para as outras telas.
-// O Embarque (embarque.js) grava as cargas; aqui as outras camadas só consultam ou fazem ajustes pontuais.
-const CHAVE = "wms-bb-emb-v2";
+// WMS Beach Bike — leitura dos romaneios do Embarque para as outras telas.
+// O Embarque (embarque.js) grava os romaneios; aqui as outras camadas só consultam ou fazem ajustes pontuais.
+const CHAVE = "wms-bb-emb-v4"; // a mesma chave do embarque.js
 
 function lerCargas() {
   try { return JSON.parse(localStorage.getItem(CHAVE)) || []; } catch { return []; }
