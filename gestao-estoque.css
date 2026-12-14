@@ -251,3 +251,15 @@ tr.ge-erro .ge-num-in { border-color: var(--red); background: var(--red-soft); }
 .ge-int-tipo.aviso, .ge-int-tipo.removido { background: var(--warn-soft); color: var(--warn); }
 .ge-int-tipo.erro { background: var(--red-soft); color: var(--red); }
 .ge-int-tipo.lixeira { background: #F3E8FF; color: #7E22CE; }
+
+/* v97: consulta por produto, endereço ou volume na aba Produtos (a mesma do coletor do estoquista) */
+.ge-cons-modos { margin-bottom: 12px; }
+.ge-cons-link { padding: 2px 4px; text-align: left; }
+.ge-cons-link:hover { color: var(--coral); }
+.ge-cons-cod { display: block; padding-left: 4px; font-size: 11.5px; color: var(--ink-3); }
+.ge-cons-partes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 16px; }
+.ge-cons-partes div { background: var(--paper); border-radius: 10px; text-align: center; padding: 8px 0; }
+.ge-cons-partes b { display: block; font-size: 18px; }
+.ge-cons-partes small { font-size: 11px; color: var(--ink-3); }
+.ge-cons-total { display: flex; justify-content: space-between; padding: 12px 8px 0; font-size: 14px; }
+#geConsMsg { margin: 10px 0 0; }

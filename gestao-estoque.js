@@ -11,9 +11,9 @@ import {
 } from "./js/dados/estoque.js";
 import {
   cadastroDaGestao, criarEnderecoNoServidor, criarLoteNoServidor, desativarNoServidor, reativarNoServidor, direcaoNoServidor,
-  checkoutNoServidor, gravarEmbalagem, apagarEmbalagem, desassociar, consultar, ouvirCadastro,
+  checkoutNoServidor, gravarEmbalagem, apagarEmbalagem, desassociar, consultar, ouvirCadastro, buscarProdutoLido,
 } from "./js/dados/cadastro.js";
-import { consultaDoProduto } from "./compartilhado/regras/consulta.js";
+import { consultaDoProduto, consultaDoEndereco, consultaDoVolume, modoDaLeitura, MSG_VOLUME_FORA_DO_ENDERECO } from "./compartilhado/regras/consulta.js";
 import { exigeCheckout } from "./compartilhado/regras/produtos.js";
 import {
   TIPOS_ENDERECO, compararEnderecos, codigoEmUso, podeDesativar, partesDoEndereco, codigoDoEndereco, validarPartes,
@@ -40,7 +40,7 @@ let produtoAberto = null; // código do produto mostrado na gaveta
 // filtros e paginação de cada tela (aplicados enquanto digita; "Limpar filtros" volta ao padrão)
 const FILTROS_PADRAO = {
   enderecos: { busca: "", rua: "", predio: "", tipo: "", situacao: "todos" },
-  produtos: { busca: "" },
+  produtos: { busca: "", modo: "produto", lido: "" }, // v97: consulta por produto, endereço ou volume (a do coletor)
   enderecamento: { busca: "", tipo: "" },
   entrada: FILTROS_ENTRADA,
   movimentacao: FILTROS_MOVIMENTACAO,
@@ -330,14 +330,10 @@ function telaProdutos() {
   const { itens, rodape } = paginar(lista, "produtos");
   return `
   <div class="ge-head">
-    <div><h1>Produtos</h1><p class="ge-sub">Os produtos vêm do ERP; não há cadastro manual. Saldo fica nas consultas próprias.</p></div>
+    <div><h1>Produtos</h1><p class="ge-sub">Os produtos vêm do ERP; não há cadastro manual. Consulte por produto, endereço ou volume.</p></div>
     <div class="ge-actions">${comServidor ? "" : `<button class="btn primary" id="btImportar">Importar do ERP</button>`}</div>
   </div>
-  <div class="ge-filtros">
-    <label class="gx-search ge-busca-larga"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-      <input data-f="busca" value="${esc(filtros.produtos.busca)}" placeholder="Código interno ou descrição" autocomplete="off"></label>
-    <button class="ge-limpar" data-limpar>Limpar filtros</button>
-  </div>
+  ${campoDaConsulta()}
   <div class="ge-card">
     <table class="ge-tab click">
       <thead><tr><th>Código</th><th>Descrição</th><th>Un.</th><th class="r">Fornecedor</th><th class="r">Grupo</th><th class="r">Embalagens</th><th class="r">Endereços padrão</th></tr></thead>
@@ -350,10 +346,121 @@ function telaProdutos() {
   </div>`;
 }
 
+// ---------- CONSULTA por produto, endereço ou volume (v97): a mesma do coletor do estoquista ----------
+// Produto: a busca filtra a lista enquanto digita; Enter com um código de barras ou código exato abre o produto.
+// Endereço e volume: Enter consulta e abre a gaveta. O código do endereço e a etiqueta do volume trocam o modo sozinhos.
+const MODOS_DA_GESTAO = { produto: "Produto", endereco: "Endereço", volume: "Volume" };
+const PLACEHOLDER_DA_CONSULTA = {
+  produto: "Código interno, descrição ou código de barras",
+  endereco: "Código do endereço (R3001-P1-A100-AP101) ou ID, e Enter",
+  volume: "Etiqueta do volume (V000123), e Enter",
+};
+function campoDaConsulta() {
+  const f = filtros.produtos, produto = f.modo === "produto";
+  return `<div class="ge-subabas ge-cons-modos">${Object.entries(MODOS_DA_GESTAO).map(([k, l]) =>
+    `<button class="${f.modo === k ? "on" : ""}" data-pmodo="${k}">${l}</button>`).join("")}</div>
+  <form class="ge-filtros" id="geConsForm">
+    <label class="gx-search ge-busca-larga"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input ${produto ? `data-f="busca" value="${esc(f.busca)}"` : `id="geConsLido" value="${esc(f.lido)}"`} placeholder="${PLACEHOLDER_DA_CONSULTA[f.modo]}" autocomplete="off"></label>
+    ${produto ? "" : `<button class="btn primary ge-mini" type="submit">Consultar</button>`}
+    <button type="button" class="ge-limpar" data-limpar>Limpar filtros</button>
+  </form>
+  <p id="geConsMsg" class="ge-msg" hidden></p>`;
+}
+function escolherModoDaGestao(modo) {
+  filtros.produtos.modo = MODOS_DA_GESTAO[modo] ? modo : "produto";
+  render();
+  $(filtros.produtos.modo === "produto" ? '#tela [data-f="busca"]' : "#geConsLido")?.focus();
+}
+let consultando = false;
+async function enviarConsulta() {
+  const f = filtros.produtos;
+  const campo = f.modo === "produto" ? $('#tela [data-f="busca"]') : $("#geConsLido");
+  const lido = (campo?.value || "").trim(); if (!lido || consultando) return;
+  const modo = modoDaLeitura(lido, f.modo);
+  consultando = true;
+  try {
+    if (modo !== "produto") {
+      // a leitura trocou o modo: o que foi digitado na busca de produto vai para o campo da consulta
+      if (modo !== f.modo) { if (f.modo === "produto") f.busca = ""; f.modo = modo; f.lido = lido; render(); }
+      return await abrirConsulta(modo, lido);
+    }
+    const r = await buscarProdutoLido(sess, lido);
+    if (r.ok && r.produto) { ondeEsta = { codigo: null, html: "" }; return abrirProduto(r.produto.codigo); }
+    if (!r.ok) avisoDaConsulta(r.msg);
+  } finally { consultando = false; }
+}
+const avisoDaConsulta = (texto) => { const el = $("#geConsMsg"); if (el) { el.textContent = texto; el.hidden = !texto; } };
+
+// a gaveta do endereço ou do volume (a do produto é abrirProduto). Guarda o desenho para redesenhar sem consultar de novo.
+let consultaAberta = null; // { modo, valor, html }
+async function abrirConsulta(modo, valor) {
+  produtoAberto = null;
+  consultaAberta = { modo, valor, html: `<div class="dr-body"><p class="ge-sub">Consultando…</p></div>` };
+  mostrarConsultaAberta(); $("#drawer").scrollTop = 0; // outra consulta: a gaveta começa do topo
+  const r = await consultar(sess, modo, valor);
+  if (consultaAberta?.valor !== valor) return; // já abriram outra coisa
+  if (!r.ok) { consultaAberta = null; fecharProduto(); return avisoDaConsulta(r.msg); }
+  avisoDaConsulta("");
+  // aberto por um link da gaveta: o modo e o campo acompanham o que está aberto
+  if (filtros.produtos.modo !== modo && aba === "produtos") { filtros.produtos.modo = modo; filtros.produtos.lido = ""; render(); }
+  if (modo === "endereco") filtros.produtos.lido = r.db.enderecos.find((e) => e.id === r.id)?.codigo || String(valor);
+  if (modo === "volume") filtros.produtos.lido = r.id;
+  const campo = $("#geConsLido"); if (campo) campo.value = filtros.produtos.lido;
+  consultaAberta.html = modo === "endereco" ? gavetaDoEndereco(r.db, r.id) : gavetaDoVolume(r.db, r.id);
+  mostrarConsultaAberta();
+}
+function mostrarConsultaAberta() {
+  if (!consultaAberta) return;
+  $("#drawer").innerHTML = consultaAberta.html;
+  $("#drawer").hidden = false; $("#drScrim").hidden = false;
+}
+const tipoDoVolume = (t) => (t === "palete" ? "Palete" : "Caixa");
+const linkProduto = (codigo, descricao) => `<button class="ge-link ge-cons-link" data-consprod="${esc(codigo)}">${esc(descricao || codigo)}</button><small class="ge-cons-cod">${esc(codigo)}</small>`;
+function gavetaDoEndereco(dbConsulta, id) {
+  const c = consultaDoEndereco(dbConsulta, id), e = c.endereco;
+  return `
+    <div class="dr-head"><div><p class="dr-k">Endereço · ${TIPOS_ENDERECO[e.tipo]} · ID ${e.id}${e.ativo ? "" : " · INATIVO"}</p><h2 class="ge-dr-t"><span class="gaddr">${e.codigo}</span></h2></div><button class="dr-x" data-fechardr>×</button></div>
+    <div class="dr-body">
+      <div class="ge-cons-partes">${[["Rua", e.rua], ["Prédio", e.predio], ["Andar", e.andar], ["Apto", e.apto]].map(([l, v]) => `<div><b>${v}</b><small>${l}</small></div>`).join("")}</div>
+      <section><p class="dr-h">Solto no endereço</p>
+        <table class="dr-items"><thead><tr><th>Produto</th><th class="r">Qtd</th></tr></thead><tbody>${c.soltos.map((s) => `<tr>
+          <td>${linkProduto(s.produto, s.descricao)}</td><td class="r">${num(s.qtd)}</td></tr>`).join("") || `<tr><td colspan="2" class="ge-vazio">Nada solto.</td></tr>`}</tbody></table>
+      </section>
+      ${c.volumes.length ? `<section><p class="dr-h">Volumes</p>
+        <table class="dr-items"><thead><tr><th>Volume</th><th>Conteúdo</th></tr></thead><tbody>${c.volumes.map((v) => `<tr>
+          <td><button class="ge-link ge-cons-link" data-consvol="${esc(v.codigo)}">${tipoDoVolume(v.tipo)} ${esc(v.codigo)}</button></td>
+          <td>${v.itens.map((i) => `${esc(i.produto)} · ${esc(i.descricao)} · <b>${num(i.qtd)}</b>`).join("<br>")}</td></tr>`).join("")}</tbody></table>
+      </section>` : ""}
+      <section><p class="dr-h">Produtos padrão deste endereço</p>
+        ${c.padroes.length ? `<table class="dr-items"><tbody>${c.padroes.map((p) => `<tr><td>${linkProduto(p.produto, p.descricao)}</td></tr>`).join("")}</tbody></table>`
+          : `<p class="ge-sub">Nenhum.</p>`}
+      </section>
+      <div class="ge-cons-total"><span>Saldo total</span><b>${num(c.total)}</b></div>
+    </div>`;
+}
+function gavetaDoVolume(dbConsulta, codigo) {
+  const c = consultaDoVolume(dbConsulta, codigo);
+  const dia = c.volume.dia ? new Date(c.volume.dia + "T12:00").toLocaleDateString("pt-BR") : "";
+  return `
+    <div class="dr-head"><div><p class="dr-k">Volume · ${c.nota ? `NF ${esc(c.nota.numero)}${c.nota.fornecedor ? ` · ${esc(c.nota.fornecedor)}` : ""}` : "Sem nota"}${dia ? ` · recebido em ${dia}` : ""}</p>
+      <h2 class="ge-dr-t">${tipoDoVolume(c.volume.tipo)} ${esc(c.volume.codigo)}</h2></div><button class="dr-x" data-fechardr>×</button></div>
+    <div class="dr-body">
+      <section><p class="dr-h">Onde está</p>
+        ${c.endereco ? `<p>${tipoTag(c.endereco.tipo)} <button class="ge-link ge-cons-link" data-consend="${c.endereco.id}"><span class="gaddr">${c.endereco.codigo}</span></button></p>`
+          : `<p class="ge-sub">${MSG_VOLUME_FORA_DO_ENDERECO}</p>`}
+      </section>
+      <section><p class="dr-h">O que tem dentro</p>
+        <table class="dr-items"><thead><tr><th>Produto</th><th class="r">Qtd</th></tr></thead><tbody>${c.itens.map((i) => `<tr>
+          <td>${linkProduto(i.produto, i.descricao)}</td><td class="r">${num(i.qtd)}</td></tr>`).join("") || `<tr><td colspan="2" class="ge-vazio">Volume vazio.</td></tr>`}</tbody></table>
+      </section>
+    </div>`;
+}
+
 // gaveta do produto: dados do ERP, embalagens e endereços padrão.
 // Do ERP só vêm fornecedor, grupo, unidade, validade e lote (28/11/2026); mínimo e máximo são do WMS, por endereço (Movimentação).
 function abrirProduto(codigo) {
-  produtoAberto = codigo;
+  produtoAberto = codigo; consultaAberta = null;
   const p = produtoPorCodigo(db, codigo);
   if (!p) return fecharProduto();
   const embs = embalagensDoProduto(db, codigo);
@@ -404,7 +511,7 @@ async function carregarOndeEsta(codigo) {
   const c = r.ok ? consultaDoProduto(r.db, codigo) : null;
   const html = !r.ok ? `<p class="ge-msg">${esc(r.msg)}</p>` : !c.enderecos.length ? `<p class="ge-sub">Sem saldo e sem endereço padrão.</p>`
     : `<table class="dr-items"><thead><tr><th>Endereço</th><th>Tipo</th><th class="r">Saldo</th><th>Detalhe</th></tr></thead><tbody>${c.enderecos.map((e) => `<tr>
-        <td><span class="gaddr">${e.endereco.codigo}</span></td><td>${tipoTag(e.endereco.tipo)}</td><td class="r">${num(e.qtd)}</td>
+        <td><button class="ge-link ge-cons-link" data-consend="${e.endereco.id}"><span class="gaddr">${e.endereco.codigo}</span></button></td><td>${tipoTag(e.endereco.tipo)}</td><td class="r">${num(e.qtd)}</td>
         <td>${[e.padrao ? `Padrão${e.limite ? ` · mín ${num(e.limite.minimo)} / máx ${num(e.limite.maximo)}` : ""}` : "",
           e.tarefa ? `<b class="ge-msg">Abastecimento pendente</b>` : "",
           ...e.volumes.map((v) => `${v.tipo === "palete" ? "Palete" : "Caixa"} ${esc(v.codigo)} · ${num(v.qtd)}`),
@@ -414,7 +521,7 @@ async function carregarOndeEsta(codigo) {
   ondeEsta.html = html;
   const el = $("#geOnde"); if (el && produtoAberto === codigo) el.innerHTML = html;
 }
-function fecharProduto() { produtoAberto = null; $("#drawer").hidden = true; $("#drScrim").hidden = true; }
+function fecharProduto() { produtoAberto = null; consultaAberta = null; $("#drawer").hidden = true; $("#drScrim").hidden = true; }
 
 function abrirEmbalagem(id = null) {
   const e = id ? db.embalagens.find((x) => x.id === id) : { codigo: "", descricao: "", qtd: "" };
@@ -526,6 +633,7 @@ function render() {
     ? `<p class="ge-sub">Carregando o cadastro do servidor…</p>` : avisoForaDoServidor() + TELAS[aba]();
   if (foco) { const el = $(`#tela [data-f="${foco}"]`); if (el) { el.focus(); if (pos != null && el.setSelectionRange) el.setSelectionRange(pos, pos); } }
   if (produtoAberto) abrirProduto(produtoAberto);
+  else if (consultaAberta) mostrarConsultaAberta();
 }
 
 $("#userName").textContent = sess ? sess.nome : "";
@@ -538,6 +646,7 @@ $("#tabs").addEventListener("click", (ev) => {
 
 // filtros: aplicados na hora, enquanto digita ou ao escolher
 $("#tela").addEventListener("input", (ev) => {
+  if (ev.target.id === "geConsLido") { filtros.produtos.lido = ev.target.value; return avisoDaConsulta(""); }
   const k = ev.target.dataset.f; if (!k) return;
   filtros[aba][k] = ev.target.value;
   if (k === "rua") filtros[aba].predio = "";
@@ -559,6 +668,7 @@ $("#tela").addEventListener("change", (ev) => {
 $("#tela").addEventListener("click", (ev) => {
   const t = ev.target.closest("button, tr[data-produto], tr[data-nota], tr[data-inv]"); if (!t) return;
   if (t.dataset.kpi) { Object.assign(filtros[aba], JSON.parse(t.dataset.kpi)); pagina[aba] = 1; return render(); }
+  if (t.dataset.pmodo) return escolherModoDaGestao(t.dataset.pmodo);
   if (t.dataset.limpar !== undefined) {
     // "Limpar filtros" não troca a sub-aba (ex.: Mínimo e máximo) nem fecha o inventário aberto
     const { sub, invId } = filtros[aba];
@@ -594,11 +704,23 @@ async function removerAssoc(produto, enderecoId) {
   toast("Associação removida"); render();
 }
 
-// gaveta do produto
+// v97: Enter no campo da consulta (aba Produtos)
+$("#tela").addEventListener("submit", (ev) => {
+  if (ev.target.id !== "geConsForm") return;
+  ev.preventDefault(); enviarConsulta();
+});
+
+// gaveta do produto (e, v97, do endereço e do volume consultados)
 $("#drScrim").addEventListener("click", fecharProduto);
 $("#drawer").addEventListener("click", (ev) => {
   const t = ev.target.closest("button"); if (!t) return;
   if (t.dataset.fechardr !== undefined) return fecharProduto();
+  if (t.dataset.consend) return abrirConsulta("endereco", t.dataset.consend);
+  if (t.dataset.consvol) return abrirConsulta("volume", t.dataset.consvol);
+  if (t.dataset.consprod) {
+    if (!produtoPorCodigo(db, t.dataset.consprod)) return toast("Produto fora do cadastro desta tela.");
+    ondeEsta = { codigo: null, html: "" }; abrirProduto(t.dataset.consprod); $("#drawer").scrollTop = 0; return;
+  }
   if (t.dataset.novaemb !== undefined) return abrirEmbalagem();
   if (t.dataset.checkout) {
     const ligar = t.dataset.checkout === "1";
