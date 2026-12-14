@@ -21,7 +21,7 @@ test("na gaveta do pedido, as ações (Dividir) aparecem sem precisar rolar até
   await page.locator('.col.inbox .card[data-id="PV-10434"]').click();
   await expect(page.locator("#drDiv")).toBeInViewport();
   await page.locator("#drDiv").click();
-  await expect(page.locator("#modal h2")).toContainText("Dividir a separação de PV-10434");
+  await expect(page.locator("#modal h2")).toContainText("Dividir a separação de 10434");
 });
 
 test("arrastando um card até perto da borda direita, o quadro rola sozinho", async ({ page }) => {

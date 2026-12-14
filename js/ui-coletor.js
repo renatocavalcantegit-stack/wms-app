@@ -2,6 +2,7 @@
 import { $, $$ } from "./util.js";
 import { session, operacaoDaSessao } from "./sessao.js";
 import { aoEncherMemoria, MSG_MEMORIA_CHEIA } from "./dados/armazenamento.js";
+import { textoSemPrefixo } from "../compartilhado/regras/numero-pedido.js";
 
 export const vibrate = (p) => navigator.vibrate && navigator.vibrate(p);
 export const CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
@@ -13,7 +14,7 @@ export const getUser = () => (session() || {}).nome || "";
 let toastT;
 export function toast(msg) {
   const t = $("#toast");
-  t.textContent = msg; t.hidden = false;
+  t.textContent = textoSemPrefixo(msg); t.hidden = false; // v102: pedido sem PV-/RP-
   clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2200);
 }
 

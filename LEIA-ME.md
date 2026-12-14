@@ -67,6 +67,7 @@ Cada mudança de tela aprovada daqui para frente entra nesta lista.
 | v99 | Ajustes de layout das Gestões | (aprovado em 14/12/2026) **Gestão de Estoque:** o menu passa a ter duas linhas: na primeira, a marca, "Gestão de Estoque" e o usuário; na segunda, as abas com a largura inteira. Assim as abas nunca passam por cima do botão do usuário. **Gestão de Expedição e de Montagem:** sai o aviso "Com o servidor · arraste para a fila…" ao lado dos indicadores, e os indicadores (caixa de entrada, sem rota, em separação…) usam a linha inteira |
 | v100 | Ícones do menu do Estoque | os ícones das abas da Gestão de Estoque voltam em qualquer largura (com o menu em linha própria, há espaço; em telas até 1600 px, ícone e espaços um pouco menores para caber em 1366 px) |
 | v101 | Editar endereço | na Gestão de Estoque › Endereços, o gestor de estoque corrige a máscara (rua, prédio, andar, apto) e o tipo (picking ↔ aéreo) sem mudar o ID nem o QR; picking com produto, mínimo/máximo ou tarefa não vira aéreo; os pedidos em separação passam para o código novo e o coletor aceita o código anterior |
+| v102 | Número sem prefixo | as telas e a etiqueta de volume mostram só o número do pedido (10423 em vez de PV-10423, também para RP- e OP-); o id interno, o banco, o QR da etiqueta e o Sankhya não mudam; a busca e a leitura aceitam o número com ou sem prefixo |
 
 ## Estrutura
 

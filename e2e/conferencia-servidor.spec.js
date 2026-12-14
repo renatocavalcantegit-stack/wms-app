@@ -74,7 +74,7 @@ test("o posto mostra a fila do conferente, inicia pelo resumo e o servidor receb
   await ana.locator('#queueBody tr[data-id="PV-10401"]').click();
   const resumo = ana.locator("#mStart");
   await expect(resumo).toBeVisible();
-  await expect(resumo.locator("#sId")).toHaveText("PV-10401");
+  await expect(resumo.locator("#sId")).toHaveText("10401");
   await expect(resumo.locator("#sTag")).toHaveText("Na fila");
   await expect(resumo.locator("#sSub")).toContainText("Separado por Davi");
   await expect(resumo.locator("#sSub .doca-chip")).toBeVisible();
@@ -97,7 +97,7 @@ test("o posto mostra a fila do conferente, inicia pelo resumo e o servidor receb
 
   // bipar o pedido de outra fila: recusado na hora
   await bipar(ana, "PV-10403");
-  await expect(ana.locator("#scanMsg")).toHaveText("PEDIDO PV-10403 NÃO ESTÁ NA SUA FILA.");
+  await expect(ana.locator("#scanMsg")).toHaveText("PEDIDO 10403 NÃO ESTÁ NA SUA FILA.");
 });
 
 test("sem rede, o posto segue conferindo; quando a rede volta, o servidor recebe tudo", async ({ browser }) => {
@@ -172,7 +172,7 @@ test("Gestão: o quadro da Conferência distribui para o posto e mostra quem est
   // a gaveta: o andamento da conferência e o conferido de cada item
   await vivo.click();
   const gav = g.locator("#drawer");
-  await expect(gav.locator(".dr-head h2")).toHaveText("PV-10402");
+  await expect(gav.locator(".dr-head h2")).toHaveText("10402");
   await expect(gav.locator(".dr-head .stage")).toHaveText(/Em conferência/);
   await expect(gav.locator(".dr-items thead")).toContainText("Conferido");
   await expect(gav.locator(".timeline")).toContainText("Conferência iniciada por");

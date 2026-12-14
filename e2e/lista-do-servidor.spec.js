@@ -109,13 +109,13 @@ test("o coordenador distribui no quadro e cada coletor mostra só a fila do seu 
   await bruna.evaluate(() => { window.__toques = 0; const v = navigator.vibrate?.bind(navigator); navigator.vibrate = (p) => { if (Array.isArray(p) && p.join() === "120,80,240") window.__toques++; return v ? v(p) : true; }; });
   await atualizarLista(bruna);
   await expect.poll(() => idsDaLista(bruna)).toEqual(["PV-10423", "PV-10426/2"]);
-  await expect(bruna.locator("#toast")).toContainText("Pedido novo na sua fila: PV-10423");
+  await expect(bruna.locator("#toast")).toContainText("Pedido novo na sua fila: 10423");
   expect(await bruna.evaluate(() => window.__toques)).toBe(1);
   await expect(bruna.locator('button.order[data-id="PV-10423"]')).toContainText("Aguardando");
 
   // pedido sem rota: o quadro pede a rota antes de mandar para o separador
   await arrastar(g, "PV-10428", "separador");
-  await expect(g.locator("#modal h2")).toHaveText("Defina a rota de PV-10428");
+  await expect(g.locator("#modal h2")).toHaveText("Defina a rota de 10428");
   await g.locator("#gqRota").selectOption("centro");
   await g.locator("#gqRotaOk").click();
   await expect.poll(() => designado("PV-10428")).toEqual({ designado_para: "separador", rota: "centro" });
@@ -134,7 +134,7 @@ test("o coordenador distribui no quadro e cada coletor mostra só a fila do seu 
   await vivo.click();
   const gav = g.locator("#drawer");
   await expect(gav).toBeVisible();
-  await expect(gav.locator(".dr-head h2")).toHaveText("PV-10421");
+  await expect(gav.locator(".dr-head h2")).toHaveText("10421");
   await expect(gav.locator(".dr-head .stage")).toHaveText(/Em separação/);
   await expect(gav.locator(".dr-live")).toContainText("Separando agora");
   await expect(gav.locator(".dr-items tbody tr").first()).toBeVisible();
@@ -155,7 +155,7 @@ test("o coordenador distribui no quadro e cada coletor mostra só a fila do seu 
 
   // "Mover para…" pela gaveta: o PV-10428 sai da Ana e volta para a caixa de entrada
   await g.locator('#board .card[data-id="PV-10428"]').click();
-  await expect(gav.locator(".dr-head h2")).toHaveText("PV-10428");
+  await expect(gav.locator(".dr-head h2")).toHaveText("10428");
   await expect(gav.locator(".dr-head .stage")).toHaveText(/Aguardando início da separação · \d+º na fila/);
   await gav.locator("#gqMover").selectOption("inbox");
   await gav.locator("#gqMoverOk").click();
@@ -173,7 +173,7 @@ test("o coordenador distribui no quadro e cada coletor mostra só a fila do seu 
   await expect(gav.locator(".dr-k")).toHaveText("Lote · uma viagem só");
   await expect(gav.locator("tr[data-gqgoto]")).toHaveCount(2);
   await gav.locator("tr[data-gqgoto]").first().click();
-  await expect(gav.locator(".dr-head h2")).toHaveText(/PV-/);
+  await expect(gav.locator(".dr-head h2")).toHaveText(/^\d/);
 
   for (const p of [g, ana, bruna]) await p.context().close();
 });
@@ -197,7 +197,7 @@ test("o coordenador passou o pedido para outra pessoa enquanto o coletor estava 
 
   // a rede volta: o servidor recusa, o coletor avisa e volta para a lista; o pedido não ficou com a Ana
   await ana.context().setOffline(false);
-  await expect(ana.locator("#toast")).toContainText("O COORDENADOR PASSOU O PV-10422 PARA OUTRA PESSOA", { timeout: 15_000 });
+  await expect(ana.locator("#toast")).toContainText("O COORDENADOR PASSOU O 10422 PARA OUTRA PESSOA", { timeout: 15_000 });
   await expect(ana.locator("#viewHome")).toBeVisible();
   const p = (await pool.query("SELECT status, separador FROM pedidos WHERE id = 'PV-10422'")).rows[0];
   expect(p).toEqual({ status: "pendente", separador: null });

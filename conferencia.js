@@ -14,6 +14,7 @@ import { partesEmSeparacao, itemEmEspera, msgAguardandoPartes, msgItemEmEspera, 
 import { somDePedidoNovo } from "./js/som.js";
 import { devolverNaConferencia, marcarEntregue } from "./js/dados/ocorrencias.js";
 import { ehAguardando, ehPrioridade } from "./compartilhado/regras/aguardando.js";
+import { numeroDoPedido as nP, textoSemPrefixo } from "./compartilhado/regras/numero-pedido.js";
 import { lerDevolucao, faltaTirar, faltaPostar, devolucaoPendente, MOTIVOS_OCORRENCIA } from "./compartilhado/regras/ocorrencias.js";
 import { Etiqueta } from "./etiqueta.js";
 import { lerQuantidade, quantidadePositiva, arredondarQtd as arr, formatarQtd as fq } from "./compartilhado/regras/quantidade.js";
@@ -64,7 +65,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
   const produto = (code) => find(code) || noPedido(code);
 
   let toastT;
-  function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2400); }
+  function toast(m) { const t = $("#toast"); t.textContent = textoSemPrefixo(m); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2400); }
 
   let actx;
   function beep(ok = true) {
@@ -143,7 +144,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
         : ehAguardando(o) ? `<span class="tag alta">Aguardando · cliente retira</span>`
         : prioridade(o) ? `<span class="tag alta">Prioridade</span>` : `<span class="tag">Na fila</span>`;
       return `<tr data-id="${o.id}">
-        <td class="pid">${o.id}</td><td>${esc(o.cliente)}${temObservacao(o.obsPedido) ? `<br>${marcaDaObservacao(true)}` : ""}</td><td class="muted">${o.cidade}</td>
+        <td class="pid">${nP(o.id)}</td><td>${esc(o.cliente)}${temObservacao(o.obsPedido) ? `<br>${marcaDaObservacao(true)}` : ""}</td><td class="muted">${o.cidade}</td>
         <td class="r">${o.itens.length}</td><td class="r strong">${sum(o.itens, (i) => i.sep)}</td>
         <td>${esc(o.operador || "—")}</td><td class="doca-cel">${docasDo(o)}</td><td>${tag}${o.conf.volumes && o.conf.fim && o.conf.status !== "cancelado" ? `<button class="lb-btn" data-print="${o.id}">Etiquetas</button>` : ""}</td></tr>`;
     }).join("");
@@ -195,7 +196,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
   function pedirInicio(o) {
     aIniciar = o; aEntregarAgora = null;
     $("#sGo").innerHTML = "Iniciar conferência <kbd>Enter</kbd>";
-    $("#sId").textContent = o.id;
+    $("#sId").textContent = nP(o.id);
     $("#sCli").textContent = `${o.cliente} · ${o.cidade}`;
     const t = $("#sTag");
     t.className = "tag " + (prioridade(o) ? "alta" : "");
@@ -210,7 +211,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
   // ao estoque e marca "Entregue ao estoque" (fica registrado quem e quando; só então o estoque vê a entrada).
   function pedirEntrega(o) {
     aIniciar = null; aEntregarAgora = o;
-    $("#sId").textContent = o.id;
+    $("#sId").textContent = nP(o.id);
     $("#sCli").textContent = `${o.cliente} · ${o.cidade}`;
     const t = $("#sTag");
     t.className = "tag alta";
@@ -243,7 +244,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
   function abrirPedido(o) {
     cur = o; devolvendo = false; retirando = false; document.body.classList.remove("cf-devolvendo");
     $("#queue").hidden = true; $("#order").hidden = false;
-    $("#oId").textContent = o.id;
+    $("#oId").textContent = nP(o.id);
     $("#oClient").textContent = o.cliente;
     $("#oSub").innerHTML = `${esc(o.cidade)} · separado por ${esc(o.operador || "—")} · ${o.itens.length} itens · ${o.partes && o.partes.length ? "pegar nas docas " : "pegar na doca "}${docasDo(o)}`;
     const t = $("#oTag");
@@ -283,7 +284,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
   function mostrarObservacao(o, momento, depois = null) {
     obp = { o, momento, depois };
     $("#obpTitulo").textContent = momento === "fim" ? "Verifique novamente a observação" : "Leia a observação do pedido";
-    $("#obpSub").textContent = `${o.id} · ${o.cliente} · ${momento === "fim" ? "você aplicou o que ela pede? · antes de finalizar"
+    $("#obpSub").textContent = `${nP(o.id)} · ${o.cliente} · ${momento === "fim" ? "você aplicou o que ela pede? · antes de finalizar"
       : momento === "inicio" ? "antes de começar a conferência" : "observação do vendedor"}`;
     $("#obpTexto").innerHTML = caixaDoTexto(o.obsPedido);
     $("#obpOk").innerHTML = `${momento === "fim" ? "Li e apliquei" : momento === "inicio" ? "Li e entendi" : "Fechar"} <kbd>Enter</kbd>`;
@@ -369,11 +370,11 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
   }
 
   function setLast({ label, desc, code, conf, exp, kind = "" }) {
-    $("#lastLabel").textContent = label; $("#lastDesc").textContent = desc; $("#lastCode").textContent = code;
+    $("#lastLabel").textContent = textoSemPrefixo(label); $("#lastDesc").textContent = textoSemPrefixo(desc); $("#lastCode").textContent = code;
     $("#lastConf").textContent = conf; $("#lastExp").textContent = exp;
     const l = $(".last"); l.classList.remove("ok", "err"); void l.offsetWidth; if (kind) l.classList.add(kind);
   }
-  function setMsg(t, k = "") { const m = $("#scanMsg"); m.textContent = t; m.className = "pos-msg " + k; }
+  function setMsg(t, k = "") { const m = $("#scanMsg"); m.textContent = textoSemPrefixo(t); m.className = "pos-msg " + k; }
 
   // ---------- leitura ----------
   function handle(raw) {
@@ -624,7 +625,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
   });
 
   function restart() {
-    if (!cur || !confirm(`Zerar todas as leituras de ${cur.id}?`)) return focusScan();
+    if (!cur || !confirm(`Zerar todas as leituras de ${nP(cur.id)}?`)) return focusScan();
     const keep = { ...cur.conf, itens: {}, fora: [], log: [] };
     const lidos = [...cur.itens.map((i) => i.sku), ...cur.conf.fora.map((f) => f.sku)];
     cur.itens.forEach((i) => (keep.itens[i.sku] = 0));
@@ -653,7 +654,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
     cur.conf.fora.forEach((f) => rows.push(`<div class="f-row"><span class="tag fora">Fora</span><span>${esc(f.desc)}</span><b>+${fq(f.q)}</b></div>`));
     const div = rows.length > 0;
     $("#fTitle").textContent = div ? "Finalizar com divergência?" : "Finalizar conferência";
-    $("#fSub").textContent = `${cur.id} · ${cur.cliente} · ${fq(s.un)} de ${fq(s.unT)} unidades conferidas${MONT ? " · segue para a montagem" : ""}`;
+    $("#fSub").textContent = `${nP(cur.id)} · ${cur.cliente} · ${fq(s.un)} de ${fq(s.unT)} unidades conferidas${MONT ? " · segue para a montagem" : ""}`;
     $("#fVolF").hidden = MONT;
     $("#fDiv").innerHTML = rows.join("");
     $("#fGo").className = "btn " + (div ? "danger" : "primary");
@@ -698,7 +699,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
   function openFix(o) {
     fin = { o, fix: true, vol: 0 };
     $("#fTitle").textContent = "Corrigir volumes";
-    $("#fSub").textContent = `${o.id} · ${o.cliente} · a observação dos volumes será refeita e reenviada ao Sankhya`;
+    $("#fSub").textContent = `${nP(o.id)} · ${o.cliente} · a observação dos volumes será refeita e reenviada ao Sankhya`;
     $("#fDiv").innerHTML = "";
     $("#fVolF").hidden = false;
     $("#fGo").className = "btn primary";
@@ -718,7 +719,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
     const prev = fin.o.conf.obs;
     // reaproveita o que já foi descrito (voltar / corrigir volumes)
     obsDraft = prev ? { tipos: { ...prev.tipos }, outro: prev.outro || "", atencao: prev.atencao || "" } : { tipos: {}, outro: "", atencao: "" };
-    $("#oSub").textContent = `${fin.o.id} · ${fin.o.cliente} · ${fin.vol} volume${fin.vol > 1 ? "s" : ""}`;
+    $("#oSub").textContent = `${nP(fin.o.id)} · ${fin.o.cliente} · ${fin.vol} volume${fin.vol > 1 ? "s" : ""}`;
     $("#oOutro").value = obsDraft.outro;
     $("#oAt").value = obsDraft.atencao;
     renderObs();
@@ -795,7 +796,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
     $("#mDone").classList.toggle("mont", MONT);
     if (MONT) {
       $("#dTitle").textContent = div ? "Conferido com divergência" : "Pedido conferido";
-      $("#dSub").textContent = `${cur.id} · ${s.un} un. · ${mins} min · liberado para a montagem`;
+      $("#dSub").textContent = `${nP(cur.id)} · ${s.un} un. · ${mins} min · liberado para a montagem`;
       $("#dObs").textContent = "";
       $("#mDone .done-check").style.filter = div ? "hue-rotate(-110deg) saturate(1.6)" : "";
       openModal("mDone"); beep(true);
@@ -803,7 +804,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
       return;
     }
     $("#dTitle").textContent = div ? "Conferido com divergência" : "Pedido conferido";
-    $("#dSub").textContent = `${cur.id} · ${cur.conf.volumes} volume(s) · ${s.un} un. · ${mins} min`;
+    $("#dSub").textContent = `${nP(cur.id)} · ${cur.conf.volumes} volume(s) · ${s.un} un. · ${mins} min`;
     $("#dObs").textContent = obsResumo(cur.conf.obs);
     $("#dPrint").innerHTML = `Imprimir ${cur.conf.volumes} etiqueta${cur.conf.volumes > 1 ? "s" : ""} <kbd>Enter</kbd>`;
     $("#mDone .done-check").style.filter = div ? "hue-rotate(-110deg) saturate(1.6)" : "";
@@ -833,7 +834,7 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
   }
   function renderPreview() {
     const o = printOrder;
-    $("#pSub").textContent = `${o.id} · ${o.cliente} · 80 × 60 mm`;
+    $("#pSub").textContent = `${nP(o.id)} · ${o.cliente} · 80 × 60 mm`;
     $("#pPreview").innerHTML = Etiqueta.render(o);
   }
   // a quantidade não é mais editada aqui: corrigir refaz quantidade + observação (a soma tem que bater)

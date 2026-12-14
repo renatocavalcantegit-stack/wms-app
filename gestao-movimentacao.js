@@ -5,6 +5,7 @@
 // a tela é a mesma, desenhada a partir de linhas "normalizadas" (o mesmo formato venha da demonstração ou do servidor).
 // Só com servidor: baixar e importar a PLANILHA do mínimo e máximo.
 import { $, esc } from "./js/util.js";
+import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { session } from "./js/sessao.js";
 import { enderecoPorId, produtoPorCodigo, saldoNoEndereco, enderecosPadraoDoProduto } from "./js/dados/estoque.js";
 import { tarefaPorId, limiteDe, criarTarefa, cancelarTarefa, alterarPrioridade, salvarLimite } from "./js/dados/movimentacao.js";
@@ -305,7 +306,7 @@ function telaDivergencias(db, f, abas) {
         return `<tr data-divergencia="${d.id}">
           <td class="r">${d.id}</td><td>${hora(d.quando)}</td><td><span class="gaddr">${esc(d.enderecoCodigo ?? "—")}</span></td>
           <td><b class="mono">${esc(d.produto)}</b> <span class="ge-desc">${esc(d.descricao)}</span></td>
-          <td>${esc(d.pedido || "—")}</td><td class="r">${num(d.sistema)}</td><td class="r">${num(d.separado)}</td>
+          <td>${esc(d.pedido ? nP(d.pedido) : "—")}</td><td class="r">${num(d.sistema)}</td><td class="r">${num(d.separado)}</td>
           <td class="r ge-neg">${num(d.diferenca)}</td><td>${pilula(cor, rotulo)}</td><td class="r">${acao}</td></tr>`;
       }).join("") || `<tr><td colspan="10" class="ge-vazio">Nenhuma divergência de saldo.</td></tr>`}</tbody>
     </table>

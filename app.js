@@ -14,6 +14,7 @@ import { MOTIVOS_DE_FIM } from "./compartilhado/regras/login-unico.js";
 import { carregarPedidos, salvarPedidos, pedidosDeDemonstracao, carregarLotes, salvarLotes, lotesDeDemonstracao, aoMudarPedidos, baixarDoServidor } from "./js/dados/separacao.js";
 import { juntarComServidor, comOutroSeparador, pedidosNovosNaFila } from "./compartilhado/regras/juntar-pedidos.js";
 import { ehAguardando, ehPrioridade } from "./compartilhado/regras/aguardando.js";
+import { numeroDoPedido as nP, textoSemPrefixo } from "./compartilhado/regras/numero-pedido.js";
 import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
 import { cadastroDoCliente } from "./js/dados/clientes.js";
 import { lerPedidosDaConferencia } from "./js/dados/conferencia.js";
@@ -85,8 +86,8 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // atalhos de tela, aviso, bipe, sheets e câmera vêm de js/util.js e js/ui-coletor.js
   const units = (o) => o.itens.reduce((t, i) => t + i.qtd, 0);
   const doneCount = (o) => o.itens.filter((i) => i.status !== "pendente").length;
-  // nome do pedido na tela: parte de pedido dividido aparece como "PV-10426 · parte 1/2"
-  const nomeDo = (o) => (o.parte ? `${o.parte.pai} · parte ${o.parte.n}/${o.parte.de}` : o.id);
+  // nome do pedido na tela: parte de pedido dividido aparece como "10426 · parte 1/2"
+  const nomeDo = (o) => (o.parte ? `${nP(o.parte.pai)} · parte ${o.parte.n}/${o.parte.de}` : nP(o.id)); // v102: sem PV-/RP-
   const ICONS = {
     bike: '<svg viewBox="0 0 24 24"><circle cx="5.5" cy="16" r="3.5"/><circle cx="18.5" cy="16" r="3.5"/><path d="M5.5 16l4-8h6l3 8M9.5 8L12 16h-2M14 5h3"/></svg>',
     peca: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -546,7 +547,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
         <div class="grow"><p class="order-id">${l.id} · ${ps.length} pedidos</p>
         <p class="order-client">${l.criadoPor.tipo === "coordenador" ? "Montado pelo coordenador" : "Montado por você"} · uma viagem só</p></div>${tag}
       </div>
-      <div class="lote-peds">${ps.map((o) => `<span><b class="cx-pos">${l.posicoes[o.id]}</b>${esc(o.id)}</span>`).join("")}</div>
+      <div class="lote-peds">${ps.map((o) => `<span><b class="cx-pos">${l.posicoes[o.id]}</b>${esc(nP(o.id))}</span>`).join("")}</div>
       ${faixaDaObservacao(ps.map((o) => o.obsPedido).find(temObservacao))}
       <div class="order-meta"><span><b>${itens}</b> itens</span><span><b>${un}</b> un.</span>${[...new Map(ps.map(rotaDoPedido).filter(Boolean).map((r) => [r.id, r])).values()].map(etiquetaDaRota).join("")}</div>
       ${l.status === "andamento" ? `<div class="order-bar"><i style="width:${Math.round((feitos / itens) * 100)}%"></i></div>` : ""}
@@ -582,7 +583,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     const go = $("#startGo"); go.textContent = "Criar lote e iniciar"; go.hidden = false; go.dataset.id = ""; go.dataset.lote = ""; go.dataset.novo = "1";
     openSheet("sheetStart");
   });
-  const posLine = (pos, o) => `<div class="line"><b class="cx-pos big">${pos}</b><span class="line-desc">${esc(o.id)} · ${esc(o.cliente)}<small>${o.itens.length} itens · ${units(o)} un.${prioridade(o) && !ehAguardando(o) ? " · prioridade" : ehAguardando(o) ? " · aguardando" : ""}</small></span></div>`;
+  const posLine = (pos, o) => `<div class="line"><b class="cx-pos big">${pos}</b><span class="line-desc">${esc(nP(o.id))} · ${esc(o.cliente)}<small>${o.itens.length} itens · ${units(o)} un.${prioridade(o) && !ehAguardando(o) ? " · prioridade" : ehAguardando(o) ? " · aguardando" : ""}</small></span></div>`;
 
   $("#orderList").addEventListener("click", (e) => {
     const lc = e.target.closest("[data-lote]");
@@ -751,7 +752,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     const ps = paradas(), p = ps[lote.atual];
     const feitas = ps.filter(paradaConcluida).length;
     $("#pickOrder").textContent = `${lote.id} · ${lote.pedidos.length} pedidos`;
-    $("#pickClient").textContent = lote.pedidos.map((id) => `${lote.posicoes[id]} ${id}`).join(" · ");
+    $("#pickClient").textContent = lote.pedidos.map((id) => `${lote.posicoes[id]} ${nP(id)}`).join(" · ");
     $("#pickProgress").style.width = (feitas / ps.length) * 100 + "%";
     $("#pickStep").textContent = `Parada ${lote.atual + 1} de ${ps.length}` + (paradaConcluida(p) ? " · confirmada" : "");
     desenharEndereco(p.end);
@@ -797,7 +798,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       const q = daVez ? (v != null && !Number.isNaN(v) ? fq(v) : "–") : l.status === "pendente" ? "–" : fq(l.sep);
       const cls = daVez ? "atual" : l.status === "ok" ? "cheia" : falta ? "falta" : "espera";
       return `<div class="caixa ${cls}">
-        <b class="cx-pos big">${l.pos}</b><span class="caixa-ped">${esc(l.pedido)}<small>${esc(o.cliente)}${falta ? ` · falta ${fq(arredondarQtd(l.qtd - l.sep))}` : ""}</small></span>
+        <b class="cx-pos big">${l.pos}</b><span class="caixa-ped">${esc(nP(l.pedido))}<small>${esc(o.cliente)}${falta ? ` · falta ${fq(arredondarQtd(l.qtd - l.sep))}` : ""}</small></span>
         <span class="caixa-q">${q}<small>/${fq(l.qtd)}</small></span></div>`;
     }).join("");
   }
@@ -837,7 +838,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
 
   function setMsg(txt, kind = "") {
     if (kind !== "err") esconderAlerta(); // leitura certa (ou item novo) apaga o alerta de erro
-    const m = $("#scanMsg"); m.textContent = txt; m.className = "scan-msg " + kind;
+    const m = $("#scanMsg"); m.textContent = textoSemPrefixo(txt); m.className = "scan-msg " + kind;
   }
 
   // erro de leitura: além da mensagem embaixo, uma faixa vermelha no topo por alguns segundos
@@ -1137,7 +1138,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     save();
     const inicio = l ? l.inicio : ps[0].inicio;
     const itens = ps.flatMap((o) => o.itens), faltas = itens.filter((i) => i.status === "falta");
-    $("#doneOrder").textContent = l ? `${l.id} · ${ps.map((o) => `${l.posicoes[o.id]} ${o.id}`).join(" · ")}` : `${nomeDo(ps[0])} · ${ps[0].cliente}`;
+    $("#doneOrder").textContent = l ? `${l.id} · ${ps.map((o) => `${l.posicoes[o.id]} ${nP(o.id)}`).join(" · ")}` : `${nomeDo(ps[0])} · ${ps[0].cliente}`;
     $("#doneDoca").innerHTML = `Mercadoria na doca <b>${doca.codigo}</b>${l ? ` · ${ps.length} pedidos` : ""}`;
     $("#doneTime").textContent = fmtMin(fim - inicio);
     $("#doneOk").textContent = itens.length - faltas.length;

@@ -41,6 +41,7 @@ export async function baixarEnderecosSePreciso(sessao, buscar = fetch, agora = D
   // memória cheia: a cópia do Estoque da demonstração não vale nada com servidor, pode ser apagada
   if (!gravarNoAparelho(CHAVE, JSON.stringify(linhas), { descartaveis: [CHAVE_ESTOQUE] })) return { ok: false };
   localStorage.setItem(CHAVE_QUANDO, new Date(agora).toISOString());
+  naMemoria = { quando: null, lista: [] }; // v102: lista nova → a cópia da memória vale menos que ela, mesmo no mesmo milissegundo
   if (edicao !== undefined) localStorage.setItem(CHAVE_EDICAO, edicao || "");
   return { ok: true, baixou: true };
 }

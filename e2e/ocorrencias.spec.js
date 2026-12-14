@@ -1,8 +1,9 @@
 // Ocorrências do pedido de ponta a ponta (v75): o gestor corta ou cancela na aba Ocorrências e quem está com a
 // mercadoria na mão devolve: no corte, o separador (em separação) ou o conferente (depois da separação, bipando
 // no F9); no cancelamento ninguém bipa: quem está com a caixa marca "Entregue ao estoque". Toda devolução vira
-// uma entrada pendente no estoque ("DEV PV-…"), que o estoquista confere como uma nota.
+// uma entrada pendente no estoque ("DEV 10421"), que o estoquista confere como uma nota.
 import { test, expect } from "@playwright/test";
+import { numeroDoPedido as nP } from "../compartilhado/regras/numero-pedido.js"; // v102: a tela mostra o pedido sem PV-
 import {
   entrar, estoque, separacao, conferencia, saldo, separarPedido, abrirPedidoNoColetor, separarItem, lerDoca,
   abrirNaConferencia, bipar, finalizarConferencia, conferirTudo,
@@ -19,7 +20,7 @@ async function ocorrencia(page, pedido, { cortes = {}, cancelar = false, referen
   await page.locator('.gx-tab[data-board="ocorr"]').click();
   await page.locator('[data-oc-busca] input[name="pedido"]').fill(pedido);
   await page.locator("[data-oc-busca] button").click();
-  await expect(page.locator(".oc-id")).toHaveText(pedido);
+  await expect(page.locator(".oc-id")).toHaveText(nP(pedido));
   for (const [sku, q] of Object.entries(cortes)) await page.locator(`.oc-qtd[name="q-${sku}"]`).fill(String(q));
   await page.locator('select[name="motivo"]').selectOption("desistencia");
   await page.locator('input[name="referencia"]').fill(referencia);
@@ -78,7 +79,7 @@ test("em conferência: o conferente tira da caixa (F9), entrega ao estoque e o e
   // estoquista: a devolução aparece na Recepção como uma nota e é conferida na doca de devolução
   await entrar(page, "estoquista", "estoque.html");
   await page.locator('[data-ir="viewRecConf"]').click();
-  await expect(page.locator(`[data-nota="${dev.id}"]`)).toContainText("DEV PV-10421");
+  await expect(page.locator(`[data-nota="${dev.id}"]`)).toContainText("DEV 10421");
   await page.locator(`[data-nota="${dev.id}"]`).click();
   await page.locator("#rcInput").fill("176"); await page.locator("#rcInput").press("Enter");
   await page.locator("#rcQtdForm input[name=qtd]").fill("8");
@@ -145,7 +146,7 @@ test("cancelar pedido já conferido: ninguém bipa, o conferente marca a entrega
 
   await entrar(page, "embarque");
   await expect(page.locator(".carga").first()).toBeVisible();
-  await expect(page.locator("body")).not.toContainText("PV-10428");
+  await expect(page.locator("body")).not.toContainText("10428");
 });
 
 test("antes de separar: item cortado é pulado e pedido cancelado some da lista", async ({ page }) => {

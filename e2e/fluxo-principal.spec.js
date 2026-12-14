@@ -1,6 +1,7 @@
 // Cenário 1 — o caminho principal de um pedido de venda, atravessando as telas:
 // Separação (coletor) → saldo do picking baixa → Conferência (notebook) → Embarque (coletor).
 import { test, expect } from "@playwright/test";
+import { numeroDoPedido as nP } from "../compartilhado/regras/numero-pedido.js"; // v102: a tela mostra o pedido sem PV-
 import {
   entrar, estoque, separacao, conferencia, saldo, separarPedido, abrirNaConferencia, finalizarConferencia, conferirTudo,
 } from "./ajuda.js";
@@ -54,12 +55,12 @@ test("pedido separado baixa o picking, chega na conferência com a doca e embarc
   let daCarga = null;
   for (const id of ids) {
     await page.locator(`.carga[data-id="${id}"]`).click();
-    if ((await page.locator("#scList").innerText()).includes(PEDIDO)) { daCarga = { id }; break; }
+    if ((await page.locator("#scList").innerText()).includes(nP(PEDIDO))) { daCarga = { id }; break; }
     await page.locator("#scrim").click({ position: { x: 10, y: 10 } }); // fecha a folha e tenta a próxima
   }
   expect(daCarga, "o pedido conferido tem que estar em alguma carga").toBeTruthy();
-  await expect(page.locator("#scList")).toContainText(`${PEDIDO}`);
-  await expect(page.locator("#scList .line", { hasText: PEDIDO })).toContainText("0/2 vol.");
+  await expect(page.locator("#scList")).toContainText(nP(PEDIDO));
+  await expect(page.locator("#scList .line", { hasText: nP(PEDIDO) })).toContainText("0/2 vol.");
   await page.locator("#scGo").click();
   for (const v of [1, 2]) {
     await page.locator("#loadInput").fill(`${PEDIDO}|${v}/2`);

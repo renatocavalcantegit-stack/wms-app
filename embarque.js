@@ -2,6 +2,7 @@
 import { seedEmbarque } from "./js/demo-dados.js";
 import { obsLinhas } from "./compartilhado/regras/volumes.js";
 import { parseVolume } from "./compartilhado/regras/etiqueta-volume.js";
+import { numeroDoPedido as nP, textoSemPrefixo, mesmoPedido } from "./compartilhado/regras/numero-pedido.js";
 import { lerPedidosDaConferencia } from "./js/dados/conferencia.js";
 import { $, $$, esc } from "./js/util.js";
 import { session } from "./js/sessao.js";
@@ -131,7 +132,7 @@ export const Embarque = (() => {
     $("#scSaida").textContent = c.saida;
     $("#scList").innerHTML = loadOrder(c).map((p, k) => `<div class="line">
       <span class="load-n">${k + 1}º</span>
-      <span class="line-desc"><b>${p.id}</b> · ${esc(p.cliente)}<small>${esc(p.cidade)}</small></span>
+      <span class="line-desc"><b>${nP(p.id)}</b> · ${esc(p.cliente)}<small>${esc(p.cidade)}</small></span>
       ${obsBtn(p)}<span class="line-q">${p.lidos.length}/${p.volumes} vol.</span></div>`).join("");
     obsBack = "sheetCarga";
     const go = $("#scGo");
@@ -173,7 +174,7 @@ export const Embarque = (() => {
       return `<div class="lp ${ok ? "ok" : ""} ${next === p ? "next" : ""}">
         <span class="load-n">${ok ? CHECK : k + 1 + "º"}</span>
         <div class="lp-body">
-          <p class="lp-t"><b>${p.id}</b>${obsBtn(p)}<span>${p.lidos.length}/${p.volumes}</span></p>
+          <p class="lp-t"><b>${nP(p.id)}</b>${obsBtn(p)}<span>${p.lidos.length}/${p.volumes}</span></p>
           <p class="lp-s">${esc(p.cliente)} · ${esc(p.cidade)}</p>
           <div class="vchips">${chips}</div>
         </div>
@@ -184,8 +185,8 @@ export const Embarque = (() => {
   function setLast(kind, title, sub) {
     const el = $("#lLast");
     el.className = "last-read " + (kind === "idle" ? "" : kind);
-    $("#lLastT").textContent = title || "Bipe a etiqueta do volume";
-    $("#lLastS").textContent = sub || "QR da etiqueta 80×60 ou digite pedido e volume (ex.: 10404 1)";
+    $("#lLastT").textContent = textoSemPrefixo(title) || "Bipe a etiqueta do volume";
+    $("#lLastS").textContent = textoSemPrefixo(sub) || "QR da etiqueta 80×60 ou digite pedido e volume (ex.: 10404 1)";
     $("#lLastIco").innerHTML = kind === "ok" ? `<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>`
       : kind === "err" ? `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>`
       : kind === "warn" ? `<svg viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></svg>`
@@ -204,9 +205,9 @@ export const Embarque = (() => {
     const v = parseVolume(raw);
     if (!v) return fail("Etiqueta inválida", `Código lido: ${String(raw).slice(0, 40)}`);
 
-    const p = cur.pedidos.find((x) => x.id === v.id);
+    const p = cur.pedidos.find((x) => mesmoPedido(x.id, v.id)); // v102: o número digitado vale para PV e RP
     if (!p) {
-      const other = cargas.find((c) => c !== cur && c.pedidos.some((x) => x.id === v.id));
+      const other = cargas.find((c) => c !== cur && c.pedidos.some((x) => mesmoPedido(x.id, v.id)));
       return fail(`${v.id} não é desta carga`, other ? `Pertence à ${other.id} · ${other.rota} (doca ${other.doca}). Não embarque.` : "Pedido não está programado em nenhuma carga.");
     }
     if (v.total && v.total !== p.volumes) return fail("Etiqueta desatualizada", `Etiqueta indica ${v.total} volumes, pedido tem ${p.volumes}. Reimprima na conferência.`);
@@ -253,7 +254,7 @@ export const Embarque = (() => {
   function mostrarObservacaoObrigatoria() {
     const { p, momentos: [momento] } = obsPend;
     $("#obpTitulo").textContent = momento === "fim" ? "Verifique novamente a observação" : "Leia a observação do pedido";
-    $("#obpSub").textContent = `${p.id} · ${momento === "fim" ? "último volume · você aplicou o que ela pede?" : "1º volume embarcado"}`;
+    $("#obpSub").textContent = `${nP(p.id)} · ${momento === "fim" ? "último volume · você aplicou o que ela pede?" : "1º volume embarcado"}`;
     $("#obpTexto").innerHTML = caixaDoTexto(p.obsPedido);
     $("#obpOk").textContent = momento === "fim" ? "Li e apliquei" : "Li e entendi";
     $("#obpNao").hidden = momento !== "fim";
@@ -283,12 +284,12 @@ export const Embarque = (() => {
   // ---------- observação dos volumes (informada na conferência) ----------
   let obsBack = null;
   const ICON_OBS = '<svg viewBox="0 0 24 24"><path d="M5 4h14v12H9l-4 4z"/><path d="M9 9h6M9 12h4"/></svg>';
-  const obsBtn = (p) => p.obs || temObservacao(p.obsPedido) ? `<button type="button" class="obs-btn ${p.obs?.atencao || temObservacao(p.obsPedido) ? "warn" : ""}" data-obs="${p.id}" aria-label="Observações do pedido ${p.id}">${ICON_OBS}Obs.</button>` : "";
+  const obsBtn = (p) => p.obs || temObservacao(p.obsPedido) ? `<button type="button" class="obs-btn ${p.obs?.atencao || temObservacao(p.obsPedido) ? "warn" : ""}" data-obs="${p.id}" aria-label="Observações do pedido ${nP(p.id)}">${ICON_OBS}Obs.</button>` : "";
   function openObs(id, back) {
     const c = cur && cur.pedidos.some((x) => x.id === id) ? cur : cargas.find((x) => x.pedidos.some((p) => p.id === id));
     const p = c.pedidos.find((x) => x.id === id), o = p.obs || { tipos: {} };
     obsBack = back;
-    $("#soId").textContent = `${p.id} · ${p.volumes} volume${p.volumes > 1 ? "s" : ""}`;
+    $("#soId").textContent = `${nP(p.id)} · ${p.volumes} volume${p.volumes > 1 ? "s" : ""}`;
     $("#soCli").textContent = `${p.cliente} · ${p.cidade}`;
     // v76: a observação do pedido (do vendedor) vem antes da dos volumes (da conferência)
     $("#soPed").hidden = !temObservacao(p.obsPedido);
@@ -311,7 +312,7 @@ export const Embarque = (() => {
   // lançamento manual (etiqueta danificada)
   $("#loadList").addEventListener("click", (e) => {
     const b = e.target.closest(".vchip"); if (!b || b.classList.contains("on")) return;
-    if (!confirm(`Lançar manualmente ${b.dataset.id} volume ${b.dataset.vol}?\nUse apenas se a etiqueta estiver ilegível.`)) return;
+    if (!confirm(`Lançar manualmente ${nP(b.dataset.id)} volume ${b.dataset.vol}?\nUse apenas se a etiqueta estiver ilegível.`)) return;
     handle(`${b.dataset.id}|${b.dataset.vol}`);
   });
 
@@ -335,7 +336,7 @@ export const Embarque = (() => {
     $("#sfTitle").textContent = parcial ? "Embarque parcial?" : "Finalizar embarque";
     $("#sfSub").textContent = parcial ? `${falt.length} volume(s) não foram lidos e ficarão na doca.` : `${totVol(c)} volumes no veículo ${c.placa}.`;
     $("#sfMissing").innerHTML = falt.map(({ p, v }) => `<div class="line"><span class="dot falta">!</span>
-      <span class="line-desc"><b>${p.id}</b> · volume ${v}/${p.volumes}<small>${esc(p.cliente)}</small></span></div>`).join("");
+      <span class="line-desc"><b>${nP(p.id)}</b> · volume ${v}/${p.volumes}<small>${esc(p.cliente)}</small></span></div>`).join("");
     $("#sfObsWrap").hidden = !parcial;
     const go = $("#sfGo");
     go.className = "btn block " + (parcial ? "danger" : "primary");

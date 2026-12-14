@@ -19,6 +19,7 @@ import { criarComparador } from "./compartilhado/regras/ordem-separacao.js";
 import { marcaDaObservacao, secaoDaObservacao } from "./js/ui-observacao.js";
 import { cienciasDoPedido } from "./js/dados/observacao.js";
 import { AGUARDANDO, precisaDeRota } from "./compartilhado/regras/aguardando.js";
+import { numeroDoPedido as nP, textoSemPrefixo } from "./compartilhado/regras/numero-pedido.js";
 import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regras/distribuicao.js";
 
 (() => {
@@ -129,7 +130,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   // pedido que pode entrar num lote ou ser dividido: ainda na caixa, fora de lote e inteiro
   const inteiro = (p) => !p.lote && !p.parte && !p.dividido;
   // nome do pedido na tela (parte: "PV-10431 · 1/2")
-  const nomeP = (p) => (p.parte ? `${p.parte.pai} · ${p.parte.n}/${p.parte.de}` : p.id);
+  const nomeP = (p) => (p.parte ? `${nP(p.parte.pai)} · ${p.parte.n}/${p.parte.de}` : nP(p.id)); // v102: sem PV-/OP-
   // pedidos de verdade (as partes de um pedido dividido não contam em separado)
   const reais = () => Object.values(db.pedidos).filter((p) => !p.parte);
   // doca de expedição onde o separador deixou a mercadoria (pedido dividido: uma por parte)
@@ -555,7 +556,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   }
 
   let toastT;
-  function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2800); }
+  function toast(m) { const t = $("#toast"); t.textContent = textoSemPrefixo(m); t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), 2800); }
 
   // ---------- localização / movimento ----------
   function locate(k, id) {
@@ -1000,7 +1001,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     return `<article class="${cls}" draggable="${!isL}" data-id="${l.id}" style="--rc:${corDe(v) || "var(--ink)"}">
       <div class="c-top">${v.op ? `<span class="rt op">MONTAGEM</span>` : destinos.map(destinoTag).join("")}<span class="c-lote">LOTE</span>${v.op && v.prio === "alta" ? `<span class="c-prio">PRIORIDADE</span>` : ""}${o.pos ? `<span class="c-pos">${o.pos}</span>` : ""}</div>
       <div class="c-main"><p class="c-id">${l.id} · ${l.pedidos.length} pedidos</p>${v.op ? "" : embTag(v.membros.slice().sort((a, b) => String(a.embarque).localeCompare(String(b.embarque)))[0])}</div>
-      <div class="c-peds">${v.membros.map((p) => `<span><b class="lpos">${l.posicoes[p.id]}</b>${p.id}</span>`).join("")}</div>
+      <div class="c-peds">${v.membros.map((p) => `<span><b class="lpos">${l.posicoes[p.id]}</b>${nP(p.id)}</span>`).join("")}</div>
       <div class="c-nums"><span><b>${v.itens.length}</b> SKUs</span><span><b>${units(v)}</b> un.</span>${o.col === "inbox" ? `<span class="c-age">${fmtAge(l.criado)}</span>` : ""}</div>
       <p class="c-from">Montado por ${esc(l.por)} · uma viagem só</p>
       ${liveHtml}
@@ -1015,7 +1016,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const right = isL ? `<span class="timer" data-since="${p.lib.inicio}">00:00</span>` : `<span class="cc-vol">${p.volumes} vol.</span>`;
     return `<article class="${cls}" draggable="${!isL}" data-id="${p.id}" style="--rc:${corDe(p) || "var(--red-brand)"}">
       <span class="cc-pos">${left}</span>
-      <span class="cc-id">${p.id}${embTag(p)}</span>${right}
+      <span class="cc-id">${nP(p.id)}${embTag(p)}</span>${right}
       <span class="cc-sub"><i></i>${esc(p.aguardando ? AGUARDANDO.nome : r ? r.nome : "Sem rota")} · ${esc(p.cli.nome)}</span>${isL ? `<span class="cc-st">faturando</span>` : ""}
     </article>`;
   }
@@ -1033,7 +1034,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
         <div class="cl-row"><span class="cl-tag"><i></i>Carregando · doca ${c.doca}</span><span class="timer" data-since="${c.inicio}">00:00</span></div>
         <div class="cl-bar"><i style="width:${pc}%"></i></div>
         <div class="cl-row small"><b>${pc}%</b><span>${cargaPedOk(c)}/${c.pedidos.length} pedidos · ${lid}/${vol} vol.</span></div>
-        ${cur ? `<p class="cl-cur"><span class="gaddr">${cur}</span>${esc(P(cur).cli.nome)} · vol. ${Math.min((c.lidos[cur] || 0) + 1, P(cur).volumes)}/${P(cur).volumes}</p>` : ""}
+        ${cur ? `<p class="cl-cur"><span class="gaddr">${nP(cur)}</span>${esc(P(cur).cli.nome)} · vol. ${Math.min((c.lidos[cur] || 0) + 1, P(cur).volumes)}/${P(cur).volumes}</p>` : ""}
         ${al && now() - al.t < 30000 ? `<p class="cl-alert">${ICON_WARN}${esc(al.txt)}</p>` : ""}
       </div>`;
     } else if (waiting) {
@@ -1172,7 +1173,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
       const p = P(id);
       return `<article class="card cc fin ${isFlash(id) ? "flash" : ""}" draggable="false" data-id="${id}">
         <span class="cc-pos">${CHECK}</span>
-        <span class="cc-id">${id}${p.prio === "alta" ? `<span class="c-prio">PRIOR.</span>` : ""}</span><span class="cc-vol">${fmtTime(p.entregue)}</span>
+        <span class="cc-id">${nP(id)}${p.prio === "alta" ? `<span class="c-prio">PRIOR.</span>` : ""}</span><span class="cc-vol">${fmtTime(p.entregue)}</span>
         <span class="cc-sub">${p.confPulada ? `<em class="skip">Sem conferência</em>` : `Conferido por ${esc(nameOf(p.conf.resp))}`} · sep. ${esc(nameOf(p.sep.resp))}</span>
       </article>`;
     }).join("");
@@ -1191,7 +1192,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
       const p = P(id);
       return `<article class="card ret-card ${isFlash(id) ? "flash" : ""}" draggable="false" data-id="${id}" style="--rc:${AGUARDANDO.cor}">
         <div class="c-top">${agTag}</div>
-        <div class="c-main"><p class="c-id">${id}</p><span class="c-age">faturado ${fmtTime(p.lib.fim || p.ret)}</span></div>
+        <div class="c-main"><p class="c-id">${nP(id)}</p><span class="c-age">faturado ${fmtTime(p.lib.fim || p.ret)}</span></div>
         <p class="c-cli"><b>${p.cli.cod}</b>${esc(p.cli.nome)}</p>
         <div class="c-nums"><span><b>${p.volumes}</b> vol.</span><span>NF <b>${p.nota}</b></span>${p.ret ? `<span class="c-age">${fmtAge(p.ret)}</span>` : ""}</div>
         ${p.doca ? `<p class="c-doca">Doca ${docasHtml(p)}</p>` : ""}
@@ -1247,7 +1248,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const tr = rows.map((p) => {
       const s = sts.get(p.id), e = embInfo(p);
       return `<tr class="ac-row ${foraPend(p) ? "fora" : ""} ${p.etapa === "fim" ? "fim" : ""}" data-id="${p.id}">
-        <td><span class="ac-id">${p.id}</span>${showRota ? `<small>${destinoTag(p)}</small>` : ""}</td>
+        <td><span class="ac-id">${nP(p.id)}</span>${showRota ? `<small>${destinoTag(p)}</small>` : ""}</td>
         <td class="ac-cli"><b>${p.cli.cod}</b>${esc(p.cli.nome)}</td>
         <td>${esc(p.vendedor)}</td>
         <td class="ac-loc">${esc(p.cli.cidade)}<small>${esc(p.cli.bairro)}</small></td>
@@ -1517,7 +1518,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
           <td><select data-dv="${i}">${grupos.map((g, k) => `<option value="${k}" ${m[i] === k ? "selected" : ""}>Parte ${k + 1}</option>`).join("")}</select></td></tr>`; }).join("");
       $("#dvErro").textContent = validarPartes(p.itens, grupos) || "";
     };
-    openModal(`<h2>Dividir a separação de ${p.id}</h2>
+    openModal(`<h2>Dividir a separação de ${nP(p.id)}</h2>
       <p>${p.itens.length} itens · ${units(p)} un. Cada parte vai para um separador e lê a própria doca. A conferência recebe o pedido inteiro quando todas as partes terminarem.</p>
       <label class="field dv-n"><span>Partes</span><select id="dvN">${[2, 3, 4].filter((x) => x <= p.itens.length).map((x) => `<option value="${x}">${x} partes</option>`).join("")}</select></label>
       <div id="dvResumo" class="dv-resumo"></div>
@@ -1586,7 +1587,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   function openPop(id, el) {
     const p = P(id), r = rotaOf(p.rota), td = hoje(), prox = R.proximoEmbarque(r, td, false), fp = foraPend(p);
     const opt = (d, label) => `<button data-d="${d}" class="${d === p.embarque && !fp ? "sel" : ""}"><b>${label}</b><span>${R.fmtDia(d)}</span></button>`;
-    pop.innerHTML = `<p class="pop-h">${p.id} · ${esc(r.nome)}</p>
+    pop.innerHTML = `<p class="pop-h">${nP(p.id)} · ${esc(r.nome)}</p>
       ${fp ? `<p class="pop-w">Chegou às ${fmtTime(p.chegada)}, depois do corte (${r.corte}). Defina se embarca hoje ou no próximo embarque.</p>`
         : `<p class="pop-s">Chegou às ${fmtTime(p.chegada)} · ${p.embDef ? "data definida pelo coordenador" : "data calculada pela regra da rota"}</p>`}
       ${opt(td, "Hoje")}${opt(prox, fp ? "Confirmar próximo embarque" : "Próximo embarque")}
@@ -1625,7 +1626,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
 
   function askRota(id, then) {
     const p = P(id);
-    openModal(`<h2>Defina a rota de ${p.id}</h2>
+    openModal(`<h2>Defina a rota de ${nP(p.id)}</h2>
       <p><b>${p.cli.cod} · ${esc(p.cli.nome)}</b> (${esc(p.cli.cidade)} · ${esc(p.cli.bairro)}) chegou sem rota. Escolha a rota para liberar a separação — ela fica salva no pedido e define a data de embarque.</p>
       <label class="field"><span>Rota</span><select id="mRota"><option value="">Selecione…</option>${rotaOptions()}</select></label>
       <div class="m-act"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="mOk">Salvar e continuar</button></div>`);
@@ -1657,7 +1658,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     return { txt: s.txt + (s.sub && s.grp !== "fim" ? ` · ${s.sub}` : ""), cls: s.cls === "work" ? "live" : s.cls === "done" ? "" : "wait" };
   }
 
-  const timeline = (h) => `<ol class="timeline">${[...h].sort((a, b) => a.t - b.t).map((x) => `<li><time>${fmtTime(x.t)}</time>${esc(x.txt)}</li>`).join("")}</ol>`;
+  const timeline = (h) => `<ol class="timeline">${[...h].sort((a, b) => a.t - b.t).map((x) => `<li><time>${fmtTime(x.t)}</time>${esc(textoSemPrefixo(x.txt))}</li>`).join("")}</ol>`;
 
   function renderDrawer() {
     if (!openRef) return;
@@ -1711,7 +1712,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const pai = p.parte ? P(p.parte.pai) : p.dividido ? p : null;
     const podeDesfazer = pai && pai.etapa === "sep" && !partesDe(pai).some((q) => q.sep.inicio);
     if (podeDividir || podeDesfazer) {
-      const b = podeDividir ? `<button class="btn ghost" id="drDiv">Dividir separação entre separadores</button>` : `<button class="btn ghost" id="drDesDiv">Desfazer divisão de ${pai.id}</button>`;
+      const b = podeDividir ? `<button class="btn ghost" id="drDiv">Dividir separação entre separadores</button>` : `<button class="btn ghost" id="drDesDiv">Desfazer divisão de ${nP(pai.id)}</button>`;
       actions = actions ? actions.replace("</div></section>", `${b}</div></section>`) : `<section><h4 class="dr-h">Ações</h4><div class="dr-act">${b}</div></section>`;
     }
     // separação em lote, partes e doca de expedição
@@ -1793,7 +1794,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const v = vista(l), isL = live(v, "sep"), loc = locate("sep", l.id), pc = pct(v, "sep");
     const st = l.status === "concluido" ? { txt: `Separado · doca ${docaCod(l.doca)}`, cls: "" } : isL ? { txt: `Separando · ${nameOf(l.sep.resp)}`, cls: "live" }
       : loc && loc.col !== "inbox" ? { txt: `Na fila de ${nameOf(loc.col)} · ${loc.list.indexOf(l.id) + 1}º`, cls: "wait" } : { txt: "Aguardando separador", cls: "wait" };
-    const peds = v.membros.map((p) => `<tr class="click" data-pid="${p.id}"><td><b class="lpos">${l.posicoes[p.id]}</b></td><td><b>${p.id}</b>${p.op && p.prio === "alta" ? `<span class="c-prio">PRIOR.</span>` : ""}<small>${p.op ? "Montagem" : esc(p.cli.nome)}</small></td>
+    const peds = v.membros.map((p) => `<tr class="click" data-pid="${p.id}"><td><b class="lpos">${l.posicoes[p.id]}</b></td><td><b>${nP(p.id)}</b>${p.op && p.prio === "alta" ? `<span class="c-prio">PRIOR.</span>` : ""}<small>${p.op ? "Montagem" : esc(p.cli.nome)}</small></td>
       <td>${p.op ? "—" : destinoTag(p)}</td><td class="r">${p.itens.length}</td><td class="r">${doneU(p, "sep")}/${units(p)}</td></tr>`).join("");
     // paradas: o mesmo produto no mesmo endereço é uma parada só, com a quantidade de cada caixa
     const paradas = montarParadas(v.membros.map((p) => ({ ...p, itens: p.itens.map((i) => ({ ...i, status: i.sep >= i.qtd ? "ok" : "pendente" })) })), l.posicoes, criarComparador(ordemDaDemonstracao()));
@@ -1869,13 +1870,13 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
         <div class="cl-row"><span class="cl-tag"><i></i>Bipando agora · ${OPERADOR}</span><span class="timer" data-since="${c.inicio}">00:00</span></div>
         <div class="cl-row"><span class="big">${pc}%</span><span><b>${cargaPedOk(c)}</b>/${c.pedidos.length} pedidos · <b>${lid}</b>/${vol} volumes</span></div>
         <div class="cl-bar"><i style="width:${pc}%"></i></div>
-        ${cur ? `<div class="now"><span class="gaddr">${cur}</span><p>${esc(P(cur).cli.nome)}<small>${esc(P(cur).cli.cidade)} · ${esc(P(cur).cli.bairro)} · ${c.lidos[cur] || 0}/${P(cur).volumes} vol. carregados</small></p></div>` : ""}
+        ${cur ? `<div class="now"><span class="gaddr">${nP(cur)}</span><p>${esc(P(cur).cli.nome)}<small>${esc(P(cur).cli.cidade)} · ${esc(P(cur).cli.bairro)} · ${c.lidos[cur] || 0}/${P(cur).volumes} vol. carregados</small></p></div>` : ""}
       </div>` : "";
     const rows = c.pedidos.map((id, i) => {
       const p = P(id), v = c.lidos[id] || 0, ok = v >= p.volumes, isNow = c.status === "carregando" && cur === id;
       const dot = ok ? `<span class="sdot ok">${CHECK}</span>` : v > 0 ? `<span class="sdot part" style="--p:${Math.round((v / p.volumes) * 100)}%"></span>` : `<span class="sdot"></span>`;
       return `<tr class="click ${ok ? "ok" : ""} ${isNow ? "now" : ""}" data-pid="${id}">
-        <td>${dot}</td><td class="r">${i + 1}º</td><td><b>${id}</b>${isNow ? `<span class="now-tag">agora</span>` : ""}<small>NF ${p.nota}</small></td>
+        <td>${dot}</td><td class="r">${i + 1}º</td><td><b>${nP(id)}</b>${isNow ? `<span class="now-tag">agora</span>` : ""}<small>NF ${p.nota}</small></td>
         <td>${esc(p.cli.nome)}<small>${esc(p.cli.cidade)} · ${esc(p.cli.bairro)}</small></td><td class="r">${v}/${p.volumes}</td></tr>`;
     }).join("");
     const t = R.tag(c.data, hoje());
@@ -1903,7 +1904,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
           <h4 class="dr-h">Pedidos · ordem de carregamento</h4>
           <table class="dr-items"><thead><tr><th></th><th class="r">#</th><th>Pedido</th><th>Cliente</th><th class="r">Volumes</th></tr></thead><tbody>${rows}</tbody></table>
         </section>
-        ${c.alertas.length ? `<section><h4 class="dr-h">Alertas do bip</h4><ul class="dr-alerts">${c.alertas.map((a) => `<li>${ICON_WARN}<span><time>${fmtTime(a.t)}</time>${esc(a.txt)}</span></li>`).join("")}</ul></section>` : ""}
+        ${c.alertas.length ? `<section><h4 class="dr-h">Alertas do bip</h4><ul class="dr-alerts">${c.alertas.map((a) => `<li>${ICON_WARN}<span><time>${fmtTime(a.t)}</time>${esc(textoSemPrefixo(a.txt))}</span></li>`).join("")}</ul></section>` : ""}
         <section><h4 class="dr-h">Histórico</h4>${timeline(c.hist)}</section>
       </div>`;
     tickTimers();

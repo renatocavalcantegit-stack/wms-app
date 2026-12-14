@@ -5,6 +5,7 @@
 // Quem devolve (v75): quem está com a mercadoria na mão. O que sai da caixa vira entrada pendente no estoque.
 // O que acontece com a mercadoria fica nas regras (compartilhado/regras/ocorrencias.js) e nos dados (js/dados/ocorrencias.js).
 import { esc } from "./js/util.js";
+import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import {
   abrirPedido, registrarOcorrencia, lerOcorrencias, abrirPedidoNoServidor, registrarOcorrenciaNoServidor, lerOcorrenciasDoServidor,
 } from "./js/dados/ocorrencias.js";
@@ -32,7 +33,7 @@ const EFEITO = {
 const EFEITO_CANCELAR = "Cancelar: o pedido é cancelado na hora e ninguém bipa. O que está na caixa vira devolução aguardando entrega: quem está com ela (separador ou conferente) leva ao estoque e marca \"Entregue ao estoque\".";
 
 // coluna "Entrada no estoque": DEV x · entregue por (quem), ou DEV x · aguardando entrega (de quem)
-const textoDaEntrega = (e) => `DEV ${esc(e.numero)}${e.aguardando ? ` <small>· aguardando entrega${e.quem ? ` (${esc(e.quem)})` : ""}</small>`
+const textoDaEntrega = (e) => `DEV ${esc(nP(e.numero))}${e.aguardando ? ` <small>· aguardando entrega${e.quem ? ` (${esc(e.quem)})` : ""}</small>`
   : e.quem ? ` <small>· entregue por ${esc(e.quem)}</small>` : ""}`;
 
 export function telaOcorrencias(setor, { usuario, toast, sess }) {
@@ -115,7 +116,7 @@ function cartaoDoPedido(p) {
   const pode = !p.bloqueio;
   return `<form class="oc-card" data-oc-form>
     <div class="oc-card-top">
-      <div><b class="oc-id">${esc(p.id)}</b> <span class="oc-cli">${esc(p.cliente || "")}</span></div>
+      <div><b class="oc-id">${esc(nP(p.id))}</b> <span class="oc-cli">${esc(p.cliente || "")}</span></div>
       <span class="oc-etapa ${p.etapa}">${ETAPAS_PEDIDO[p.etapa]}${p.reaberto && p.etapa === "aguardando-conferencia" ? " · reaberto" : ""}</span>
     </div>
     ${p.bloqueio ? `<p class="oc-msg err">${esc(p.bloqueio)}</p>` : `<p class="oc-efeito">${EFEITO[p.etapa] || ""}<br>${EFEITO_CANCELAR}</p>`}
@@ -133,7 +134,7 @@ function cartaoDoPedido(p) {
     </div>
     <div class="oc-acoes">
       ${estado.confirmarCancelamento
-        ? `<span class="oc-pergunta">Cancelar o pedido ${esc(p.id)} inteiro?</span>
+        ? `<span class="oc-pergunta">Cancelar o pedido ${esc(nP(p.id))} inteiro?</span>
            <button type="button" class="btn ghost" data-oc-voltar>Voltar</button>
            <button type="button" class="btn danger" data-oc-cancelar-sim>Sim, cancelar o pedido</button>`
         : `<button type="button" class="btn ghost oc-perigo" data-oc-cancelar>Cancelar pedido inteiro</button>
@@ -149,7 +150,7 @@ function historico() {
   <table class="oc-tab oc-hist">
     <thead><tr><th>Quando</th><th>Pedido</th><th>Tipo</th><th>Etapa</th><th>Itens</th><th>Motivo</th><th>Sankhya</th><th>Entrada no estoque</th><th>Quem</th></tr></thead>
     <tbody>${lista.map((o) => `<tr>
-      <td>${hora(o.quando)}</td><td class="mono">${esc(o.pedido)}</td><td>${o.tipo === "cancelamento" ? "Cancelamento" : "Corte"}</td>
+      <td>${hora(o.quando)}</td><td class="mono">${esc(nP(o.pedido))}</td><td>${o.tipo === "cancelamento" ? "Cancelamento" : "Corte"}</td>
       <td>${ETAPAS_PEDIDO[o.etapa] || ""}</td>
       <td>${o.itens.map((i) => `${esc(i.sku)}: ${fq(i.de)}→${fq(i.para)}${i.devolver ? ` (devolver ${fq(i.devolver)})` : ""}`).join("<br>")}</td>
       <td>${MOTIVOS_OCORRENCIA[o.motivo] || ""}</td><td>${esc(o.referencia)}</td>
@@ -185,8 +186,8 @@ function resultado(tipo, o, pedido) {
   const partes = [tipo === "cancelamento" ? "Pedido cancelado" : "Corte registrado"];
   const entregas = o.entregas || (o.entradas || []).map((numero) => ({ numero }));
   const prontas = entregas.filter((e) => !e.aguardando), esperando = entregas.filter((e) => e.aguardando);
-  if (prontas.length) partes.push(`entrada ${prontas.map((e) => `DEV ${e.numero}`).join(", ")} criada para o estoque`);
-  if (esperando.length) partes.push(`devolução ${esperando.map((e) => `DEV ${e.numero}${e.quem ? ` (${e.quem})` : ""}`).join(", ")} aguardando a entrega ao estoque`);
+  if (prontas.length) partes.push(`entrada ${prontas.map((e) => `DEV ${nP(e.numero)}`).join(", ")} criada para o estoque`);
+  if (esperando.length) partes.push(`devolução ${esperando.map((e) => `DEV ${nP(e.numero)}${e.quem ? ` (${e.quem})` : ""}`).join(", ")} aguardando a entrega ao estoque`);
   if (o.avisar?.includes("separador")) partes.push("o separador confirma no coletor");
   if (o.avisar?.includes("conferente")) partes.push("o conferente tira da caixa no posto (F9)");
   if (pedido?.reaberto && pedido.etapa === "aguardando-conferencia" && tipo !== "cancelamento") partes.push("o pedido voltou para a fila de quem conferiu refazer volumes e etiquetas");

@@ -1,6 +1,7 @@
 // Cenários da Separação que atravessam telas: lote com falta, pedido dividido, endereço desativado
 // na web.
 import { test, expect } from "@playwright/test";
+import { numeroDoPedido as nP } from "../compartilhado/regras/numero-pedido.js"; // v102: a tela mostra o pedido sem PV-
 import {
   entrar, estoque, separacao, conferencia, abrirPedidoNoColetor, ler, digitarQuantidade, separarItem, lerDoca, separarPedido,
 } from "./ajuda.js";
@@ -40,8 +41,8 @@ test("lote com falta: cada caixa tem a sua quantidade e cada pedido chega sozinh
     // o coletor pede a caixa A primeiro (não o total da parada); a B fica apagada esperando
     await expect(page.locator(".qty-l")).toHaveText("Caixa A · quantidade");
     await expect(page.locator("#qtyReq")).toHaveText(String(p.linhas[0].qtd));
-    await expect(page.locator("#loteBox .caixa.atual")).toContainText(p.linhas[0].pedido);
-    await expect(page.locator("#loteBox .caixa.espera")).toContainText(p.linhas[1].pedido);
+    await expect(page.locator("#loteBox .caixa.atual")).toContainText(nP(p.linhas[0].pedido));
+    await expect(page.locator("#loteBox .caixa.espera")).toContainText(nP(p.linhas[1].pedido));
     // caixa A: achou 2 a menos → falta só nela
     await digitarQuantidade(page, p.linhas[0].qtd - 2);
     await expect(page.locator("#sheetShort")).toBeVisible();

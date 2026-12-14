@@ -12,6 +12,7 @@
 // estão em compartilhado/regras/fila-do-separador.js. Os dados vêm de js/dados/quadro.js.
 // Ainda NÃO estão aqui (seguem só na demonstração): dividir pedido, sugerir lotes e a distribuição inteligente.
 import { esc as escapar } from "./js/util.js";
+import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { marcaDaObservacao, secaoDaObservacao } from "./js/ui-observacao.js";
 import { temServidor } from "./js/sessao.js";
 import { buscarQuadro, moverNoQuadro, definirRota, criarLote, desfazerLote, buscarPedido, ouvirQuadro } from "./js/dados/quadro.js";
@@ -128,11 +129,11 @@ function card(u, { col, pos = "", primeiro = false }) {
     + (u.ehLote ? `<span class="c-lote">LOTE</span>` : "") + (p.pedido_pai ? `<span class="c-parte">PARTE ${p.parte_numero}/${p.partes_total}</span>` : "")
     + (MONT() && p.prioridade === "alta" ? `<span class="c-prio">PRIORIDADE</span>` : "") + (pos ? `<span class="c-pos">${pos}</span>` : "")
     // v95: o acréscimo mostra de qual pedido é; o pedido que mudou no Sankhya depois de começado ganha o alerta
-    + (!u.ehLote && p.acrescimo_de ? `<span class="c-acrescimo">ACRÉSCIMO de ${esc(p.acrescimo_de)}</span>` : "")
+    + (!u.ehLote && p.acrescimo_de ? `<span class="c-acrescimo">ACRÉSCIMO de ${esc(nP(p.acrescimo_de))}</span>` : "")
     + (u.pedidos.some((x) => x.tem_aviso_sankhya) ? `<span class="c-sankhya" title="Mudou no Sankhya depois de começado">MUDOU NO SANKHYA</span>` : "");
-  const titulo = u.ehLote ? `${esc(u.id)} · ${u.pedidos.length} pedidos` : esc(p.pedido_pai ? `${p.pedido_pai} · ${p.parte_numero}/${p.partes_total}` : p.id);
+  const titulo = u.ehLote ? `${esc(u.id)} · ${u.pedidos.length} pedidos` : esc(p.pedido_pai ? `${nP(p.pedido_pai)} · ${p.parte_numero}/${p.partes_total}` : nP(p.id));
   const corpo = u.ehLote
-    ? `<div class="c-peds">${u.pedidos.map((x) => `<span><b class="lpos">${esc(x.posicao_lote)}</b>${esc(x.id)}</span>`).join("")}</div>`
+    ? `<div class="c-peds">${u.pedidos.map((x) => `<span><b class="lpos">${esc(x.posicao_lote)}</b>${esc(nP(x.id))}</span>`).join("")}</div>`
     : `<p class="c-cli">${esc(p.cliente)}</p><p class="c-vend">${esc(p.cidade)}</p>`;
   let vivoHtml = "";
   if (vivo) {
@@ -261,7 +262,7 @@ async function mover(unidade, para, ordem) {
 // pedido sem rota solto num separador: primeiro a rota (fica salva no pedido), depois a fila
 function pedirRota(pedidos, depois) {
   const p = pedidos.find(semRota);
-  abrirJanela(`<h2>Defina a rota de ${esc(p.id)}</h2>
+  abrirJanela(`<h2>Defina a rota de ${esc(nP(p.id))}</h2>
     <p><b>${esc(p.cliente)}</b> (${esc(p.cidade)}) chegou sem rota. Escolha a rota para liberar a separação.</p>
     <label class="field"><span>Rota</span><select id="gqRota"><option value="">Selecione…</option>${ROTAS.map((r) => `<option value="${r.id}">${esc(r.nome)}</option>`).join("")}</select></label>
     <div class="m-act"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="gqRotaOk">Salvar e continuar</button></div>`);
@@ -377,9 +378,9 @@ function htmlDoPedido(p) {
       <div class="dr-f"><small>Carga</small><b>—</b><span>ainda não faturado</span></div>`}`;
   const extras = [
     p.nunota ? `<div class="dr-f"><small>Sankhya</small><b>NUNOTA ${p.nunota}${p.top ? ` · TOP ${p.top}` : ""}</b><span>${p.dtneg ? `negociação ${diaDe(p.dtneg)}` : ""}${p.dtneg && p.dtmov ? " · " : ""}${p.dtmov ? `movimento ${diaDe(p.dtmov)}` : ""}</span></div>` : "",
-    p.acrescimo_de ? `<div class="dr-f"><small>Acréscimo</small><b><a href="#" data-gqgoto="${esc(p.acrescimo_de)}">${esc(p.acrescimo_de)}</a></b><span>pedido original</span></div>` : "",
+    p.acrescimo_de ? `<div class="dr-f"><small>Acréscimo</small><b><a href="#" data-gqgoto="${esc(p.acrescimo_de)}">${esc(nP(p.acrescimo_de))}</a></b><span>pedido original</span></div>` : "",
     p.lote ? `<div class="dr-f"><small>Lote</small><b><a href="#" data-gqgoto="${esc(p.lote)}">${esc(p.lote)}</a> · caixa ${esc(p.posicao_lote)}</b><span>${estado.quadro.pedidos.filter((x) => x.lote === p.lote).length || "—"} pedidos numa viagem</span></div>` : "",
-    p.pedido_pai ? `<div class="dr-f"><small>Pedido dividido</small><b>Parte ${p.parte_numero} de ${p.partes_total} · ${esc(p.pedido_pai)}</b><span>${esc(p.parte_ruas || "")}</span></div>` : "",
+    p.pedido_pai ? `<div class="dr-f"><small>Pedido dividido</small><b>Parte ${p.parte_numero} de ${p.partes_total} · ${esc(nP(p.pedido_pai))}</b><span>${esc(p.parte_ruas || "")}</span></div>` : "",
     p.doca ? `<div class="dr-f"><small>Doca de expedição</small><b class="dr-docas"><span class="dchip">${esc(p.doca)}</span></b><span>lida pelo separador ao terminar</span></div>` : "",
   ].join("");
   const aoVivo = vivo ? `<div class="dr-live">
@@ -396,7 +397,7 @@ function htmlDoPedido(p) {
       <td class="r">${i.qtd}</td><td class="r">${i.status === "pendente" && !i.qtd_separada ? 0 : i.qtd_separada}</td></tr>`).join("");
   return `
     <header class="dr-head">
-      <div><p class="dr-k">${p.pedido_pai ? "Parte de pedido dividido" : MONT() ? (p.top === 1224 ? "Produção avulsa" : "Remessa de produção") : p.acrescimo_de ? `Acréscimo de ${esc(p.acrescimo_de)}` : "Pedido"}</p><h2>${esc(p.id)}</h2></div>
+      <div><p class="dr-k">${p.pedido_pai ? "Parte de pedido dividido" : MONT() ? (p.top === 1224 ? "Produção avulsa" : "Remessa de produção") : p.acrescimo_de ? `Acréscimo de ${esc(nP(p.acrescimo_de))}` : "Pedido"}</p><h2>${esc(nP(p.id))}</h2></div>
       <span class="stage ${etapa.cls}">${esc(etapa.txt)}</span>
       <button class="dr-x" data-gqfechar="1" aria-label="Fechar">×</button>
     </header>

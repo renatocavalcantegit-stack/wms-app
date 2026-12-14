@@ -138,14 +138,14 @@ test("cancelado com o separador no meio: o coletor pede a entrega e ela fica reg
   await gestorCancela("PV-10423");
   expect(await situacao("PV-10423")).toEqual([{ origem: "separador", status: "a_entregar", responsavel: "separador", entregue_por: null }]);
   // o histórico da Gestão mostra "aguardando entrega" e se atualiza sozinho quando ele entrega
-  const linha = g.locator(".oc-hist tr", { hasText: "PV-10423" });
+  const linha = g.locator(".oc-hist tr", { hasText: "10423" });
   await expect(linha).toContainText("aguardando entrega", { timeout: 20_000 });
   // o coletor confere o pedido aberto a cada 15 s
   await expect(ana.locator("#sgOk")).toHaveText("Entregue ao estoque", { timeout: 25_000 });
   await ana.locator("#sgOk").click();
   await expect(ana.locator("#toast")).toContainText("Entrega registrada");
   await expect.poll(() => situacao("PV-10423")).toEqual([{ origem: "separador", status: "pendente", responsavel: "separador", entregue_por: "separador" }]);
-  await expect(linha).toContainText("DEV PV-10423", { timeout: 20_000 });
+  await expect(linha).toContainText("DEV 10423", { timeout: 20_000 });
   await expect(linha).not.toContainText("aguardando entrega", { timeout: 20_000 });
 });
 

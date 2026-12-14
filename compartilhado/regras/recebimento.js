@@ -3,6 +3,7 @@
 // põe o saldo na doca e gera os volumes. O armazenamento leva o saldo da doca para um endereço.
 // Os três status da nota (conferência, divergência e armazenamento) são independentes.
 import { MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "./enderecos.js";
+import { numeroDoPedido } from "./numero-pedido.js";
 import { lerQuantidade, quantidadePositiva, arredondarQtd, somarQtd, formatarQtd, MSG_QUANTIDADE } from "./quantidade.js";
 
 export const MSG_NOTA_FINALIZADA = "NOTA FINALIZADA. NÃO RECEBE NOVAS CONFERÊNCIAS.";
@@ -78,11 +79,11 @@ export function validarDoca(endereco, nota = null) {
 // ENTRADA PENDENTE, que o estoquista confere e armazena como uma nota. O "número" é o do pedido.
 export const TIPO_DEVOLUCAO = "Devolução";
 export const ehDevolucao = (nota) => nota?.tipo === TIPO_DEVOLUCAO;
-// como a nota aparece nas telas: "NF 48230" ou "DEV PV-10421"
+// como a nota aparece nas telas: "NF 48230" ou "DEV 10421" (v102: o número do pedido sem PV-)
 // v87: a carga aparece pelo número dela ("C-12")
 // v95: a nota de produção (TOP 1901 do Sankhya) vira "PROD <número>"
 export const rotuloDaNota = (nota) => (nota?.tipo === "Carga" ? nota.numero
-  : `${ehDevolucao(nota) ? "DEV" : nota?.tipo === "Produção" ? "PROD" : "NF"} ${nota.numero}`);
+  : ehDevolucao(nota) ? `DEV ${numeroDoPedido(nota.numero)}` : `${nota?.tipo === "Produção" ? "PROD" : "NF"} ${nota.numero}`);
 // número da entrada: o do pedido; a segunda devolução do mesmo pedido ganha "-2", e assim por diante
 export function numeroDaDevolucao(notas, pedido) {
   const ja = notas.filter((n) => ehDevolucao(n) && (n.numero === pedido || n.numero.startsWith(`${pedido}-`))).length;

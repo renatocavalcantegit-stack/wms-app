@@ -6,6 +6,7 @@
 // (js/dados/painel.js) e atualiza sozinha quando o canal de tempo real avisa. As decisões (sem contato,
 // ordem da lista, progresso) ficam em compartilhado/regras/painel.js.
 import { esc as escapar } from "./js/util.js";
+import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { temServidor } from "./js/sessao.js";
 import { buscarPainel, marcarVista, ouvirTempoReal } from "./js/dados/painel.js";
 import { separadoresDoPainel, progressoDoPedido, haQuantoTempo, resumoDoPainel } from "./compartilhado/regras/painel.js";
@@ -160,7 +161,7 @@ function linhaPedido(p, nomeDe) {
   const quando = p.status === "concluido" ? `concluído ${hora(p.fim)} · doca ${esc(p.doca)}`
     : p.status === "andamento" ? `desde ${hora(p.inicio)}` : esc(p.cidade);
   return `<div class="vivo-ped" data-status="${p.status}">
-    <div class="vivo-ped-top"><b>${esc(p.id)}</b><span>${esc(p.cliente)}</span>${tags}</div>
+    <div class="vivo-ped-top"><b>${esc(nP(p.id))}</b><span>${esc(p.cliente)}</span>${tags}</div>
     <div class="vivo-ped-meio">
       <span class="vivo-barra"><i style="width:${pct}%"></i></span>
       <small>${p.itens_feitos}/${p.itens} itens</small>

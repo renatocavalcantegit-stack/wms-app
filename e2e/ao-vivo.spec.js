@@ -50,7 +50,7 @@ test("a Gestão acompanha o coletor ao vivo e o coordenador marca o conflito com
   await expect(gestao.locator("#simBtn span")).toHaveText("Simulação");
   await gestao.locator("#tabVivo").click();
   await expect(gestao.locator(".vivo-wrap h1")).toHaveText("Separação ao vivo");
-  const linhaDoPedido = gestao.locator(".vivo-ped", { hasText: "PV-10421" });
+  const linhaDoPedido = gestao.locator(".vivo-ped", { hasText: "10421" });
   await expect(linhaDoPedido).toHaveAttribute("data-status", "pendente");
 
   // separador: noutro navegador (outro aparelho), entra no coletor e começa o PV-10421
@@ -64,7 +64,7 @@ test("a Gestão acompanha o coletor ao vivo e o coordenador marca o conflito com
   await expect(linhaDoPedido).toContainText(sep.nome);
   const linhaDoSeparador = gestao.locator(".vivo-sep", { hasText: sep.nome });
   await expect(linhaDoSeparador).toHaveAttribute("data-situacao", "separando");
-  await expect(linhaDoSeparador).toContainText("PV-10421");
+  await expect(linhaDoSeparador).toContainText("10421");
 
   // separa o primeiro item: o progresso anda na Gestão
   const pedido = (await separacao(coletor)).find((o) => o.id === "PV-10421");
@@ -84,7 +84,7 @@ test("a Gestão acompanha o coletor ao vivo e o coordenador marca o conflito com
 
   // aparece em "Não aplicadas" e no número vermelho da aba
   const naoAplicada = gestao.locator(".vivo-nao-linha", { hasText: "Segundo Separador" });
-  await expect(naoAplicada).toContainText("PV-10421");
+  await expect(naoAplicada).toContainText("10421");
   await expect(naoAplicada).toContainText("JÁ ESTÁ COM");
   await expect(gestao.locator("#tbVivo")).toHaveText("1");
 

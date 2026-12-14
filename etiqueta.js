@@ -1,6 +1,7 @@
 // Etiqueta de volume 80x60 mm com QR (layout inspirado em etiquetas de marketplace)
 // v51: o endereço de entrega ganhou destaque (cidade · UF, bairro, rua + número) e a faixa de baixo mostra o nome da rota.
 import { ascii, qrText, enderecoDaEtiqueta } from "./compartilhado/regras/etiqueta-volume.js";
+import { numeroDoPedido } from "./compartilhado/regras/numero-pedido.js";
 import { cadastroDoCliente, nomeDaRota } from "./js/dados/clientes.js";
 
 export const Etiqueta = (() => {
@@ -38,7 +39,7 @@ export const Etiqueta = (() => {
         ${qrSvg(qrText(o, v, n))}
         <div class="lb-info">
           <span class="lb-k">PEDIDO</span>
-          <b class="lb-id">${o.id}</b>
+          <b class="lb-id">${numeroDoPedido(o.id)}</b>
           <span class="lb-k">DESTINATÁRIO</span>
           <b class="lb-cli">${esc(o.cliente)}</b>
           <div class="lb-end">

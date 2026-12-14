@@ -1,5 +1,6 @@
 // Pedido aguardando (o cliente retira na empresa) e distribuição inteligente, na Gestão de demonstração.
 import { test, expect } from "@playwright/test";
+import { numeroDoPedido as nP } from "../compartilhado/regras/numero-pedido.js"; // v102: a tela mostra o pedido sem PV-
 import { entrar } from "./ajuda.js";
 
 test.beforeEach(async ({ page }) => {
@@ -37,7 +38,7 @@ test("aguardando: depois do faturamento fica aguardando retirada, e o Acompanham
   await expect(ret.locator(".count")).toHaveText("2");
   const id = await ret.locator(".card").first().getAttribute("data-id");
   await ret.locator(`[data-retirar="${id}"]`).click();
-  await expect(page.locator("#toast")).toContainText(`${id} retirado pelo cliente`);
+  await expect(page.locator("#toast")).toContainText(`${nP(id)} retirado pelo cliente`);
   await expect(ret.locator(".count")).toHaveText("1");
 
   await page.locator('.gx-tab[data-board="rota"]').click();

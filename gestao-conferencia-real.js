@@ -12,6 +12,7 @@
 // As travas valem no servidor (server/src/consultas/quadro-conferencia.js), com a regra pura
 // compartilhado/regras/fila-do-conferente.js. Os dados vêm de js/dados/quadro.js.
 import { esc as escapar } from "./js/util.js";
+import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { marcaDaObservacao, secaoDaObservacao } from "./js/ui-observacao.js";
 import { temObservacao } from "./compartilhado/regras/observacao.js";
 import { temServidor } from "./js/sessao.js";
@@ -154,7 +155,7 @@ function card(c, { col, pos = "", primeiro = false }) {
   const docas = docasHtml(c);
   return `<article class="${cls}" draggable="${!vivo}" data-id="${esc(c.pedido)}" style="--rc:${MONT() ? "var(--ink)" : corDe(c) || "var(--red-brand)"}">
     <div class="c-top">${topo}</div>
-    <div class="c-main"><p class="c-id">${esc(c.pedido)}</p>${MONT() ? `<span class="c-age">chegou ${hora(c.chegada)}</span>` : ""}</div>
+    <div class="c-main"><p class="c-id">${esc(nP(c.pedido))}</p>${MONT() ? `<span class="c-age">chegou ${hora(c.chegada)}</span>` : ""}</div>
     ${MONT() ? "" : `<p class="c-cli">${esc(c.cliente)}</p><p class="c-vend">${esc(c.cidade)}</p>`}
     <div class="c-nums"><span><b>${a.itens}</b> SKUs</span><span><b>${numero(a.unidades)}</b> un.</span>${idade}</div>
     ${!vivo && c.separador_nome ? `<p class="c-from">Separado por ${esc(c.separador_nome)}</p>` : ""}
@@ -229,7 +230,7 @@ function colunaDoConferente(conf, fila, n) {
 function colunaDosEntregues(entregues) {
   const cards = entregues.map((c) => `<article class="card cc fin" draggable="false" data-id="${esc(c.pedido)}">
       <span class="cc-pos">${CHECK}</span>
-      <span class="cc-id">${esc(c.pedido)}${c.prioridade === "alta" ? `<span class="c-prio">PRIOR.</span>` : ""}</span><span class="cc-vol">${c.fim ? hora(c.fim) : ""}</span>
+      <span class="cc-id">${esc(nP(c.pedido))}${c.prioridade === "alta" ? `<span class="c-prio">PRIOR.</span>` : ""}</span><span class="cc-vol">${c.fim ? hora(c.fim) : ""}</span>
       <span class="cc-sub">${c.status === "dispensada" ? `<em class="skip">Sem conferência</em>` : `Conferido por ${esc(c.conferente_nome || "—")}`} · sep. ${esc(c.separador_nome || "—")}</span>
     </article>`).join("");
   return `<section class="col done-col">
@@ -400,7 +401,7 @@ function htmlDoPedido(c) {
   }).join("");
   return `
     <header class="dr-head">
-      <div><p class="dr-k">${MONT() ? "Pedido de montagem" : "Pedido"}</p><h2>${esc(c.pedido)}</h2></div>
+      <div><p class="dr-k">${MONT() ? "Pedido de montagem" : "Pedido"}</p><h2>${esc(nP(c.pedido))}</h2></div>
       <span class="stage ${etapa.cls}">${esc(etapa.txt)}</span>
       <button class="dr-x" data-gcfechar="1" aria-label="Fechar">×</button>
     </header>

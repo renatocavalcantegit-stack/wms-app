@@ -25,7 +25,7 @@ test("montar: pelo menos 2 notas de compra, em aberto, sem conferência e fora d
   assert.equal(validarCarga([n1, n2], [conf(2, "PN", 1)]), "NF 48202: NOTA JÁ TEM CONFERÊNCIA.");
   assert.equal(validarCarga([n1, { ...n2, finalizada: true }], []), "NF 48202: NOTA JÁ FINALIZADA.");
   assert.equal(validarCarga([n1, { ...n2, carga: 7 }], []), "NF 48202: JÁ ESTÁ NA CARGA C-7.");
-  assert.equal(validarCarga([n1, { ...n2, tipo: "Devolução", numero: "PV-1" }], []), "DEV PV-1: DEVOLUÇÃO NÃO ENTRA EM CARGA.");
+  assert.equal(validarCarga([n1, { ...n2, tipo: "Devolução", numero: "PV-1" }], []), "DEV 1: DEVOLUÇÃO NÃO ENTRA EM CARGA.");
   assert.equal(validarCarga([n1, null], []), "NOTA NÃO ENCONTRADA.");
 });
 
