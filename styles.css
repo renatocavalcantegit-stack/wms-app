@@ -85,14 +85,29 @@ input { font: inherit; color: inherit; }
 .login-logo > img:first-child { width: 84px; height: 84px; border-radius: 20px; }
 .login-logo > img + img { height: 44px; width: auto; margin-top: 10px; }
 .login-logo small { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.login-logo { margin-bottom: 36px; }
 .appbar-logo, .sx-logo, .gx-logo, .pos-logo { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: none; }
 .appbar-logo img, .sx-logo img, .gx-logo img, .pos-logo img { display: block; height: 22px; width: auto; }
 .appbar-logo small, .sx-logo small, .gx-logo small, .pos-logo small { font-size: 9.5px; font-weight: 600; color: var(--ink-3); letter-spacing: .2px; line-height: 1; white-space: nowrap; }
-.login-tag {
-  display: inline-block; margin: 18px 0 40px; padding: 6px 14px; border-radius: 99px;
-  background: var(--coral-soft); color: var(--ink); font-weight: 700; font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase;
-}
 .login-form { display: flex; flex-direction: column; gap: 16px; }
+/* v97: rodapé do login no coletor (aparelho, servidor, versão). O painel da marca e o título "Entrar" são do computador. */
+.login-marca, .login-titulo { display: none; }
+.login-rodape { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-3); }
+.login-estado { margin: 0; }
+.login-estado[data-tipo="ok"]::before, .login-estado[data-tipo="sem-rede"]::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--ok); }
+.login-estado[data-tipo="sem-rede"]::before { background: var(--warn); }
+/* v97: no computador (tela larga), painel escuro da marca à esquerda e o formulário à direita */
+@media (min-width: 900px) {
+  .view.login { max-width: none; margin: 0; flex-direction: row; padding: 0; }
+  .login-marca { display: flex; flex-direction: column; flex: 1; background: var(--ink); padding: 48px 56px; }
+  .login-marca img { height: 52px; width: auto; align-self: flex-start; }
+  .login-marca small { margin-top: 10px; font-size: 14px; font-weight: 600; color: #B4B2A9; }
+  .login-marca .login-estado { margin-top: auto; font-size: 13px; color: #B4B2A9; }
+  .login-box { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 48px; text-align: left; }
+  .login-titulo { display: block; width: 100%; max-width: 380px; margin: 0 0 24px; font-size: 26px; font-weight: 700; }
+  .login-form { width: 100%; max-width: 380px; }
+  .login-logo, .login-rodape { display: none; }
+}
 .login-foot { margin-top: 28px; font-size: 12px; color: var(--ink-3); text-align: center; }
 
 /* ---------- appbar / home ---------- */
@@ -265,14 +280,6 @@ a.btn { text-decoration: none; }
 
 /* ===================== login por perfil ===================== */
 .login-err { margin: -4px 0 0; color: var(--red); font-size: 13px; font-weight: 600; }
-.quick { margin-top: 28px; }
-.quick-t { margin: 0 0 10px; font-size: 12px; color: var(--ink-3); font-weight: 600; }
-.quick-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.quick-list button { border: 1.5px solid var(--line-field); border-radius: 12px; padding: 10px 6px; display: flex; flex-direction: column; gap: 2px; background: var(--bg); transition: border-color .15s; }
-.quick-list button:active, .quick-list button:hover { border-color: var(--ink); }
-.quick-list b { font-size: 13px; }
-.quick-list small { font-size: 11px; color: var(--ink-3); }
-.quick-list button:last-child:nth-child(odd) { grid-column: span 2; }
 
 /* ===================== setor (Expedição / Montagem) ===================== */
 .sx { justify-content: center; padding: calc(28px + var(--safe-t)) 22px calc(28px + var(--safe-b)); background: var(--card); }

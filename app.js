@@ -6,7 +6,7 @@
 // Em cada item (ou parada do lote): CONFIRMA O ENDEREÇO (QR ou ID digitado), BIPA O PRODUTO uma vez e DIGITA A QUANTIDADE.
 // Assim o sistema sabe que ele está na prateleira certa com o produto certo, e a falta "endereço vazio" é confiável.
 // As regras ficam em compartilhado/regras/separacao.js.
-import { USERS, PERFIS, SETORES, session, login, logout, setSetor, homeDaSessao, operacaoDaSessao, temServidor, loginNoServidor } from "./js/sessao.js";
+import { PERFIS, SETORES, session, login, logout, setSetor, homeDaSessao, operacaoDaSessao, temServidor, loginNoServidor, ehColetor } from "./js/sessao.js";
 import { enfileirar, acoesPendentes, totalPendente, lerEstadoDaSincronizacao, gravarEstadoDaSincronizacao, aoMudarFila } from "./js/dados/fila.js";
 import { iniciarSincronizacao } from "./js/sincronizacao.js";
 import { sairDoAparelho } from "./js/sair.js";
@@ -188,12 +188,21 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     renderSinc(); pedirEnvio();
     goHome();
   });
-  $("#loginQuick").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-login]"); if (!b) return;
-    const u = USERS.find((x) => x.login === b.dataset.login);
-    $("#loginName").value = u.login; $("#loginPin").value = u.pin;
-    $("#loginErr").hidden = true;
-  });
+  // v97: o rodapé do login diz que aparelho é este, se o servidor responde e a versão (a mesma do ?v= do styles.css)
+  async function mostrarEstadoDoLogin() {
+    const versao = (document.querySelector('link[href*="styles.css"]')?.href.match(/v=(\d+)/) || [])[1];
+    const v = versao ? ` · v${versao}` : "";
+    $("#loginAparelho").textContent = ehColetor() ? "Coletor" : "Computador";
+    let tipo = "demo", texto = "Demonstração" + v;
+    if (await temServidor()) {
+      const ok = await fetch("/api/saude", { cache: "no-store" }).then((r) => r.ok, () => false);
+      tipo = ok ? "ok" : "sem-rede";
+      texto = (ok ? "Servidor conectado" : "Sem conexão com o servidor") + v;
+    }
+    $$(".login-estado").forEach((el) => { el.dataset.tipo = tipo; el.textContent = texto; });
+  }
+  mostrarEstadoDoLogin();
+  addEventListener("online", mostrarEstadoDoLogin); addEventListener("offline", mostrarEstadoDoLogin);
 
   // cada perfil vai direto para a sua tela. v96: quem separa (o separador, ou o conferente que entrou num coletor)
   // fica aqui; quem confere (o conferente, ou o separador que entrou no computador do posto) vai para a Conferência.

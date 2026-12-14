@@ -15,19 +15,25 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=96">
+  <link rel="stylesheet" href="styles.css?v=97">
 </head>
 <body>
 
   <!-- ===== LOGIN ===== -->
   <section id="viewLogin" class="view login" hidden>
+    <!-- v97: no computador, a marca fica num painel escuro à esquerda (só aparece em tela larga) -->
+    <aside class="login-marca" aria-hidden="true">
+      <img src="assets/logo-doteo-claro.svg" alt="">
+      <small>Beach Bike Atacado</small>
+      <p class="login-estado"></p>
+    </aside>
     <div class="login-box">
       <div class="login-logo"><img src="assets/icon.svg" alt=""><img src="assets/logo-doteo.svg" alt="doteo."><small>Beach Bike Atacado</small></div>
-      <p class="login-tag">WMS · Operação</p>
+      <h1 class="login-titulo">Entrar</h1>
       <form id="loginForm" class="login-form">
         <label class="field">
           <span>Usuário</span>
-          <input id="loginName" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Ex.: separador" required maxlength="30">
+          <input id="loginName" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="30">
         </label>
         <label class="field">
           <span>PIN</span>
@@ -36,19 +42,8 @@
         <p id="loginErr" class="login-err" hidden>Usuário ou PIN inválido</p>
         <button class="btn primary block" type="submit">Entrar</button>
       </form>
-      <div class="quick">
-        <p class="quick-t">Acesso rápido · usuários de demonstração</p>
-        <div id="loginQuick" class="quick-list">
-          <button type="button" data-login="separador"><b>Separador</b><small>Separação</small></button>
-          <button type="button" data-login="conferente"><b>Conferente</b><small>Conferência</small></button>
-          <button type="button" data-login="embarque"><b>Embarque</b><small>Embarque</small></button>
-          <button type="button" data-login="coordenador"><b>Coordenador</b><small>Gestão de Expedição (web)</small></button>
-          <button type="button" data-login="montagem"><b>Coord. Montagem</b><small>Gestão de Montagem (web)</small></button>
-          <button type="button" data-login="estoquista"><b>Estoquista</b><small>Recebimento e estoque</small></button>
-          <button type="button" data-login="gestorestoque"><b>Gestor de estoque</b><small>Gestão de Estoque (web)</small></button>
-        </div>
-      </div>
-      <p class="login-foot">MVP experimental · dados de demonstração</p>
+      <!-- v97: rodapé do coletor: que aparelho é este, se o servidor responde e a versão -->
+      <div class="login-rodape"><span id="loginAparelho"></span><span class="login-estado"></span></div>
     </div>
   </section>
 
@@ -503,6 +498,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=96"></script>
+  <script type="module" src="app.js?v=97"></script>
 </body>
 </html>
