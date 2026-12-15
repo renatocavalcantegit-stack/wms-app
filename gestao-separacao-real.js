@@ -19,6 +19,7 @@ import { buscarQuadro, moverNoQuadro, definirRota, criarLote, desfazerLote, busc
 import { unidadesDoQuadro, colunasDoQuadro, situacaoNoQuadro, andamentoDoItem } from "./compartilhado/regras/fila-do-separador.js";
 import { precisaDeRota, AGUARDANDO } from "./compartilhado/regras/aguardando.js";
 import { ROTAS, rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
+import { filtrarCaixa } from "./compartilhado/regras/filtros-da-caixa.js";
 import { MAX_PEDIDOS_LOTE, montarParadas } from "./compartilhado/regras/separacao.js";
 import { criarComparador } from "./compartilhado/regras/ordem-separacao.js";
 import { lerOrdemNoServidor } from "./js/dados/ordem-separacao.js";
@@ -161,16 +162,13 @@ function card(u, { col, pos = "", primeiro = false }) {
 }
 
 function colunaDaCaixa(caixa) {
-  const conta = (fn) => caixa.filter(fn).length;
-  const ehSemRota = (u) => u.pedidos.some(semRota), ehAg = (u) => u.pedidos.every((p) => p.aguardando);
-  if (estado.filtro === "semrota" && !conta(ehSemRota)) estado.filtro = "todos";
-  if (estado.filtro === "aguardando" && !conta(ehAg)) estado.filtro = "todos";
-  const lista = estado.filtro === "semrota" ? caixa.filter(ehSemRota) : estado.filtro === "aguardando" ? caixa.filter(ehAg) : caixa;
-  const chip = (id, rotulo, n, extra = "", estilo = "") =>
-    `<button class="gchip ${extra} ${estado.filtro === id ? "active" : ""}" data-gqfiltro="${id}" ${estilo}>${rotulo} <b>${n}</b></button>`;
-  const chips = chip("todos", "Todos", caixa.length)
-    + (MONT() ? "" : chip("semrota", "Sem rota", conta(ehSemRota), "red")
-      + (conta(ehAg) ? chip("aguardando", `<i></i>${AGUARDANDO.nome}`, conta(ehAg), "", `style="--rc:${AGUARDANDO.cor}"`) : ""));
+  // v109: os filtros da demonstração (Sem rota, Fora do horário, Hoje, Aguardando) e um por rota, como no Faturamento.
+  // Montagem não tem rota: só "Todos".
+  const f = MONT() ? { filtro: "todos", lista: caixa, chips: [{ id: "todos", rotulo: "Todos", n: caixa.length }] }
+    : filtrarCaixa(caixa, estado.filtro, { agora: agora(), semRota });
+  estado.filtro = f.filtro;
+  const lista = f.lista;
+  const chips = f.chips.map((c) => `<button class="gchip ${c.vermelho ? "red" : ""} ${f.filtro === c.id ? "active" : ""}" data-gqfiltro="${esc(c.id)}" ${c.cor ? `style="--rc:${c.cor}"` : ""}>${c.cor ? "<i></i>" : ""}${esc(c.rotulo)} <b>${c.n}</b></button>`).join("");
   const marcados = [...estado.marcados].map(pedidoDe).filter(Boolean);
   const barra = marcados.length
     ? `<div class="lib-bar"><p><span>${marcados.length} marcado(s) · ${numero(marcados.reduce((t, p) => t + p.unidades, 0))} un.</span><button class="x" data-gqlimpar="1">Limpar</button></p><div><button data-gqagrupar="1">Agrupar em lote</button></div></div>`

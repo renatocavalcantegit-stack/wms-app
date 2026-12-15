@@ -21,6 +21,7 @@ import { situacaoNoQuadro } from "./compartilhado/regras/fila-do-separador.js";
 import { FINALIZADA } from "./compartilhado/regras/fila-do-conferente.js";
 import { AGUARDANDO, ehPrioridade } from "./compartilhado/regras/aguardando.js";
 import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
+import { filtrarCaixa } from "./compartilhado/regras/filtros-da-caixa.js";
 
 const esc = (s) => escapar(s ?? "");
 const RESERVA_MS = 60_000;
@@ -170,15 +171,21 @@ function card(c, { col, pos = "", primeiro = false }) {
 
 function colunaDaCaixa(caixa) {
   const conta = (fn) => caixa.filter(fn).length;
-  const ehAg = (c) => c.aguardando, ehPrio = (c) => prio(c);
-  if (estado.filtro === "aguardando" && !conta(ehAg)) estado.filtro = "todos";
-  if (estado.filtro === "prio" && !conta(ehPrio)) estado.filtro = "todos";
-  const lista = estado.filtro === "aguardando" ? caixa.filter(ehAg) : estado.filtro === "prio" ? caixa.filter(ehPrio) : caixa;
-  const chip = (id, rotulo, n, extra = "", estilo = "") =>
-    `<button class="gchip ${extra} ${estado.filtro === id ? "active" : ""}" data-gcfiltro="${id}" ${estilo}>${rotulo} <b>${n}</b></button>`;
-  const chips = chip("todos", "Todos", caixa.length)
-    + (MONT() ? chip("prio", "Prioridade", conta(ehPrio))
-      : conta(ehAg) ? chip("aguardando", `<i></i>${AGUARDANDO.nome}`, conta(ehAg), "", `style="--rc:${AGUARDANDO.cor}"`) : "");
+  const ehPrio = (c) => prio(c);
+  // v109: Expedição com os filtros da demonstração (Fora do horário, Hoje, Aguardando) e um por rota, como no Faturamento;
+  // a Montagem continua com Prioridade
+  let f;
+  if (MONT()) {
+    if (estado.filtro !== "prio" || !conta(ehPrio)) estado.filtro = "todos";
+    f = { filtro: estado.filtro, lista: estado.filtro === "prio" ? caixa.filter(ehPrio) : caixa,
+      chips: [{ id: "todos", rotulo: "Todos", n: caixa.length }, { id: "prio", rotulo: "Prioridade", n: conta(ehPrio) }] };
+  } else {
+    const r = filtrarCaixa(caixa.map((c) => ({ c, pedidos: [c] })), estado.filtro, { agora: agora() });
+    f = { filtro: r.filtro, lista: r.lista.map((u) => u.c), chips: r.chips };
+  }
+  estado.filtro = f.filtro;
+  const lista = f.lista;
+  const chips = f.chips.map((c) => `<button class="gchip ${c.vermelho ? "red" : ""} ${f.filtro === c.id ? "active" : ""}" data-gcfiltro="${esc(c.id)}" ${c.cor ? `style="--rc:${c.cor}"` : ""}>${c.cor ? "<i></i>" : ""}${esc(c.rotulo)} <b>${c.n}</b></button>`).join("");
   let extra = "";
   if (MONT() && lista.length) {
     const todos = lista.every((c) => estado.marcados.has(c.pedido));

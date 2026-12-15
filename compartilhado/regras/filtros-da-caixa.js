@@ -1,0 +1,48 @@
+// Os filtros da caixa de entrada da Separação e da Conferência na Gestão (v109), como na demonstração:
+//   Todos · Sem rota (só Separação) · Fora do horário · Hoje · Aguardando · e um por rota (como no Faturamento).
+// Funções puras: a tela só desenha os chips e a lista que saem daqui.
+//
+// pedido: { rota, aguardando, chegada } (chegada: data ISO ou milissegundos)
+// unidade: um pedido ou um lote, com os pedidos em "pedidos" (vale se ALGUM pedido da unidade se encaixa;
+//          Aguardando: todos)
+import { ROTAS, rota as rotaPeloId, calcEmbarque, iso } from "./rotas.js";
+import { AGUARDANDO } from "./aguardando.js";
+
+const ms = (t) => (typeof t === "number" ? t : Date.parse(t));
+
+// a data de embarque pela regra da rota (horário de corte): { data, fora } ou null (sem rota ou aguardando)
+export function embarqueDoPedido(p) {
+  if (!p || p.aguardando || !rotaPeloId(p.rota) || !Number.isFinite(ms(p.chegada))) return null;
+  return calcEmbarque(p.rota, ms(p.chegada));
+}
+// chegou depois do corte (até 1 hora depois): só no dia em que chegou; virou o dia, vale a data calculada
+export const foraDoHorario = (p, agora) => !!embarqueDoPedido(p)?.fora && iso(new Date(ms(p.chegada))) === iso(new Date(agora));
+// o embarque, pela regra da rota, é hoje
+export const embarcaHoje = (p, agora) => embarqueDoPedido(p)?.data === iso(new Date(agora));
+
+// unidades: [{ pedidos: [pedido] }] · filtro: o id do chip ativo
+// opcoes: { agora, semRota: (pedido) => boolean (só a Separação passa) }
+// Devolve { filtro, lista, chips: [{ id, rotulo, n, cor, vermelho }] }. Filtro que ficou vazio volta para "todos".
+export function filtrarCaixa(unidades, filtro, { agora = Date.now(), semRota = null } = {}) {
+  const algum = (fn) => (u) => u.pedidos.some(fn);
+  const testes = {
+    todos: () => true,
+    ...(semRota ? { semrota: algum(semRota) } : {}),
+    fora: algum((p) => foraDoHorario(p, agora)),
+    hoje: algum((p) => embarcaHoje(p, agora)),
+    aguardando: (u) => u.pedidos.length > 0 && u.pedidos.every((p) => p.aguardando),
+  };
+  const rotas = ROTAS.filter((r) => unidades.some(algum((p) => !p.aguardando && p.rota === r.id)));
+  for (const r of rotas) testes[r.id] = algum((p) => !p.aguardando && p.rota === r.id);
+  const conta = (id) => unidades.filter(testes[id]).length;
+  if (!testes[filtro] || (filtro !== "todos" && !conta(filtro))) filtro = "todos";
+
+  const chips = [{ id: "todos", rotulo: "Todos", n: unidades.length }];
+  if (semRota) chips.push({ id: "semrota", rotulo: "Sem rota", n: conta("semrota"), vermelho: true });
+  if (conta("fora")) chips.push({ id: "fora", rotulo: "Fora do horário", n: conta("fora"), vermelho: true });
+  chips.push({ id: "hoje", rotulo: "Hoje", n: conta("hoje") });
+  if (conta("aguardando")) chips.push({ id: "aguardando", rotulo: AGUARDANDO.nome, n: conta("aguardando"), cor: AGUARDANDO.cor });
+  for (const r of rotas) chips.push({ id: r.id, rotulo: r.nome, n: conta(r.id), cor: r.cor });
+
+  return { filtro, lista: unidades.filter(testes[filtro]), chips };
+}
