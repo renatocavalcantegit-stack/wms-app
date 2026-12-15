@@ -26,6 +26,8 @@ test("desligada: apaga a operação e o marco, e mantém o cadastro e o saldo in
   await pool.query("INSERT INTO movimentos (tipo, produto, qtd, destino_id) VALUES ('ajuste', $1, 5, $2)", [s.produto, s.endereco_id]);
   await pool.query("INSERT INTO integracao_registros (tipo, mensagem) VALUES ('importado', 'teste')");
   await pool.query(`INSERT INTO integracao_escritas (nunota, campos) VALUES (1234, '{"AD_DOTEO_IMPORTADO": "S"}')`);
+  // um produto cadastrado por uma nota (antes, ele impedia apagar as notas)
+  await pool.query("UPDATE produtos SET cadastrado_por_nota = (SELECT id FROM notas_entrada LIMIT 1) WHERE codigo = (SELECT produto FROM saldos LIMIT 1)");
   // v105: um romaneio com um pedido (antes, ele impedia apagar os pedidos)
   const { rows: [r] } = await pool.query("INSERT INTO romaneios (rota) VALUES ('Centro') RETURNING id");
   await pool.query("INSERT INTO romaneio_pedidos (romaneio_id, pedido, posicao) SELECT $1, id, 1 FROM pedidos LIMIT 1", [r.id]);

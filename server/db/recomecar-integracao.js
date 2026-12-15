@@ -54,10 +54,11 @@ export async function recomecarIntegracao(pool) {
     await c.query("SELECT 1 FROM integracao_estado WHERE id = 1 FOR UPDATE");
     if (await integracaoLigada(c)) throw new ErroAoRecomecar("A integração está ligada. Desligue na tela (Gestão de Estoque › Integração) e rode de novo.");
     const feito = {};
+    // antes de apagar as notas: o produto cadastrado pela nota aponta para ela (senão o DELETE das notas falha)
+    await c.query("UPDATE produtos SET cadastrado_por_nota = NULL WHERE cadastrado_por_nota IS NOT NULL");
     feito.movimentos = (await c.query("DELETE FROM movimentos WHERE tipo <> 'saldo_inicial'")).rowCount;
     for (const t of TABELAS_APAGADAS) feito[t] = (await c.query(`DELETE FROM ${t}`)).rowCount;
     await c.query("ALTER SEQUENCE romaneios_id_seq RESTART"); // o próximo romaneio volta a ser o R-0001
-    await c.query("UPDATE produtos SET cadastrado_por_nota = NULL WHERE cadastrado_por_nota IS NOT NULL");
     // sem marco: ao ligar de novo, a integração anota um marco novo
     await c.query(`UPDATE integracao_estado SET dados = '{"ligada": false}'::jsonb WHERE id = 1`);
     // os saldos voltam ao saldo inicial
