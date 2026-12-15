@@ -8,7 +8,7 @@
 //   3) FINALIZAR CONTAGEM entra na FILA ("inventario.contagem" com tudo que foi incluído no endereço) e o
 //      js/sincronizacao.js manda quando houver rede. Só o servidor sabe se a contagem bateu com a anterior, então até
 //      o envio o endereço fica "aguardando envio" (não recebe outra contagem); ao atualizar a lista, vem a situação nova.
-//   GESTÃO: lista, painel, criar (só o rotativo), decidir, finalizar e sincronizar vão direto ao servidor.
+//   GESTÃO: lista, painel, criar (só o rotativo), finalizar e sincronizar vão direto ao servidor.
 import { enfileirar, acoesPendentes } from "./fila.js";
 import { lerEnderecosDoColetor } from "./enderecos-coletor.js";
 import { chamar } from "./abastecimento.js";
@@ -111,7 +111,5 @@ export const paresNoServidor = (sessao, { busca = "", rua = "", tipo = "" }, tod
   chamar(sessao, `api/inventario/pares?${new URLSearchParams({ busca, rua, tipo, todos })}`);
 export const criarInventarioNoServidor = (sessao, descricao, pares) =>
   chamar(sessao, "api/inventario", { metodo: "POST", corpo: { descricao, pares } });
-export const decidirNoServidor = (sessao, id, item, decisao) =>
-  chamar(sessao, `api/inventario/${id}/decidir`, { metodo: "POST", corpo: { item, decisao } });
 export const finalizarInventarioNoServidor = (sessao, id) => chamar(sessao, `api/inventario/${id}/finalizar`, { metodo: "POST", corpo: {} });
 export const sincronizarInventarioNoServidor = (sessao, id) => chamar(sessao, `api/inventario/${id}/sincronizar`, { metodo: "POST", corpo: {} });

@@ -6,12 +6,13 @@
 //      no coletor; FINALIZAR CONTAGEM vira a ação "inventario.contagem" na fila (não espera a rede). Aqui cada item
 //      aberto do endereço ganha a contagem da vez (C1…C5; o previsto não bipado conta ZERO);
 //   3) C1 = C2 encerra; diferente, o endereço volta para a próxima contagem (até a C5);
-//   4) o gestor APROVA ou REJEITA cada divergência, FINALIZA (bloqueia contagens) e SINCRONIZA: os ajustes aprovados
-//      entram de uma vez (tudo ou nada), com um movimento "inventario" cada. Depois, só consulta.
+//   4) o gestor FINALIZA (bloqueia contagens) e SINCRONIZA. v107: vale a ÚLTIMA contagem (também a do item que ainda
+//      pedia C2/C3) e toda divergência é ajustada, de uma vez (tudo ou nada), com um movimento "inventario" cada.
+//      Item sem nenhuma contagem mantém o saldo. Depois, só consulta.
 // O inventário COMPLETO (por rua) continua para depois da virada.
 import {
   enderecoInventariavel, validarNovoInventario, validarProdutoNaContagem, validarQuantidadeContada, fecharContagemDoEndereco,
-  itemEncerrado, statusDoEndereco, podeDecidir, planejarSincronizacao, indicadores,
+  itemEncerrado, statusDoEndereco, planejarSincronizacao, indicadores,
   MSG_ENDERECO_FORA_DO_INVENTARIO, MSG_ENDERECO_CONCLUIDO, MSG_INVENTARIO_FECHADO,
 } from "../../../compartilhado/regras/inventario.js";
 import { planejarBaixa } from "../../../compartilhado/regras/baixa-separacao.js";
@@ -69,7 +70,7 @@ export async function listarInventarios(pool, { sub = "abertos" }, pagina, porPa
       const contados = Object.fromEntries(meusEnds.filter((e) => e.contado).map((e) => [e.id, true]));
       return {
         ...inv, enderecos: meusEnds.length, produtos: meus.length, ajustes: meus.filter((i) => i.ajuste).length,
-        resumo: indicadores(meus, meusEnds.map((e) => e.id), (i) => saldoComparado(inv, i), contados),
+        resumo: indicadores(meus, meusEnds.map((e) => e.id), (i) => saldoComparado(inv, i), contados, inv.status),
       };
     }),
   };
@@ -105,7 +106,7 @@ export async function paresParaInventario(pool, { busca = "", rua = "", tipo = "
   return { itens, total, ruas };
 }
 
-// ---------- gestor: criar, decidir, finalizar, sincronizar ----------
+// ---------- gestor: criar, finalizar, sincronizar ----------
 // pares = [{ enderecoId, produto }]. Devolve o id do inventário.
 export async function criarInventario(conexao, { descricao, pares, usuario }) {
   const erro = validarNovoInventario({ tipo: "rotativo", descricao, pares });
@@ -134,18 +135,6 @@ export async function criarInventario(conexao, { descricao, pares, usuario }) {
 const invTravado = async (conexao, id) =>
   (await conexao.query(`SELECT ${CAMPOS_INV} FROM inventarios WHERE id = $1 FOR UPDATE`, [Number(id) || 0])).rows[0] || null;
 
-// aprovar ou rejeitar a divergência de um item (o gestor não digita quantidade)
-export async function decidir(conexao, { inventarioId, itemId, decisao, usuario }) {
-  if (!["aprovado", "rejeitado"].includes(decisao)) throw new ErroDoInventario("DECISÃO INVÁLIDA.");
-  const inv = await invTravado(conexao, inventarioId);
-  if (!inv) throw new ErroDoInventario("INVENTÁRIO NÃO ENCONTRADO.", 404);
-  const item = (await itensDe(conexao, [inv.id])).find((i) => i.id === Number(itemId));
-  if (!item) throw new ErroDoInventario("ITEM NÃO ENCONTRADO.", 404);
-  const erro = podeDecidir(inv, item, saldoComparado(inv, item));
-  if (erro) throw new ErroDoInventario(erro);
-  await conexao.query("UPDATE inventario_itens SET decisao = $2, decidido_por = $3, decidido_em = now() WHERE id = $1", [item.id, decisao, usuario]);
-}
-
 // finalizar: bloqueia novas contagens na hora e o inventário some do coletor
 export async function finalizarInventario(conexao, id, usuario) {
   const inv = await invTravado(conexao, id);
@@ -154,7 +143,7 @@ export async function finalizarInventario(conexao, id, usuario) {
   await conexao.query("UPDATE inventarios SET status = 'finalizado', finalizado = now(), finalizado_por = $2 WHERE id = $1", [inv.id, usuario]);
 }
 
-// sincronizar: TODOS os ajustes aprovados de uma vez. Se um não puder, nenhum entra (a mensagem fica no inventário,
+// sincronizar: TODOS os ajustes de uma vez (cada divergência pela última contagem). Se um não puder, nenhum entra (a mensagem fica no inventário,
 // que continua finalizado para nova tentativa). Devolve { ok, ajustes } ou { ok: false, msg }.
 // conexao = a da transação; erroFora(msg) grava o erro FORA dela (para não sumir com o ROLLBACK).
 export async function sincronizarInventario(conexao, id, usuario) {

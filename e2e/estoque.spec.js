@@ -132,7 +132,7 @@ test("nota recebida e armazenada no picking: a separação baixa do saldo novo",
   expect(saldo(await estoque(page), PICK, "167")).toBe(saldo(inicio, PICK, "167") + 50 - 10);
 });
 
-test("inventário: contagem no coletor, aprovação na web e a separação baixa do saldo ajustado", async ({ page }) => {
+test("inventário: contagem no coletor, sincronização na web (v107: vale a última contagem) e a separação baixa do saldo ajustado", async ({ page }) => {
   // PV-10422 separa 50 un. do 1797 no picking R502-P9-A3-AP303; o inventário acha 200 lá
   const END = "R502-P9-A3-AP303";
   await entrar(page, "gestorEstoque", "gestao-estoque.html");
@@ -161,14 +161,17 @@ test("inventário: contagem no coletor, aprovação na web e a separação baixa
   }
   expect((await estoque(page)).inventarios.find((i) => i.id === inv.id).itens[0].contagens.map((c) => c.qtd)).toEqual([200, 200]);
 
-  // web: aprova a divergência, finaliza e sincroniza
+  // web: finaliza e sincroniza (v107: sem aprovar; o painel e os avisos dizem o que vai mudar)
   await entrar(page, "gestorEstoque", "gestao-estoque.html");
   await page.locator('[data-aba="inventario"]').click();
   await page.locator(`tr[data-inv="${inv.id}"]`).click();
-  await page.locator('[data-aprovar="0"]').click();
+  await expect(page.locator(".iv-tab")).toContainText("Ajusta ao sincronizar");
+  await expect(page.locator("[data-aprovar]")).toHaveCount(0);
   await page.locator(`[data-finalizarinv="${inv.id}"]`).click();
+  await expect(page.locator("#modal")).toContainText("terão o saldo ajustado pela última contagem");
   await page.locator(`[data-conffinalizarinv="${inv.id}"]`).click();
   await page.locator(`[data-sincinv="${inv.id}"]`).click();
+  await expect(page.locator("#modal")).toContainText("Ajusta 1 saldo(s) pela última contagem");
   await page.locator(`[data-confsincinv="${inv.id}"]`).click();
   let db = await estoque(page);
   expect(db.inventarios.find((i) => i.id === inv.id).status).toBe("sincronizado");

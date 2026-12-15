@@ -101,13 +101,12 @@ test("contagem pela fila: C1 ≠ C2 pede C3; C3 = C2 encerra; previsto não bipa
   assert.match((await sincronizar([contar(inv, a.enderecoId, [{ produto: a.produto, qtd: 1 }])])).recusadas[0].motivo, /JÁ CONCLUÍDA/);
 });
 
-test("aprovar/rejeitar, finalizar e sincronizar: o saldo muda só aí, com movimento; depois só consulta", async () => {
+test("v107: finalizar e sincronizar ajusta toda divergência pela última contagem, com movimento; depois só consulta", async () => {
   const det = (await pedir(gestor, "GET", `/api/inventario/${inv}`)).corpo;
   const ia = det.itens.find((i) => i.produto === a.produto && i.enderecoId === a.enderecoId);
-  const ib = det.itens.find((i) => i.produto === b.produto && i.enderecoId === b.enderecoId);
   assert.equal(await saldo(a.enderecoId, a.produto), a.qtd); // a contagem não mexeu no saldo
-  assert.equal((await pedir(gestor, "POST", `/api/inventario/${inv}/decidir`, { item: ia.id, decisao: "aprovado" })).status, 200);
-  assert.equal((await pedir(gestor, "POST", `/api/inventario/${inv}/decidir`, { item: ib.id, decisao: "rejeitado" })).status, 200);
+  // v107: não há mais aprovar/rejeitar
+  assert.equal((await pedir(gestor, "POST", `/api/inventario/${inv}/decidir`, { item: ia.id, decisao: "aprovado" })).status, 404);
   // sincronizar antes de finalizar: recusa e grava o erro no inventário
   const cedo = await pedir(gestor, "POST", `/api/inventario/${inv}/sincronizar`);
   assert.equal(cedo.status, 400);
@@ -116,18 +115,30 @@ test("aprovar/rejeitar, finalizar e sincronizar: o saldo muda só aí, com movim
   assert.ok(!(await pedir(estoquista, "GET", "/api/inventario/coletor")).corpo.inventarios.some((i) => i.id === inv)); // sumiu do coletor
   const r = await pedir(gestor, "POST", `/api/inventario/${inv}/sincronizar`);
   assert.equal(r.status, 200);
-  assert.equal(r.corpo.ajustes, 1);
+  assert.equal(r.corpo.ajustes, 2);
   assert.equal(await saldo(a.enderecoId, a.produto), 8);
-  assert.equal(await saldo(b.enderecoId, b.produto), b.qtd); // rejeitado: fica como está
-  const mov = (await pool.query("SELECT tipo, qtd, origem_id, destino_id FROM movimentos WHERE inventario_id = $1", [inv])).rows;
-  assert.deepEqual(mov, [{ tipo: "inventario", qtd: a.qtd - 8, origem_id: a.enderecoId, destino_id: null }]);
+  assert.equal(await saldo(b.enderecoId, b.produto), 0); // contou zero: zera
+  const mov = (await pool.query("SELECT tipo, qtd, origem_id, destino_id FROM movimentos WHERE inventario_id = $1 ORDER BY id", [inv])).rows;
+  assert.deepEqual(mov.map((m) => Number(m.qtd)).sort((x, y) => x - y), [a.qtd - 8, b.qtd].sort((x, y) => x - y));
+  assert.ok(mov.every((m) => m.tipo === "inventario" && m.destino_id === null));
   const fim = (await pedir(gestor, "GET", `/api/inventario/${inv}`)).corpo;
   assert.equal(fim.inventario.status, "sincronizado");
   const ajustado = fim.itens.find((i) => i.id === ia.id);
   assert.deepEqual([ajustado.ajuste.antes, ajustado.ajuste.delta, ajustado.ajuste.depois], [a.qtd, 8 - a.qtd, 8]);
   assert.equal(ajustado.saldo, a.qtd); // o "sistema" do histórico é o da sincronização
-  assert.equal((await pedir(gestor, "POST", `/api/inventario/${inv}/decidir`, { item: ia.id, decisao: "rejeitado" })).status, 400);
   const hist = (await pedir(gestor, "GET", "/api/inventario?sub=historico")).corpo;
   assert.equal(hist.itens[0].id, inv);
-  assert.equal(hist.itens[0].ajustes, 1);
+  assert.equal(hist.itens[0].ajustes, 2);
+});
+
+test("v107: o gestor finaliza com o item pedindo a C2: vale a C1 (o caso de 15/12/2026)", async () => {
+  // a, depois do teste anterior, tem saldo 8; conta 5 só uma vez
+  const r = await pedir(gestor, "POST", "/api/inventario", { descricao: "Só a C1", pares: [{ enderecoId: a.enderecoId, produto: a.produto }] });
+  const id = r.corpo.inventario;
+  await sincronizar([contar(id, a.enderecoId, [{ produto: a.produto, qtd: 5 }])]);
+  assert.equal((await pedir(gestor, "POST", `/api/inventario/${id}/finalizar`)).status, 200);
+  const s = await pedir(gestor, "POST", `/api/inventario/${id}/sincronizar`);
+  assert.equal(s.status, 200);
+  assert.equal(s.corpo.ajustes, 1);
+  assert.equal(await saldo(a.enderecoId, a.produto), 5);
 });

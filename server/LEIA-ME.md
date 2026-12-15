@@ -63,7 +63,7 @@ src/consultas/              TODO o SQL, separado por assunto
   ocorrencias.js            corte de item e cancelamento do pedido (aba Ocorrências da Gestão)
   devolucoes.js             a devolução ao estoque: entrada pendente "DEV PV-…" com o que saiu da caixa
   abastecimento.js          (v93) mínimo/máximo, tarefa automática, passos do coletor e a planilha
-  inventario.js             (v93) inventário rotativo (criar, contar, decidir, sincronizar) e as divergências de saldo
+  inventario.js             (v93) inventário rotativo (criar, contar, finalizar, sincronizar) e as divergências de saldo
   cadastro.js               (v94) consulta (produto, endereço, volume), embalagens, endereço padrão, endereços e checkout
 src/rotas-api/              os endereços da API (validam a entrada e chamam as consultas)
 src/tempo-real.js           canal SSE: avisa as telas conectadas na hora
@@ -313,7 +313,7 @@ npm test
 | `GET /api/abastecimento/tarefas` · `POST …/tarefas` · `POST …/tarefas/:id/prioridade` · `POST …/tarefas/:id/cancelar` | gestor de estoque | (v93) lista (filtros `status`, `prioridade`, `busca`, paginada, com os números do topo), gerar, prioridade e cancelar |
 | `GET /api/abastecimento/limites` · `PUT …/limites` · `GET …/limites/planilha` · `POST …/limites/importar` | gestor de estoque | (v93) o mínimo e máximo: lista, salvar um, as linhas da planilha e importar (`gravar: false` só confere) |
 | `GET /api/estoque/divergencias` · `POST …/:id/encerrar` · `POST …/:id/inventario` | gestor de estoque | (v93) as divergências de saldo da separação e o que fazer com elas |
-| `GET /api/inventario` · `GET …/pares` · `GET …/:id` · `POST /api/inventario` · `POST …/:id/decidir` · `…/finalizar` · `…/sincronizar` | gestor de estoque | (v93) o inventário rotativo: lista, pares para escolher, painel, criar, aprovar/rejeitar, finalizar e sincronizar |
+| `GET /api/inventario` · `GET …/pares` · `GET …/:id` · `POST /api/inventario` · `POST …/:id/finalizar` · `…/sincronizar` | gestor de estoque | (v93) o inventário rotativo: lista, pares para escolher, painel, criar, finalizar e sincronizar (v107: o `…/decidir` saiu) |
 | `GET /api/abastecimento/produto?lido=` | gestor ou estoquista | (v93) o produto (código ou código de barras) e os pickings dele, com saldo e mínimo/máximo |
 | `GET /api/abastecimento/coletor` · `POST /api/abastecimento/solicitar` · `GET /api/inventario/coletor` | estoquista | (v93) com Wi-Fi: as tarefas pendentes, "Solicitar abastecimento" e os inventários em aberto (contagem cega) |
 | `GET /api/cadastro/produto?lido=` · `GET /api/cadastro/consulta/produto?codigo=` · `…/consulta/endereco?lido=` · `…/consulta/volume?codigo=` | gestor ou estoquista | (v94) achar o produto lido (ou a lista da busca) e a CONSULTA: o pedaço do estoque do produto, do endereço ou do volume, no formato da demonstração |
@@ -569,8 +569,10 @@ Plano aprovado em 11/12/2026 com o analista de estoque ("pode implementar"). Reg
   endereço) ou **Encerrar** (fica gravado quem e quando).
 - **Inventário rotativo:** o gestor escolhe os pares produto + endereço. Contagem **cega** no coletor (não vê saldo nem
   contagens): as inclusões ficam no aparelho; **FINALIZAR CONTAGEM** vai pela fila (`inventario.contagem`). C1 = C2 encerra;
-  diferente, volta para a próxima (até C5); o previsto não bipado conta zero. O gestor aprova/rejeita, finaliza e
-  **sincroniza**: todos os ajustes aprovados de uma vez (tudo ou nada), movimento `inventario` em cada um; ajuste negativo
+  diferente, volta para a próxima (até C5); o previsto não bipado conta zero. O gestor finaliza e **sincroniza**.
+  **v107 (15/12/2026): vale a última contagem** (também a do item que ainda pedia C2/C3 quando o gestor finalizou) e
+  toda divergência é ajustada, sem aprovar/rejeitar; item sem nenhuma contagem mantém o saldo; contagem 0 zera. Os ajustes
+  entram de uma vez (tudo ou nada), movimento `inventario` em cada um; ajuste negativo
   tira o solto primeiro, depois dos volumes. O inventário **completo** (por rua) fica para depois da virada.
 - **Tempo real:** evento `movimentacao` (tarefas, limites, divergências, inventários e saldos mexidos pela fila).
 - **No PC do servidor:** depois de atualizar o código, rodar `npm run migrar` antes de reiniciar.

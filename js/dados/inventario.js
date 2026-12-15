@@ -1,12 +1,12 @@
 // WMS Beach Bike — camada de dados do INVENTÁRIO FÍSICO (Auditoria).
 // Guarda os inventários junto do estoque (mesmo localStorage). A contagem não mexe no saldo:
-// o saldo só muda em sincronizar(), de uma vez e só com os ajustes aprovados.
+// o saldo só muda em sincronizar(), de uma vez: cada divergência pela última contagem (v107).
 import { lerEstoque, gravarEstoque, enderecoPorId, saldoNoEndereco, somarSaldo, registrarMovimento } from "./estoque.js";
 import { podeAssociar } from "../../compartilhado/regras/enderecos.js";
 import { lerQuantidade } from "../../compartilhado/regras/quantidade.js";
 import {
   enderecoInventariavel, previstosDoEndereco, validarNovoInventario, validarProdutoNaContagem, validarQuantidadeContada,
-  fecharContagemDoEndereco, itemEncerrado, quantidadeConsiderada, podeDecidir, planejarSincronizacao, statusDoEndereco,
+  fecharContagemDoEndereco, quantidadeConsiderada, planejarSincronizacao, statusDoEndereco,
   MSG_ENDERECO_FORA_DO_INVENTARIO, MSG_ENDERECO_CONCLUIDO, MSG_INVENTARIO_FECHADO,
 } from "../../compartilhado/regras/inventario.js";
 
@@ -97,16 +97,7 @@ export function finalizarContagem(invId, enderecoId, operador) {
 }
 
 // ---------- WEB: analisar, finalizar e sincronizar ----------
-// aprovar ou rejeitar a divergência (o gestor não digita quantidade)
-export function decidir(invId, indice, decisao, usuario) {
-  const db = lerEstoque();
-  const inv = inventarioPorId(db, invId), item = inv.itens[indice];
-  const erro = podeDecidir(inv, item, saldoDoItem(db, item));
-  if (erro) return { ok: false, msg: erro };
-  Object.assign(item, { decisao, decididoPor: usuario, decididoEm: agora() });
-  gravarEstoque(db);
-  return { ok: true };
-}
+// (v107: não há mais aprovar/rejeitar: o gestor revê a lista e sincroniza)
 
 // finalizar: bloqueia novas contagens na hora e o inventário some do coletor (pode ter endereço pendente)
 export function finalizarInventario(invId, usuario) {
@@ -118,7 +109,7 @@ export function finalizarInventario(invId, usuario) {
   return { ok: true };
 }
 
-// sincronizar: aplica TODOS os ajustes aprovados de uma vez. Se um falhar, nenhum é aplicado e o inventário
+// sincronizar: aplica TODOS os ajustes de uma vez (cada divergência pela última contagem). Se um falhar, nenhum é aplicado e o inventário
 // continua finalizado para nova tentativa. Depois do sucesso, fica só para consulta.
 export function sincronizar(invId, usuario) {
   const db = lerEstoque();
@@ -141,8 +132,7 @@ export function sincronizar(invId, usuario) {
   // inventário completo: produto achado num endereço que não é o padrão dele passa a ser padrão (só agora, nunca na contagem)
   if (inv.tipo === "completo") {
     for (const i of inv.itens) {
-      if (!itemEncerrado(i.contagens) || quantidadeConsiderada(i.contagens) <= 0) continue;
-      if (i.decisao === "rejeitado") continue;
+      if (!(quantidadeConsiderada(i.contagens) > 0)) continue; // sem contagem ou contado zero
       const e = enderecoPorId(db, i.enderecoId);
       if (!podeAssociar(db.associacoes, i.produto, e).ok) continue; // já é padrão (ou o endereço não aceita)
       db.associacoes.push({ produto: i.produto, enderecoId: i.enderecoId });

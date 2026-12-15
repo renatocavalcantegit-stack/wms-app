@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import {
   itemEncerrado, proximaContagem, quantidadeConsiderada, statusDoItem, diferenca, statusDoEndereco, contagemDoEndereco,
   previstosDoEndereco, validarProdutoNaContagem, validarQuantidadeContada, fecharContagemDoEndereco, validarNovoInventario,
-  podeDecidir, planejarSincronizacao, indicadores, enderecoInventariavel, MSG_PRODUTO_FORA_DO_ENDERECO, MSG_INVENTARIO_FECHADO,
+  planejarSincronizacao, indicadores, enderecoInventariavel, MSG_PRODUTO_FORA_DO_ENDERECO, MSG_INVENTARIO_FECHADO,
 } from "../compartilhado/regras/inventario.js";
 
 const cs = (...q) => q.map((qtd) => ({ qtd }));
 
-test("sequência: C1 = C2 encerra; diferente gera a próxima; C5 é o limite e vale como considerada", () => {
+test("sequência: C1 = C2 encerra; diferente gera a próxima; C5 é o limite; vale a última contagem (v107)", () => {
   assert.equal(itemEncerrado(cs()), false);
   assert.equal(itemEncerrado(cs(10)), false);
   assert.equal(proximaContagem(cs(10)), 2);
@@ -21,7 +21,10 @@ test("sequência: C1 = C2 encerra; diferente gera a próxima; C5 é o limite e v
   assert.equal(itemEncerrado(cs(10, 12, 11, 11)), true); // C4 = C3
   assert.equal(quantidadeConsiderada(cs(1, 2, 3, 4, 5)), 5); // chegou na C5: encerra com a C5
   assert.equal(proximaContagem(cs(1, 2, 3, 4, 5)), null);
-  assert.equal(quantidadeConsiderada(cs(10, 12)), null);
+  // v107: o gestor finalizou sem a C3: vale a última feita (a C2); sem contagem, nada
+  assert.equal(quantidadeConsiderada(cs(10, 12)), 12);
+  assert.equal(quantidadeConsiderada(cs(10)), 10);
+  assert.equal(quantidadeConsiderada(cs()), null);
 });
 
 test("situação do item comparada ao saldo do sistema", () => {
@@ -29,9 +32,17 @@ test("situação do item comparada ao saldo do sistema", () => {
   assert.equal(statusDoItem({ contagens: cs(4) }, 5), "contando");
   assert.equal(statusDoItem({ contagens: cs(5, 5) }, 5), "ok");
   assert.equal(statusDoItem({ contagens: cs(4, 4) }, 5), "divergente");
-  assert.equal(statusDoItem({ contagens: cs(4, 4), decisao: "aprovado" }, 5), "aprovado");
+  // v107: finalizado, o item que ainda pedia contagem vale a última; sincronizado, a divergência aparece ajustada
+  assert.equal(statusDoItem({ contagens: cs(4) }, 5, "finalizado"), "divergente");
+  assert.equal(statusDoItem({ contagens: cs(5) }, 5, "finalizado"), "ok");
+  assert.equal(statusDoItem({ contagens: cs(4, 4) }, 5, "sincronizado"), "ajustado");
+  assert.equal(statusDoItem({ contagens: [] }, 5, "finalizado"), "nao_contado");
+  // inventário antigo (antes da v107) guarda a decisão do gestor; no aberto ela é ignorada
+  assert.equal(statusDoItem({ contagens: cs(4, 4), decisao: "rejeitado" }, 5, "sincronizado"), "rejeitado");
+  assert.equal(statusDoItem({ contagens: cs(4, 4), decisao: "rejeitado" }, 5, "finalizado"), "divergente");
   assert.equal(diferenca({ contagens: cs(4, 4) }, 5), -1);
-  assert.equal(diferenca({ contagens: cs(4) }, 5), null);
+  assert.equal(diferenca({ contagens: cs(4) }, 5), -1);
+  assert.equal(diferenca({ contagens: [] }, 5), null);
 });
 
 test("endereço: pendente, recontagem, concluído e a contagem da vez", () => {
@@ -82,29 +93,25 @@ test("criar inventário: tipo, descrição e abrangência", () => {
   assert.match(validarNovoInventario({ tipo: "rotativo", descricao: " ", pares: [1] }), /descrição/);
 });
 
-test("decisão só em item encerrado com divergência e antes de sincronizar", () => {
-  const inv = { status: "finalizado" };
-  assert.equal(podeDecidir(inv, { contagens: cs(4, 4) }, 5), null);
-  assert.match(podeDecidir(inv, { contagens: cs(4) }, 5), /AINDA/);
-  assert.match(podeDecidir(inv, { contagens: cs(5, 5) }, 5), /SEM DIVERGÊNCIA/);
-  assert.match(podeDecidir({ status: "sincronizado" }, { contagens: cs(4, 4) }, 5), /SINCRONIZADO/);
-});
-
-test("sincronização: só aprovados, só depois de finalizar, e atômica (um erro cancela tudo)", () => {
+test("sincronização (v107): toda divergência pela última contagem, só depois de finalizar, e atômica", () => {
   const ativo = { ativo: true, codigo: "R1" };
   const itens = [
-    { produto: "A", enderecoId: 1, endereco: ativo, contagens: cs(4, 4), decisao: "aprovado", saldo: 6 },
-    { produto: "B", enderecoId: 1, endereco: ativo, contagens: cs(9, 9), decisao: "rejeitado", saldo: 1 },
-    { produto: "C", enderecoId: 1, endereco: ativo, contagens: cs(0, 0), decisao: "aprovado", saldo: 3 },
-    { produto: "D", enderecoId: 1, endereco: ativo, contagens: cs(2, 2), decisao: "aprovado", saldo: 2 }, // já bate
+    { produto: "A", enderecoId: 1, endereco: ativo, contagens: cs(4, 4), saldo: 6 },
+    { produto: "B", enderecoId: 1, endereco: ativo, contagens: cs(160, 161), saldo: 150 }, // pedia a C3: vale a C2
+    { produto: "C", enderecoId: 1, endereco: ativo, contagens: cs(0), saldo: 3 },           // contou zero: zera
+    { produto: "D", enderecoId: 1, endereco: ativo, contagens: cs(2, 2), saldo: 2 },        // já bate
+    { produto: "F", enderecoId: 1, endereco: ativo, contagens: [], saldo: 7 },              // sem contagem: mantém
   ];
   assert.equal(planejarSincronizacao({ status: "aberto" }, itens).ok, false);
   const r = planejarSincronizacao({ status: "finalizado" }, itens);
   assert.deepEqual(r.ajustes, [
     { produto: "A", enderecoId: 1, antes: 6, delta: -2, depois: 4 },
+    { produto: "B", enderecoId: 1, antes: 150, delta: 11, depois: 161 },
     { produto: "C", enderecoId: 1, antes: 3, delta: -3, depois: 0 },
   ]);
-  const comInativo = [...itens, { produto: "E", enderecoId: 2, endereco: { ativo: false, codigo: "R2" }, contagens: cs(1, 1), decisao: "aprovado", saldo: 0 }];
+  // tudo batendo: zero ajuste
+  assert.deepEqual(planejarSincronizacao({ status: "finalizado" }, [itens[3], itens[4]]).ajustes, []);
+  const comInativo = [...itens, { produto: "E", enderecoId: 2, endereco: { ativo: false, codigo: "R2" }, contagens: cs(1, 1), saldo: 0 }];
   const e = planejarSincronizacao({ status: "finalizado" }, comInativo);
   assert.equal(e.ok, false);
   assert.match(e.msg, /NENHUM AJUSTE/);
@@ -113,14 +120,18 @@ test("sincronização: só aprovados, só depois de finalizar, e atômica (um er
 test("indicadores do painel", () => {
   const itens = [
     { enderecoId: 1, previsto: true, contagens: cs(4, 4) },
-    { enderecoId: 1, previsto: true, contagens: cs(3, 3), decisao: "aprovado" },
+    { enderecoId: 1, previsto: true, contagens: cs(3, 3) },
     { enderecoId: 2, previsto: true, contagens: cs(1) },
     { enderecoId: 3, previsto: true, contagens: [] },
   ];
   const k = indicadores(itens, [1, 2, 3, 4], () => 4, { 4: true });
   assert.equal(k.concluidos, 2); assert.equal(k.pendentes, 2); assert.equal(k.pct, 50);
-  assert.equal(k.contados, 2); assert.equal(k.naoContados, 2); assert.equal(k.contagens, 5);
-  assert.equal(k.aprovados, 1); assert.equal(k.aguardando, 0); assert.equal(k.divergencias, 1);
+  // v107: contado = tem ao menos uma contagem
+  assert.equal(k.contados, 3); assert.equal(k.naoContados, 1); assert.equal(k.contagens, 5); assert.equal(k.emContagem, 1);
+  assert.equal(k.aAjustar, 1); assert.equal(k.divergencias, 1);
+  // finalizado: o item em contagem (C1 = 1, sistema 4) também ajusta
+  const f = indicadores(itens, [1, 2, 3, 4], () => 4, { 4: true }, "finalizado");
+  assert.equal(f.emContagem, 0); assert.equal(f.aAjustar, 2);
 });
 
 test("finalizar contagem com quantidade quebrada: soma sem erro de vírgula", () => {

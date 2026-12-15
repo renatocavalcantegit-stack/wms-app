@@ -1,5 +1,8 @@
 // WMS Beach Bike — regras do INVENTÁRIO FÍSICO (Auditoria). Funções puras: não leem nem gravam nada.
-// A contagem não mexe no estoque. Divergência vai para o gestor aprovar ou rejeitar, e o saldo só muda na sincronização.
+// A contagem não mexe no estoque: o saldo só muda na sincronização.
+// v107 (decisão de 15/12/2026): vale a ÚLTIMA contagem. Se o gestor finaliza com item ainda pedindo C2/C3, vale a última
+// feita; ao sincronizar, toda divergência é ajustada (não há mais aprovar/rejeitar). Item sem nenhuma contagem mantém o saldo.
+// Contagem 0 é contagem: zera o saldo.
 import { MSG_ENDERECO_INATIVO } from "./enderecos.js";
 import { lerQuantidade, quantidadeValida, arredondarQtd } from "./quantidade.js";
 
@@ -12,10 +15,13 @@ export const MSG_INVENTARIO_FECHADO = "INVENTÁRIO FINALIZADO. NÃO RECEBE NOVAS
 export const TIPOS_INVENTARIO = { completo: "Completo", rotativo: "Rotativo" };
 export const STATUS_INVENTARIO = { aberto: "Em aberto", finalizado: "Finalizado", sincronizado: "Sincronizado" };
 // situação de cada item (produto num endereço)
+// (aprovado/rejeitado: só nos inventários sincronizados antes da v107, que ainda tinham a decisão do gestor)
 export const STATUS_ITEM = {
-  nao_contado: "Não contado", contando: "Em contagem", ok: "Sem divergência",
-  divergente: "Aguardando aprovação", aprovado: "Aprovado", rejeitado: "Rejeitado",
+  nao_contado: "Não contado: mantém o saldo", contando: "Em contagem", ok: "Sem divergência",
+  divergente: "Ajusta ao sincronizar", ajustado: "Ajustado", aprovado: "Aprovado", rejeitado: "Rejeitado",
 };
+// os que o filtro do painel oferece (os antigos só aparecem no histórico)
+export const STATUS_DO_FILTRO = ["nao_contado", "contando", "ok", "divergente", "ajustado"];
 // C5 é o limite: chegou nela, encerra e ela é a quantidade considerada
 export const MAXIMO_CONTAGENS = 5;
 
@@ -40,18 +46,21 @@ export function itemEncerrado(contagens) {
 }
 // número da próxima contagem do item (null quando já encerrou)
 export const proximaContagem = (contagens) => (itemEncerrado(contagens) ? null : contagens.length + 1);
-// quantidade considerada para o ajuste: a última contagem de um item encerrado (na C5, a própria C5)
-export const quantidadeConsiderada = (contagens) => (itemEncerrado(contagens) ? contagens[contagens.length - 1].qtd : null);
+// quantidade considerada para o ajuste (v107): a ÚLTIMA contagem feita, encerrada ou não (sem contagem: null = mantém o saldo)
+export const quantidadeConsiderada = (contagens) => (contagens.length ? contagens[contagens.length - 1].qtd : null);
 
-// situação do item, comparando a quantidade considerada com o saldo do sistema
-export function statusDoItem(item, saldoSistema) {
+// situação do item, comparando a quantidade considerada com o saldo do sistema.
+// statusInv = a situação do inventário: "contando" só enquanto ele está aberto (finalizado, vale a última contagem);
+// depois de sincronizado, a divergência aparece como "ajustado"
+export function statusDoItem(item, saldoSistema, statusInv = "aberto") {
   if (!item.contagens.length) return "nao_contado";
-  if (!itemEncerrado(item.contagens)) return "contando";
-  if (item.decisao) return item.decisao; // aprovado / rejeitado
-  return quantidadeConsiderada(item.contagens) === saldoSistema ? "ok" : "divergente";
+  if (statusInv === "aberto" && !itemEncerrado(item.contagens)) return "contando";
+  if (statusInv === "sincronizado" && item.decisao) return item.decisao; // inventário antigo (antes da v107)
+  if (quantidadeConsiderada(item.contagens) === saldoSistema) return "ok";
+  return statusInv === "sincronizado" ? "ajustado" : "divergente";
 }
-// diferença que o ajuste aplicaria (contado − sistema)
-export const diferenca = (item, saldoSistema) => (itemEncerrado(item.contagens) ? quantidadeConsiderada(item.contagens) - saldoSistema : null);
+// diferença que o ajuste aplicaria (contado − sistema); null = sem contagem
+export const diferenca = (item, saldoSistema) => (item.contagens.length ? quantidadeConsiderada(item.contagens) - saldoSistema : null);
 
 // situação do endereço: pendente (ninguém finalizou), recontagem (algum item ainda precisa de nova contagem) ou concluído.
 // "contado" = alguém já clicou FINALIZAR CONTAGEM nele (um endereço vazio, sem nada previsto nem achado, conclui assim).
@@ -103,23 +112,15 @@ export function validarNovoInventario({ tipo, descricao, ruas, pares }) {
   return null;
 }
 
-// só item encerrado com divergência recebe decisão; e só antes de sincronizar
-export function podeDecidir(inv, item, saldoSistema) {
-  if (inv.status === "sincronizado") return "INVENTÁRIO SINCRONIZADO. SOMENTE CONSULTA.";
-  if (!itemEncerrado(item.contagens)) return "A CONTAGEM DESTE ITEM AINDA NÃO ENCERROU.";
-  if (quantidadeConsiderada(item.contagens) === saldoSistema && !item.decisao) return "ITEM SEM DIVERGÊNCIA.";
-  return null;
-}
-
-// sincronização: monta TODOS os ajustes aprovados. Se qualquer um não puder ser aplicado, nenhum é (atômico).
-// itens: [{ produto, enderecoId, endereco, contagens, decisao, saldo }]  →  { ok, ajustes } ou { ok: false, msg }
+// sincronização: monta TODOS os ajustes (cada divergência, pela última contagem). Se qualquer um não puder ser aplicado,
+// nenhum é (atômico). Zero ajuste só quando tudo bate. itens: [{ produto, enderecoId, endereco, contagens, saldo }]  →  { ok, ajustes } ou { ok: false, msg }
 export function planejarSincronizacao(inv, itens) {
   if (inv.status === "aberto") return { ok: false, msg: "FINALIZE O INVENTÁRIO ANTES DE SINCRONIZAR." };
   if (inv.status === "sincronizado") return { ok: false, msg: "INVENTÁRIO JÁ SINCRONIZADO." };
   const ajustes = [];
   for (const i of itens) {
-    if (i.decisao !== "aprovado" || !itemEncerrado(i.contagens)) continue;
     const contado = quantidadeConsiderada(i.contagens);
+    if (contado === null) continue; // sem nenhuma contagem: mantém o saldo
     if (contado === i.saldo) continue; // o saldo já bate (mudou depois da contagem): nada a ajustar
     if (!i.endereco || !i.endereco.ativo) return { ok: false, msg: `${MSG_ENDERECO_INATIVO} (${i.endereco ? i.endereco.codigo : "?"}) NENHUM AJUSTE FOI APLICADO.` };
     ajustes.push({ produto: i.produto, enderecoId: i.enderecoId, antes: i.saldo, delta: contado - i.saldo, depois: contado });
@@ -127,22 +128,24 @@ export function planejarSincronizacao(inv, itens) {
   return { ok: true, ajustes };
 }
 
-// indicadores do painel
-export function indicadores(itens, enderecoIds, saldoDe, contados = {}) {
+// indicadores do painel (statusInv: a situação do inventário, ver statusDoItem)
+export function indicadores(itens, enderecoIds, saldoDe, contados = {}, statusInv = "aberto") {
   const porEnd = {};
   itens.forEach((i) => (porEnd[i.enderecoId] ||= []).push(i));
   const stEnd = enderecoIds.map((id) => statusDoEndereco(porEnd[id] || [], !!contados[id]));
-  const st = itens.map((i) => statusDoItem(i, saldoDe(i)));
+  const st = itens.map((i) => statusDoItem(i, saldoDe(i), statusInv));
   const c = (k) => st.filter((s) => s === k).length;
   const concluidos = stEnd.filter((s) => s === "concluido").length;
   return {
     pct: enderecoIds.length ? Math.round((concluidos / enderecoIds.length) * 100) : 0,
     enderecos: enderecoIds.length, concluidos, pendentes: enderecoIds.length - concluidos,
     previstos: itens.filter((i) => i.previsto).length,
-    contados: itens.filter((i) => itemEncerrado(i.contagens)).length,
-    naoContados: itens.filter((i) => !itemEncerrado(i.contagens)).length,
+    contados: itens.filter((i) => i.contagens.length).length,
+    naoContados: itens.filter((i) => !i.contagens.length).length,
+    emContagem: c("contando"),
     contagens: itens.reduce((t, i) => t + i.contagens.length, 0),
-    divergencias: c("divergente") + c("aprovado") + c("rejeitado"),
-    aguardando: c("divergente"), aprovados: c("aprovado"), rejeitados: c("rejeitado"),
+    // divergências: as que vão ser ajustadas (ou já foram); "aprovado"/"rejeitado" são dos inventários antigos
+    divergencias: c("divergente") + c("ajustado") + c("aprovado") + c("rejeitado"),
+    aAjustar: c("divergente"), ajustados: c("ajustado") + c("aprovado"),
   };
 }

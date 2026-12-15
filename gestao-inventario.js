@@ -7,14 +7,14 @@
 import { $, esc } from "./js/util.js";
 import { session } from "./js/sessao.js";
 import { enderecoPorId, produtoPorCodigo } from "./js/dados/estoque.js";
-import { inventarioPorId, itensDoEndereco, situacaoDoEndereco, saldoDoItem, criarInventario, decidir, finalizarInventario, sincronizar } from "./js/dados/inventario.js";
+import { inventarioPorId, itensDoEndereco, situacaoDoEndereco, saldoDoItem, criarInventario, finalizarInventario, sincronizar } from "./js/dados/inventario.js";
 import { TIPOS_ENDERECO, compararEnderecos } from "./compartilhado/regras/enderecos.js";
 import {
-  TIPOS_INVENTARIO, STATUS_INVENTARIO, STATUS_ITEM, MAXIMO_CONTAGENS, enderecoInventariavel, statusDoItem, quantidadeConsiderada,
-  diferenca, indicadores, itemEncerrado, planejarSincronizacao,
+  TIPOS_INVENTARIO, STATUS_INVENTARIO, STATUS_ITEM, STATUS_DO_FILTRO, MAXIMO_CONTAGENS, enderecoInventariavel, statusDoItem,
+  quantidadeConsiderada, diferenca, indicadores, planejarSincronizacao,
 } from "./compartilhado/regras/inventario.js";
 import {
-  listarInventariosNoServidor, inventarioNoServidor, paresNoServidor, criarInventarioNoServidor, decidirNoServidor,
+  listarInventariosNoServidor, inventarioNoServidor, paresNoServidor, criarInventarioNoServidor,
   finalizarInventarioNoServidor, sincronizarInventarioNoServidor,
 } from "./js/dados/inventario-servidor.js";
 import { ouvirMovimentacao } from "./js/dados/abastecimento.js";
@@ -93,7 +93,7 @@ const hora = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-dig
 const pilula = (cor, texto) => `<span class="ge-st ${cor}">${texto}</span>`;
 const tipoTag = (t) => `<span class="ge-tipo ${t}">${TIPOS_ENDERECO[t]}</span>`;
 const COR_INV = { aberto: "y", finalizado: "g", sincronizado: "v" };
-const COR_ITEM = { nao_contado: "x", contando: "y", ok: "v", divergente: "r", aprovado: "v", rejeitado: "g" };
+const COR_ITEM = { nao_contado: "x", contando: "y", ok: "v", divergente: "r", ajustado: "v", aprovado: "v", rejeitado: "g" };
 
 // todos os itens de um inventário, com o que a tela precisa (saldo agora, situação, última contagem)
 function itensDetalhados(db, inv) {
@@ -102,7 +102,7 @@ function itensDetalhados(db, inv) {
     const saldo = saldoComparado(db, inv, i);
     const ult = i.contagens[i.contagens.length - 1];
     // idx: a posição na demonstração; com servidor, o id do item
-    return { ...i, idx: i.id ?? idx, saldo, st: statusDoItem(i, saldo), e: enderecoPorId(db, i.enderecoId), p: produtoPorCodigo(db, i.produto), ult };
+    return { ...i, idx: i.id ?? idx, saldo, st: statusDoItem(i, saldo, inv.status), e: enderecoPorId(db, i.enderecoId), p: produtoPorCodigo(db, i.produto), ult };
   });
 }
 
@@ -125,7 +125,7 @@ export function telaInventario(db, f) {
 // LISTA (em aberto e finalizados aguardando sincronização)
 // =====================================================================
 const saldoComparado = (db, inv, i) => (inv.status === "sincronizado" && i.saldoSinc != null ? i.saldoSinc : saldoDoItem(db, i));
-const resumo = (db, inv) => indicadores(inv.itens, inv.enderecos, (i) => saldoComparado(db, inv, i), inv.contados);
+const resumo = (db, inv) => indicadores(inv.itens, inv.enderecos, (i) => saldoComparado(db, inv, i), inv.contados, inv.status);
 // as linhas da lista: na demonstração, calculadas aqui; com servidor, já vêm com o resumo, paginadas lá
 function linhasDaLista(db, f, sincronizados) {
   if (servidor) {
@@ -142,14 +142,14 @@ function telaLista(db, f, abas) {
   const { itens, rodape } = linhasDaLista(db, f, false);
   return `
   <div class="ge-head">
-    <div><h1>Inventário</h1><p class="ge-sub">A contagem não altera o estoque. Divergências vão para aprovação, e o saldo só muda na sincronização.</p></div>
+    <div><h1>Inventário</h1><p class="ge-sub">A contagem não altera o estoque. Ao sincronizar, cada divergência é ajustada pela última contagem.</p></div>
     <div class="ge-actions"><button class="btn primary" id="btNovoInv">Novo inventário</button></div>
   </div>
   ${abas}
   <div class="ge-card">
     <table class="ge-tab">
       <thead><tr><th class="r">Nº</th><th>Descrição</th><th>Tipo</th><th>Abrangência</th><th class="r">Concluído</th><th class="r">Endereços</th>
-        <th class="r">Aguardando aprovação</th><th>Status</th><th>Criado</th></tr></thead>
+        <th class="r">Divergências</th><th>Status</th><th>Criado</th></tr></thead>
       <tbody>${itens === null ? `<tr><td colspan="9" class="ge-vazio">${servidor.erro ? esc(servidor.erro) : "Carregando…"}</td></tr>` : itens.map((inv) => {
         const k = inv.resumo;
         return `<tr class="ge-click" data-inv="${inv.id}">
@@ -157,7 +157,7 @@ function telaLista(db, f, abas) {
           <td>${inv.tipo === "completo" ? `Rua ${inv.ruas.join(", ")}` : `${num(inv.produtos)} produto(s) selecionado(s)`}</td>
           <td class="r"><div class="iv-barra"><i style="width:${k.pct}%"></i></div>${k.pct}%</td>
           <td class="r">${num(k.concluidos)} / ${num(k.enderecos)}</td>
-          <td class="r ${k.aguardando ? "ge-neg" : ""}">${num(k.aguardando)}</td>
+          <td class="r ${k.aAjustar ? "ge-neg" : ""}">${num(k.divergencias)}</td>
           <td>${pilula(COR_INV[inv.status], STATUS_INVENTARIO[inv.status])}${inv.sincErro ? ` ${pilula("r", "Erro na sincronização")}` : ""}</td>
           <td class="ge-quando">${hora(inv.criado)}<small>${esc(inv.criadoPor || "")}</small></td></tr>`;
       }).join("") || `<tr><td colspan="9" class="ge-vazio">Nenhum inventário em andamento. Clique em Novo inventário.</td></tr>`}</tbody>
@@ -173,14 +173,14 @@ function telaHistorico(db, f, abas) {
   const { itens, rodape } = linhasDaLista(db, f, true);
   return `
   <div class="ge-head">
-    <div><h1>Inventário</h1><p class="ge-sub">Inventários sincronizados. Somente consulta: clique para ver C1 a C5, decisões e ajustes.</p></div>
+    <div><h1>Inventário</h1><p class="ge-sub">Inventários sincronizados. Somente consulta: clique para ver C1 a C5 e os ajustes.</p></div>
   </div>
   ${abas}
   <div class="ge-card">
     <table class="ge-tab">
       <thead><tr><th class="r">Nº</th><th>Descrição</th><th>Tipo</th><th>Criado</th><th>Finalizado</th><th>Sincronizado</th>
-        <th class="r">Endereços / produtos</th><th class="r">Divergências</th><th class="r">Aprov. / rejeit.</th><th class="r">Ajustes</th><th>Resultado</th></tr></thead>
-      <tbody>${itens === null ? `<tr><td colspan="11" class="ge-vazio">${servidor.erro ? esc(servidor.erro) : "Carregando…"}</td></tr>` : itens.map((inv) => {
+        <th class="r">Endereços / produtos</th><th class="r">Divergências</th><th class="r">Ajustes</th><th>Resultado</th></tr></thead>
+      <tbody>${itens === null ? `<tr><td colspan="10" class="ge-vazio">${servidor.erro ? esc(servidor.erro) : "Carregando…"}</td></tr>` : itens.map((inv) => {
         const k = inv.resumo, ajustes = inv.ajustes;
         return `<tr class="ge-click" data-inv="${inv.id}">
           <td class="r mono">${inv.id}</td><td><b>${esc(inv.descricao)}</b></td><td>${TIPOS_INVENTARIO[inv.tipo]}</td>
@@ -188,9 +188,9 @@ function telaHistorico(db, f, abas) {
           <td class="ge-quando">${hora(inv.finalizado)}<small>${esc(inv.finalizadoPor || "")}</small></td>
           <td class="ge-quando">${hora(inv.sincronizado)}<small>${esc(inv.sincronizadoPor || "")}</small></td>
           <td class="r">${num(inv.enderecos)} / ${num(inv.produtos)}</td>
-          <td class="r">${num(k.divergencias)}</td><td class="r">${num(k.aprovados)} / ${num(k.rejeitados)}</td><td class="r">${num(ajustes)}</td>
+          <td class="r">${num(k.divergencias)}</td><td class="r">${num(ajustes)}</td>
           <td>${pilula("v", "Sincronizado")}</td></tr>`;
-      }).join("") || `<tr><td colspan="11" class="ge-vazio">Nenhum inventário sincronizado ainda.</td></tr>`}</tbody>
+      }).join("") || `<tr><td colspan="10" class="ge-vazio">Nenhum inventário sincronizado ainda.</td></tr>`}</tbody>
     </table>
     ${rodape}
   </div>`;
@@ -208,8 +208,8 @@ function telaPainel(db, f, inv) {
     .filter((i) => !f.rua || i.e.rua === +f.rua)
     .filter((i) => !end || i.e.codigo.includes(end) || String(i.e.id) === end)
     .filter((i) => !busca || i.produto.toLowerCase().includes(busca) || i.p.descricao.toLowerCase().includes(busca))
-    .filter((i) => !f.status || (f.status === "contados" ? itemEncerrado(i.contagens) : f.status === "naocontados" ? !itemEncerrado(i.contagens)
-      : f.status === "divergencias" ? ["divergente", "aprovado", "rejeitado"].includes(i.st) : i.st === f.status))
+    .filter((i) => !f.status || (f.status === "contados" ? i.contagens.length > 0 : f.status === "naocontados" ? !i.contagens.length
+      : f.status === "divergencias" ? ["divergente", "ajustado", "aprovado", "rejeitado"].includes(i.st) : i.st === f.status))
     .filter((i) => !f.situacao || (f.situacao === "pendente" ? sit(i) !== "concluido" : sit(i) === f.situacao))
     .filter((i) => !f.operador || i.contagens.some((c) => c.operador === f.operador))
     .sort(f.ordem === "recentes" ? (a, b) => (b.ult?.quando || "").localeCompare(a.ult?.quando || "") : (a, b) => compararEnderecos(a.e.codigo, b.e.codigo));
@@ -226,7 +226,7 @@ function telaPainel(db, f, inv) {
     `<option value="${v}" ${String(f[chave]) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   const aberto = inv.status === "aberto", fin = inv.status === "finalizado", sinc = inv.status === "sincronizado";
   const acoes = aberto ? `<button class="btn primary" data-finalizarinv="${inv.id}">Finalizar inventário</button>`
-    : fin ? `<button class="btn primary" data-sincinv="${inv.id}">Sincronizar ajustes aprovados</button>` : "";
+    : fin ? `<button class="btn primary" data-sincinv="${inv.id}">Sincronizar ajustes</button>` : "";
   // quem está contando agora (quantidades incluídas e ainda não finalizadas)
   const agora = Object.entries(inv.rascunhos).filter(([, l]) => l.length).map(([id, l]) =>
     `<span class="iv-agora"><span class="gaddr">${enderecoPorId(db, +id).codigo}</span> ${esc(l[l.length - 1].operador)} · ${l.length} inclusão(ões) · ${hora(l[l.length - 1].quando)}</span>`).join("");
@@ -251,11 +251,9 @@ function telaPainel(db, f, inv) {
     ${kpi("Previstos", num(k.previstos), {})}
     ${kpi("Contados", num(k.contados), { status: "contados" })}
     ${kpi("Não contados", num(k.naoContados), { status: "naocontados" })}
+    ${aberto ? kpi("Em contagem", num(k.emContagem), { status: "contando" }) : ""}
     ${kpi("Contagens", num(k.contagens), {})}
-    ${kpi("Divergências", num(k.divergencias), { status: "divergencias" })}
-    ${kpi("Aguardando aprovação", num(k.aguardando), { status: "divergente" }, "red")}
-    ${kpi("Aprovados", num(k.aprovados), { status: "aprovado" })}
-    ${kpi("Rejeitados", num(k.rejeitados), { status: "rejeitado" })}
+    ${sinc ? kpi("Ajustados", num(k.ajustados), { status: "divergencias" }) : kpi("Divergências a ajustar", num(k.aAjustar), { status: "divergente" }, "red")}
     <span class="gx-kpi ge-kpi">Sincronização <b class="iv-sinc">${sincTxt}</b></span>
   </div>
   ${agora ? `<div class="iv-agoras"><b>Contando agora</b>${agora}</div>` : ""}
@@ -264,7 +262,7 @@ function telaPainel(db, f, inv) {
       <input data-f="busca" value="${esc(f.busca)}" placeholder="Produto (código ou descrição)" autocomplete="off"></label>
     <label class="gx-search ge-curto"><input data-f="endereco" value="${esc(f.endereco)}" placeholder="Endereço (R3003-P1… ou ID)" autocomplete="off"></label>
     ${ruas.length > 1 ? sel("rua", ruas.map((r) => [r, `Rua ${r}`]), "Rua: todas") : ""}
-    ${sel("status", Object.entries(STATUS_ITEM), "Status: todos")}
+    ${sel("status", STATUS_DO_FILTRO.map((s) => [s, STATUS_ITEM[s]]), "Status: todos")}
     ${sel("operador", operadores.map((o) => [o, o]), "Operador: todos")}
     ${sel("ordem", [["recentes", "Mais recentes primeiro"]], "Ordem: endereço")}
     <button class="ge-limpar" data-limpar>Limpar filtros</button>
@@ -273,8 +271,8 @@ function telaPainel(db, f, inv) {
     <table class="ge-tab iv-tab">
       <thead><tr><th>Endereço</th><th>Produto</th><th class="r">Sistema</th>
         ${Array.from({ length: MAXIMO_CONTAGENS }, (_, n) => `<th class="r">C${n + 1}</th>`).join("")}
-        <th class="r">Considerada</th><th class="r">Diferença</th><th>Última contagem</th><th>Status</th><th></th></tr></thead>
-      <tbody>${itens.map((i) => linhaItem(inv, i)).join("") || `<tr><td colspan="${8 + MAXIMO_CONTAGENS}" class="ge-vazio">Nenhum item com esses filtros.</td></tr>`}</tbody>
+        <th class="r">Vale</th><th class="r">Diferença</th><th>Última contagem</th><th>Status</th></tr></thead>
+      <tbody>${itens.map((i) => linhaItem(inv, i)).join("") || `<tr><td colspan="${7 + MAXIMO_CONTAGENS}" class="ge-vazio">Nenhum item com esses filtros.</td></tr>`}</tbody>
     </table>
     ${rodape}
   </div>`;
@@ -282,10 +280,9 @@ function telaPainel(db, f, inv) {
 
 function linhaItem(inv, i) {
   const dif = diferenca(i, i.saldo), cons = quantidadeConsiderada(i.contagens);
-  const pode = inv.status !== "sincronizado" && ["divergente", "aprovado", "rejeitado"].includes(i.st);
-  const acoes = !pode ? "" : i.st === "divergente"
-    ? `<button class="ge-link" data-aprovar="${i.idx}">Aprovar</button> <button class="ge-link red" data-rejeitar="${i.idx}">Rejeitar</button>`
-    : `<button class="ge-link" data-${i.st === "aprovado" ? "rejeitar" : "aprovar"}="${i.idx}">${i.st === "aprovado" ? "Rejeitar" : "Aprovar"}</button>`;
+  // v107: o que vai acontecer com o item (vale a última contagem; sem contagem, mantém o saldo)
+  const efeito = i.st === "contando" ? `Finalizando, vale a C${i.contagens.length}${dif ? `: ${num(i.saldo)} → ${num(cons)}` : ""}`
+    : i.st === "divergente" ? `${num(i.saldo)} → ${num(cons)}` : "";
   const ajuste = i.ajuste ? `<small class="iv-ajuste">${num(i.ajuste.antes)} → ${num(i.ajuste.depois)}</small>` : "";
   return `<tr>
     <td>${tipoTag(i.e.tipo)} <span class="gaddr">${i.e.codigo}</span></td>
@@ -298,8 +295,7 @@ function linhaItem(inv, i) {
     <td class="r"><b>${cons === null ? "—" : num(cons)}</b></td>
     <td class="r ${dif < 0 ? "ge-neg" : dif > 0 ? "iv-pos" : ""}">${dif === null ? "—" : dif > 0 ? "+" + num(dif) : num(dif)}${ajuste}</td>
     <td class="ge-quando">${i.ult ? `C${i.ult.n} · ${esc(i.ult.operador)}<small>${hora(i.ult.quando)}</small>` : "—"}</td>
-    <td>${pilula(COR_ITEM[i.st], STATUS_ITEM[i.st])}${i.decididoPor ? `<small class="iv-quem">${esc(i.decididoPor)}</small>` : ""}</td>
-    <td class="r ge-acoes">${acoes}</td>
+    <td>${pilula(COR_ITEM[i.st], STATUS_ITEM[i.st])}${efeito ? `<small class="iv-quem">${efeito}</small>` : i.decididoPor ? `<small class="iv-quem">${esc(i.decididoPor)}</small>` : ""}</td>
   </tr>`;
 }
 
@@ -406,20 +402,16 @@ export function cliqueInventario(t, db, f) {
     if (servidor) { modalNovo(null); buscarPares(); } else modalNovo(db);
     return true;
   }
-  if (t.dataset.aprovar || t.dataset.rejeitar) {
-    const aprovar = !!t.dataset.aprovar, item = +(t.dataset.aprovar || t.dataset.rejeitar), decisao = aprovar ? "aprovado" : "rejeitado";
-    const msgOk = aprovar ? "Ajuste aprovado · aplica na sincronização" : "Ajuste rejeitado · o saldo fica como está";
-    if (servidor) { noServidor(decidirNoServidor(servidor.sess, f.invId, item, decisao), () => msgOk, f.invId); return true; }
-    const r = decidir(f.invId, item, decisao, session()?.login);
-    tela.render(); tela.toast(r.ok ? msgOk : r.msg);
-    return true;
-  }
   if (t.dataset.finalizarinv) {
     const { db: dbI, inv } = doPainel(db, +t.dataset.finalizarinv), k = resumo(dbI, inv);
+    // o que a sincronização vai fazer se finalizar agora (vale a última contagem)
+    const depois = resumo(dbI, { ...inv, status: "finalizado" });
     tela.abrirModal(`<h2>Finalizar inventário ${inv.id}?</h2>
       <p>Novas contagens ficam bloqueadas na hora e o inventário some do coletor.</p>
-      ${k.pendentes ? `<p class="ge-msg">${num(k.pendentes)} endereço(s) ainda pendente(s). Os itens sem contagem encerrada não geram ajuste e mantêm o saldo.</p>` : ""}
-      <p>O saldo NÃO muda agora: depois de finalizar, analise as divergências e clique em Sincronizar.</p>
+      ${k.emContagem ? `<p class="ge-msg">${num(k.emContagem)} item(ns) ainda pedindo nova contagem: vale a última contagem feita.</p>` : ""}
+      ${k.naoContados ? `<p class="ge-msg">${num(k.naoContados)} item(ns) sem nenhuma contagem: mantêm o saldo.</p>` : ""}
+      <p>${depois.aAjustar ? `Ao sincronizar, <b>${num(depois.aAjustar)}</b> item(ns) terão o saldo ajustado pela última contagem.` : "Tudo o que foi contado bate com o sistema: a sincronização não vai mudar nenhum saldo."}</p>
+      <p>O saldo NÃO muda agora: depois de finalizar, revise a lista e clique em Sincronizar.</p>
       <div class="m-act"><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-conffinalizarinv="${inv.id}">Finalizar</button></div>`);
     return true;
   }
@@ -427,10 +419,12 @@ export function cliqueInventario(t, db, f) {
     const { db: dbI, inv } = doPainel(db, +t.dataset.sincinv);
     const det = itensDetalhados(dbI, inv);
     const plano = planejarSincronizacao(inv, det.map((i) => ({ ...i, endereco: i.e })));
-    const semDecisao = det.filter((i) => i.st === "divergente").length;
+    const semContagem = det.filter((i) => !i.contagens.length).length;
     tela.abrirModal(`<h2>Sincronizar inventário ${inv.id}?</h2>
-      ${plano.ok ? `<p>Aplica <b>${num(plano.ajustes.length)}</b> ajuste(s) aprovado(s) de uma só vez. Se algum falhar, nenhum é aplicado.</p>` : `<p class="ge-msg">${esc(plano.msg)}</p>`}
-      ${semDecisao ? `<p class="ge-msg">${num(semDecisao)} divergência(s) sem decisão não serão ajustadas.</p>` : ""}
+      ${!plano.ok ? `<p class="ge-msg">${esc(plano.msg)}</p>` : plano.ajustes.length
+        ? `<p>Ajusta <b>${num(plano.ajustes.length)}</b> saldo(s) pela última contagem, de uma só vez. Se algum falhar, nenhum é aplicado.</p>`
+        : `<p>Tudo o que foi contado bate com o sistema: nenhum saldo vai mudar.</p>`}
+      ${semContagem ? `<p class="ge-msg">${num(semContagem)} item(ns) sem contagem mantêm o saldo.</p>` : ""}
       <p>Depois de sincronizado, o inventário fica bloqueado e só para consulta.</p>
       <div class="m-act"><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-confsincinv="${inv.id}">Sincronizar</button></div>`);
     return true;

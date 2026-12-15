@@ -426,11 +426,10 @@ function inventarioInicial(enderecos, associacoes, saldos) {
     const p = previstosDoEndereco(e.id, saldos, associacoes)[0], s = qtd(e.id, p);
     const it = item(e.id, p); h.itens.push(it);
     it.saldoSinc = k === 1 ? s + 2 : s; // saldo do sistema quando sincronizou
-    // contagens: a 1ª bate, a 2ª faltou 2 (aprovado), a 3ª sobrou 3 com C3 (rejeitado), a 4ª bate
-    // o sistema tinha 2 a mais; o ajuste aprovado deixou o saldo igual ao contado
-    if (k === 1) { contar(it, [s, s], 60 * 28); Object.assign(it, { decisao: "aprovado", decididoPor: "gestorestoque", decididoEm: quando(60 * 26),
-      ajuste: { antes: s + 2, delta: -2, depois: s, quando: quando(60 * 25) } }); }
-    else if (k === 2) { contar(it, [s + 1, s + 3, s + 3], 60 * 28); Object.assign(it, { decisao: "rejeitado", decididoPor: "gestorestoque", decididoEm: quando(60 * 26) }); }
+    // contagens: a 1ª bate, a 2ª faltou 2, a 3ª sobrou 3 com C3, a 4ª bate (v107: toda divergência foi ajustada pela última contagem)
+    // o sistema tinha 2 a mais; o ajuste deixou o saldo igual ao contado
+    if (k === 1) { contar(it, [s, s], 60 * 28); it.ajuste = { antes: s + 2, delta: -2, depois: s, quando: quando(60 * 25) }; }
+    else if (k === 2) { contar(it, [s + 1, s + 3, s + 3], 60 * 28); it.ajuste = { antes: s, delta: 3, depois: s + 3, quando: quando(60 * 25) }; }
     else contar(it, [s, s], 60 * 28);
   });
   h.enderecos = pk3002.map((e) => e.id); pk3002.forEach((e) => (h.contados[e.id] = true));
@@ -449,15 +448,15 @@ function inventarioInicial(enderecos, associacoes, saldos) {
     itensDe(e).forEach((it) => {
       const s = qtd(e.id, it.produto);
       if (k === 0) contar(it, [s, s], 150);                                   // bate
-      if (k === 1) contar(it, [s - 1, s - 1], 140);                           // faltou 1: aguardando aprovação
-      if (k === 2) { contar(it, [s + 4, s + 2, s + 2], 130); Object.assign(it, { decisao: "aprovado", decididoPor: "gestorestoque", decididoEm: quando(40) }); }
-      if (k === 3) contar(it, [s, s - 3], 90);                                // C1 ≠ C2: aguarda a C3
+      if (k === 1) contar(it, [s - 1, s - 1], 140);                           // faltou 1: ajusta ao sincronizar
+      if (k === 2) contar(it, [s + 4, s + 2, s + 2], 130);                    // sobrou 2 (com C3): ajusta ao sincronizar
+      if (k === 3) contar(it, [s, s - 3], 90);                                // C1 ≠ C2: pede a C3 (finalizando agora, vale a C2)
       if (k === 4) contar(it, [0, 0], 80);                                    // previsto e não encontrado: zero
       if (k === 5) contar(it, [s, s], 70);
     });
     if (k <= 5) c.contados[e.id] = true;
   });
-  // produto encontrado fora da previsão (no 1º endereço contado): entra na contagem e vai para aprovação
+  // produto encontrado fora da previsão (no 1º endereço contado): entra na contagem e ajusta ao sincronizar
   const fora = item(comItens[0].id, "2825", false); contar(fora, [6, 6], 150); c.itens.push(fora);
   // endereços vazios do prédio 1 já contados (nada previsto, nada achado)
   ends.filter((e) => e.predio === 1 && !itensDe(e).length).slice(0, 8).forEach((e) => (c.contados[e.id] = true));

@@ -17,7 +17,6 @@
 //   GET    /api/inventario/pares?busca=&rua=&tipo=&todos=   os pares produto + endereço do "Novo inventário"
 //   GET    /api/inventario/:id                         o painel
 //   POST   /api/inventario                             { descricao, pares: [{ enderecoId, produto }] }
-//   POST   /api/inventario/:id/decidir                 { item, decisao: aprovado | rejeitado }
 //   POST   /api/inventario/:id/finalizar
 //   POST   /api/inventario/:id/sincronizar
 // Estoquista (coletor, só com Wi-Fi; o que ele FAZ vai pela fila, /api/sincronizar):
@@ -31,7 +30,7 @@ import {
   listarLimites, salvarLimite, limitesParaPlanilha, importarLimites, ErroDoAbastecimento,
 } from "../consultas/abastecimento.js";
 import {
-  listarInventarios, detalheDoInventario, paresParaInventario, criarInventario, decidir, finalizarInventario,
+  listarInventarios, detalheDoInventario, paresParaInventario, criarInventario, finalizarInventario,
   sincronizarInventario, gravarErroDaSincronizacao, inventariosParaOColetor, listarDivergencias, encerrarDivergencia,
   inventariarDivergencia, ErroDoInventario,
 } from "../consultas/inventario.js";
@@ -164,13 +163,7 @@ export function rotasDaMovimentacao(app, { pool, exigirLogin, tempoReal }) {
   }, (request, reply) => gravar(reply, async (c) => ({
     inventario: await criarInventario(c, { descricao: request.body.descricao, pares: request.body.pares, usuario: request.usuario.login }),
   })));
-  app.post("/api/inventario/:id/decidir", {
-    ...doGestor,
-    schema: { params: comId, body: { type: "object", required: ["item", "decisao"], properties: {
-      item: { type: "integer", minimum: 1 }, decisao: { type: "string", enum: ["aprovado", "rejeitado"] } } } },
-  }, (request, reply) => gravar(reply, (c) => decidir(c, {
-    inventarioId: request.params.id, itemId: request.body.item, decisao: request.body.decisao, usuario: request.usuario.login,
-  })));
+  // (v107: não há mais POST /api/inventario/:id/decidir: toda divergência é ajustada pela última contagem)
   app.post("/api/inventario/:id/finalizar", { ...doGestor, schema: { params: comId } },
     (request, reply) => gravar(reply, (c) => finalizarInventario(c, request.params.id, request.usuario.login)));
   app.post("/api/inventario/:id/sincronizar", { ...doGestor, schema: { params: comId } }, async (request, reply) => {
