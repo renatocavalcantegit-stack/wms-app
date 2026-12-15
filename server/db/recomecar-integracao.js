@@ -21,6 +21,7 @@ import { conectar, emTransacao } from "../src/banco.js";
 
 // apagadas inteiras, nesta ordem (as que dependem de outras vêm antes)
 export const TABELAS_APAGADAS = [
+  "romaneio_leituras", "romaneio_pedidos", "romaneios", // v105: o romaneio aponta para os pedidos
   "itens_origem", "observacao_ciencias", "conferencia_itens", "conferencias", "ocorrencias", "devolucao_itens", "devolucoes",
   "itens_pedido", "pedidos", "acoes_recebidas", "sessoes", "volumes_conteudo", "volumes_recebimento", "recebimentos",
   "divergencias_saldo", "tarefas_origens", "inventario_contagens", "inventario_itens", "inventario_enderecos",
@@ -55,6 +56,7 @@ export async function recomecarIntegracao(pool) {
     const feito = {};
     feito.movimentos = (await c.query("DELETE FROM movimentos WHERE tipo <> 'saldo_inicial'")).rowCount;
     for (const t of TABELAS_APAGADAS) feito[t] = (await c.query(`DELETE FROM ${t}`)).rowCount;
+    await c.query("ALTER SEQUENCE romaneios_id_seq RESTART"); // o próximo romaneio volta a ser o R-0001
     await c.query("UPDATE produtos SET cadastrado_por_nota = NULL WHERE cadastrado_por_nota IS NOT NULL");
     // sem marco: ao ligar de novo, a integração anota um marco novo
     await c.query(`UPDATE integracao_estado SET dados = '{"ligada": false}'::jsonb WHERE id = 1`);

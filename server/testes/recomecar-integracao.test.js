@@ -26,6 +26,9 @@ test("desligada: apaga a operação e o marco, e mantém o cadastro e o saldo in
   await pool.query("INSERT INTO movimentos (tipo, produto, qtd, destino_id) VALUES ('ajuste', $1, 5, $2)", [s.produto, s.endereco_id]);
   await pool.query("INSERT INTO integracao_registros (tipo, mensagem) VALUES ('importado', 'teste')");
   await pool.query(`INSERT INTO integracao_escritas (nunota, campos) VALUES (1234, '{"AD_DOTEO_IMPORTADO": "S"}')`);
+  // v105: um romaneio com um pedido (antes, ele impedia apagar os pedidos)
+  const { rows: [r] } = await pool.query("INSERT INTO romaneios (rota) VALUES ('Centro') RETURNING id");
+  await pool.query("INSERT INTO romaneio_pedidos (romaneio_id, pedido, posicao) SELECT $1, id, 1 FROM pedidos LIMIT 1", [r.id]);
   const usuarios = await contar("usuarios"), enderecos = await contar("enderecos"), produtos = await contar("produtos");
   const inicial = await contar("movimentos", "tipo = 'saldo_inicial'");
   const sai = await contarOQueSai(pool);
@@ -33,7 +36,7 @@ test("desligada: apaga a operação e o marco, e mantém o cadastro e o saldo in
 
   const feito = await recomecarIntegracao(pool);
   assert.ok(feito.pedidos > 0);
-  for (const t of ["pedidos", "itens_pedido", "conferencias", "notas_entrada", "sessoes", "integracao_registros", "integracao_escritas"]) {
+  for (const t of ["romaneios", "romaneio_pedidos", "pedidos", "itens_pedido", "conferencias", "notas_entrada", "sessoes", "integracao_registros", "integracao_escritas"]) {
     assert.equal(await contar(t), 0, t);
   }
   assert.equal(await contar("movimentos", "tipo <> 'saldo_inicial'"), 0);
@@ -44,6 +47,8 @@ test("desligada: apaga a operação e o marco, e mantém o cadastro e o saldo in
   // sem marco: ao ligar de novo, anota um marco novo
   const { rows: [e] } = await pool.query("SELECT dados FROM integracao_estado");
   assert.deepEqual(e.dados, { ligada: false });
+  const { rows: [n] } = await pool.query("INSERT INTO romaneios (rota) VALUES ('Centro') RETURNING id");
+  assert.equal(n.id, 1, "o próximo romaneio volta a ser o R-0001");
   // os saldos são exatamente a soma do saldo inicial
   const { rows: [d] } = await pool.query(`SELECT count(*) AS n FROM saldos s FULL JOIN (
       SELECT destino_id, produto, sum(qtd) AS q FROM movimentos WHERE tipo = 'saldo_inicial' GROUP BY 1, 2 HAVING sum(qtd) <> 0) i
