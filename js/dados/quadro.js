@@ -42,6 +42,15 @@ export const moverNaConferencia = (sessao, setor, pedido, para, ordem, buscar) =
 export const pularConferencia = (sessao, setor, pedidos, buscar) =>
   chamar(sessao, "api/quadro/conferencia/pular", { corpo: { setor, pedidos } }, buscar);
 
+// ---------- Faturamento (v110) ----------
+export const buscarQuadroDoFaturamento = (sessao, buscar) => chamar(sessao, "api/faturamento/quadro", {}, buscar);
+// pedidos = os que se movem (o acréscimo vai junto do original) · faturista = código no Sankhya (null = volta para a caixa)
+// ordem = a coluna de destino depois de soltar
+export const organizarFaturamento = (sessao, pedidos, faturista, ordem, buscar) =>
+  chamar(sessao, "api/faturamento/organizar", { corpo: { pedidos, faturista, ordem } }, buscar);
+export const liberarAutomatico = (sessao, buscar) => chamar(sessao, "api/faturamento/automatico", { metodo: "POST" }, buscar);
+export const lerFaturistasDeNovo = (sessao, buscar) => chamar(sessao, "api/faturamento/faturistas", { metodo: "POST" }, buscar);
+
 // ---------- Dispositivos (login único) ----------
 export const buscarDispositivos = (sessao, buscar) => chamar(sessao, "api/dispositivos", {}, buscar);
 export const desconectarDispositivo = (sessao, id, buscar) =>

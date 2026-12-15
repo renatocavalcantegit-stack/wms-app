@@ -13,6 +13,7 @@ import { emTransacao } from "../banco.js";
 import { criarDevolucao } from "./devolucoes.js";
 import { separadoDoPedido } from "./aplicar-conferencia.js";
 import { avisarSituacao } from "./volta-sankhya.js";
+import { acertarAcrescimos, tirarDoFaturamento } from "./faturamento.js";
 import {
   etapaDoPedido, bloqueioDaOcorrencia, validarOcorrencia, validarCorte, planejarOcorrencia, quemEstaComAParte,
   entregaAguardaResponsavel, MSG_SEM_CORTE,
@@ -140,6 +141,8 @@ export async function registrarOcorrencia(pool, dados, usuario) {
     if (tipo === "cancelamento") {
       await c.query("UPDATE pedidos SET status = 'cancelado', cancelado = $2, ocorrencia_pendente = false WHERE id = ANY($1)", [ids, registro]);
       await avisarSituacao(c, ids, "CANCELADO"); // v108: a volta ao Sankhya (só com SANKHYA_VOLTA=ligada)
+      await tirarDoFaturamento(c, d.alvo); // v110: se já estava na fila de uma faturista
+      await acertarAcrescimos(c, d.alvo); // v110: acréscimo cancelado não segura mais o original
     } else {
       const doSeparador = d.partes.filter((p) => mudadas.has(p.id) && d.quem(p) === "separador").map((p) => p.id);
       if (doSeparador.length) await c.query("UPDATE pedidos SET ocorrencia_pendente = true WHERE id = ANY($1)", [doSeparador]);
@@ -154,6 +157,7 @@ export async function registrarOcorrencia(pool, dados, usuario) {
                 conferente = NULL, inicio = NULL, fim = NULL, volumes = NULL, observacao = NULL, posto = NULL WHERE pedido = $1`,
         [d.alvo, registro],
       );
+      await tirarDoFaturamento(c, d.alvo); // v110: sai da fila da faturista até conferir de novo
       await avisarSituacao(c, d.alvo, "SEPARADO"); // v108: volta a aguardar a conferência (conferir de novo acerta o corte)
     }
     if (d.conf && tipo !== "cancelamento") {

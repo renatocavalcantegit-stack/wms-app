@@ -28,6 +28,8 @@ const texto = (v) => (v == null ? "" : String(v).trim());
 const naoImportado = "ISNULL(C.AD_DOTEO_IMPORTADO, 'N') <> 'S'";
 
 // a última versão de cada TOP (a configuração vale pela versão mais recente)
+// v110: o grupo de usuários do Sankhya das faturistas (5-FATURAMENTO)
+const GRUPO_FATURAMENTO = 5;
 const TOP_ATUAL = `TOP_ATUAL AS (
   SELECT CODTIPOPER, GRUPO, ORCAMENTO, ATIVO, ROW_NUMBER() OVER (PARTITION BY CODTIPOPER ORDER BY DHALTER DESC) AS RN FROM TGFTOP)`;
 // pedido de venda que cai no WMS: grupo "Pedido de Venda", não orçamento, TOP ativa, CR começando com 1, liberado
@@ -214,6 +216,12 @@ export function criarFonteSankhya(cliente) {
     async veiculos() {
       const linhas = await q("SELECT CODVEICULO, PLACA, MARCAMODELO FROM TGFVEI WHERE ATIVO = 'S' AND CODVEICULO > 0 ORDER BY MARCAMODELO, PLACA");
       return linhas.map((r) => ({ codigo: Number(r.CODVEICULO), nome: [texto(r.MARCAMODELO), texto(r.PLACA).toUpperCase()].filter(Boolean).join(" · ") }));
+    },
+    // v110: as faturistas = os usuários do grupo 5-FATURAMENTO, menos quem passou da data limite de acesso
+    async faturistas() {
+      const linhas = await q(`SELECT CODUSU, NOMEUSU FROM TSIUSU
+         WHERE CODGRUPO = ${GRUPO_FATURAMENTO} AND (DTLIMACESSO IS NULL OR DTLIMACESSO >= CONVERT(date, GETDATE())) ORDER BY NOMEUSU`);
+      return linhas.map((r) => ({ codigo: Number(r.CODUSU), nome: texto(r.NOMEUSU) }));
     },
     async regioes() {
       const linhas = await q("SELECT CODREG, NOMEREG FROM TSIREG WHERE CODREG > 0");

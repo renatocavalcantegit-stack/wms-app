@@ -13,6 +13,7 @@ import { telaOcorrencias, ligarOcorrencias } from "./gestao-ocorrencias.js";
 import { telaAoVivo, ligarAoVivo } from "./gestao-ao-vivo.js";
 import { ligarQuadroReal, desenhar as desenharQuadroReal, resumoDoQuadroReal, textoDaBusca } from "./gestao-separacao-real.js";
 import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDaConferenciaReal, textoDaBuscaDaConferencia } from "./gestao-conferencia-real.js";
+import { ligarQuadroDoFaturamento, desenhar as desenharFaturamentoReal, resumoDoFaturamentoReal, textoDaBuscaDoFaturamento, liberarAutomaticamente } from "./gestao-faturamento-real.js";
 import { ligarQuadroDoEmbarque, desenhar as desenharEmbarqueReal, resumoDoEmbarqueReal, textoDaBuscaDoEmbarque, ligarRetiradas, desenharRetiradas, resumoDasRetiradas } from "./gestao-embarque-real.js";
 import { abrirDispositivos } from "./gestao-dispositivos.js";
 import { abrirEquipe } from "./gestao-equipe.js";
@@ -513,13 +514,15 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   // continuam a simulação, com o aviso "Simulação" no topo
   // Fase 2 (v67): com o servidor, a aba Conferência também é o quadro de verdade (gestao-conferencia-real.js)
   // v105: com o servidor, a aba Embarque (romaneios) e a tela de Retiradas também são de verdade (gestao-embarque-real.js)
-  let quadroReal = false, conferenciaReal = false, embarqueReal = false, retiradasReal = false;
+  // v110: e a aba Faturamento (gestao-faturamento-real.js)
+  let quadroReal = false, conferenciaReal = false, embarqueReal = false, retiradasReal = false, faturamentoReal = false;
   const realSep = () => quadroReal && board === "sep";
   const realConf = () => conferenciaReal && board === "conf";
+  const realFat = () => faturamentoReal && board === "lib";
   const realEmb = () => embarqueReal && board === "emb";
   const realRet = () => retiradasReal && RET;
   // a aba aberta é um quadro do servidor (os eventos e o desenho da simulação ficam de fora)
-  const real = () => realSep() || realConf() || realEmb() || realRet();
+  const real = () => realSep() || realConf() || realFat() || realEmb() || realRet();
   let flashId = null; // id ou lista de ids destacados no próximo render
   const intelOn = (k) => !MONT && !!db.intel?.[k]; // distribuição inteligente ligada neste quadro?
   const isFlash = (id) => flashId === id || (Array.isArray(flashId) && flashId.includes(id));
@@ -837,6 +840,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     // aba Separação com o servidor: o quadro de verdade se desenha sozinho (e redesenha quando o servidor avisa)
     if (realSep()) { desenharQuadroReal(); applySearch(); tickTimers(); return; }
     if (realConf()) { desenharConferenciaReal(); applySearch(); tickTimers(); return; }
+    if (realFat()) { desenharFaturamentoReal(); applySearch(); return; }
     if (realEmb()) { desenharEmbarqueReal(); applySearch(); return; }
     if (realRet()) { desenharRetiradas(); applySearch(); return; }
     [...sel].forEach((id) => { if (!db[SELB].inbox.includes(id)) sel.delete(id); });
@@ -867,7 +871,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     // aba Ocorrências: o título e os números ficam dentro da própria aba (os indicadores da simulação não se aplicam)
     if (board === "ocorr" || board === "vivo") { $("#boardTitle").textContent = ""; $("#kpis").innerHTML = ""; $("#actions").innerHTML = ""; return; }
     if (MONT) return renderTopMont();
-    $("#tbLib").textContent = db.lib.inbox.length;
+    $("#tbLib").textContent = faturamentoReal ? resumoDoFaturamentoReal().caixa : db.lib.inbox.length;
     $("#tbEmb").textContent = embarqueReal ? resumoDoEmbarqueReal().semOperador : db.emb.inbox.length;
     const fora = reais().filter(foraPend).length;
     $("#tbRota").textContent = fora; $("#tbRota").hidden = !fora;
@@ -879,6 +883,11 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (realRet()) {
       const q = resumoDasRetiradas();
       k = kp(q.total, "pedidos") + kp(q.aguardando, "aguardando retirada") + kp(q.retirados, "retirados hoje", "green");
+    } else if (realFat()) {
+      const q = resumoDoFaturamentoReal();
+      k = kp(q.caixa, "aguardando liberação") + (q.aguardandoAcrescimo ? kp(q.aguardandoAcrescimo, "aguardando acréscimo", "red") : "")
+        + kp(q.naFila, "liberados na fila") + kp(q.faturadosHoje, "faturados hoje", "green");
+      a = `<span class="hint">Arrastar para a faturista libera o pedido no Sankhya · a ordem da fila é a prioridade</span><button class="btn primary" data-act="autoDist">Liberar automaticamente</button>`;
     } else if (realEmb()) {
       const q = resumoDoEmbarqueReal();
       k = kp(q.semOperador, "sem operador", q.semOperador ? "red" : "") + kp(q.carregando, "carregando") + kp(q.aFechar, "aguardando fechar", q.aFechar ? "red" : "")
@@ -1314,7 +1323,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const hayP = (p) => p.op ? `${p.id} montagem ${nameOf(p.sep.resp)} ${nameOf(p.conf.resp)}` : `${p.id} ${p.cli.cod} ${p.cli.nome} ${p.vendedor} ${p.aguardando ? "aguardando retirada" : rotaOf(p.rota)?.nome || "sem rota"} ${p.cli.cidade} ${p.cli.bairro} ${p.nota || ""} ${p.carga || ""}`;
     if (realRet()) { $$(".ac-row").forEach((el) => el.classList.toggle("q-miss", !!q && !el.textContent.toLowerCase().includes(q))); return; }
     if (real()) {
-      const texto = realConf() ? textoDaBuscaDaConferencia : realEmb() ? textoDaBuscaDoEmbarque : textoDaBusca;
+      const texto = realConf() ? textoDaBuscaDaConferencia : realFat() ? textoDaBuscaDoFaturamento : realEmb() ? textoDaBuscaDoEmbarque : textoDaBusca;
       $$(".card").forEach((el) => el.classList.toggle("q-miss", !!q && !texto(el.dataset.id).toLowerCase().includes(q))); return;
     }
     $$(".card").forEach((el) => {
@@ -1484,7 +1493,11 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const c = e.target.closest(".card");
     if (c) openDrawer({ t: board === "emb" && C(c.dataset.id) ? "c" : isLote(c.dataset.id) ? "l" : "p", id: c.dataset.id });
   });
-  $("#actions").addEventListener("click", (e) => { const a = e.target.closest("[data-act]"); if (a && !real()) action(a.dataset.act); });
+  $("#actions").addEventListener("click", (e) => {
+    const a = e.target.closest("[data-act]");
+    if (a && realFat() && a.dataset.act === "autoDist") return liberarAutomaticamente(); // v110: o Faturamento do servidor
+    if (a && !real()) action(a.dataset.act);
+  });
 
   function action(act) {
     if (act === "novoPedido" && MONT) {
@@ -2272,6 +2285,11 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   if (!MONT && !RET && sess.perfil === "coord") {
     ligarQuadroDoEmbarque({ sess, container: $("#board"), ativa: () => realEmb(), toast, aoMudar: () => { renderTop(); applySearch(); }, abrirJanela: openModal, fecharJanela: closeModal })
       .then((ligou) => { embarqueReal = ligou; if (ligou) render(true); });
+  }
+  // v110: o Faturamento (liberação para as faturistas do Sankhya)
+  if (!MONT && !RET && sess.perfil === "coord") {
+    ligarQuadroDoFaturamento({ sess, container: $("#board"), ativa: () => realFat(), toast, aoMudar: () => { renderTop(); applySearch(); } })
+      .then((ligou) => { faturamentoReal = ligou; if (ligou) render(true); });
   }
   if (RET) ligarRetiradas({ sess, container: $("#board"), toast, aoMudar: () => { renderTop(); applySearch(); } })
     .then((ligou) => { retiradasReal = ligou; if (ligou) render(true); });

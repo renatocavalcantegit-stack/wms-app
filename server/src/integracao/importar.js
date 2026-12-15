@@ -20,6 +20,7 @@ import { criarComparador } from "../../../compartilhado/regras/ordem-separacao.j
 import { regiaoDaRota, numeroDoRomaneio } from "../../../compartilhado/regras/romaneio.js";
 import { pedidosSemNota, gravarNotas, ordensPendentes, marcarOcCriada, marcarOcErro } from "../consultas/romaneios.js";
 import { pedirEscrita } from "../consultas/volta-sankhya.js";
+import { acertarAcrescimos, acertarFilas } from "../consultas/faturamento.js";
 import { observacaoComBloco } from "../../../compartilhado/regras/integracao.js";
 
 const ESCRITAS_POR_CICLO = 20;
@@ -82,6 +83,7 @@ export async function ciclo(pool, fonte) {
   await parte("notas de produção", () => trazerNotas(pool, fonte, marco, "producao", resumo));
   await parte("pedidos alterados", () => conferirAlteracoes(pool, fonte, resumo));
   // v105: o romaneio (a Ordem de carga pede a escrita do número nas notas, que sai logo abaixo, no mesmo ciclo)
+  if (fonte.faturistas) await parte("faturistas", () => atualizarFaturistas(pool, fonte));
   if (fonte.faturamentos) await parte("faturamento", () => trazerFaturamentos(pool, fonte, resumo));
   if (fonte.criarOrdemDeCarga) await parte("ordens de carga", () => criarOrdensDeCarga(pool, fonte, resumo));
   // por último: a marca de importado do que acabou de entrar sai no mesmo ciclo
@@ -130,13 +132,30 @@ async function gravarEscritas(pool, fonte, resumo) {
   }
 }
 
-// ---------- 6) v105: faturamento e Ordem de carga ----------
+// ---------- 6) v110: as faturistas (grupo 5-FATURAMENTO do Sankhya), a cada 10 minutos ----------
+// Quem saiu do grupo fica inativa (some do quadro; a fila dela volta a ser liberada pelo coordenador).
+export async function atualizarFaturistas(pool, fonte, { forcar = false } = {}) {
+  const { velha } = (await pool.query(
+    "SELECT coalesce(max(atualizado_em) < now() - interval '10 minutes', true) AS velha FROM faturistas")).rows[0];
+  if (!velha && !forcar) return;
+  const lista = await fonte.faturistas();
+  await emTransacao(pool, async (c) => {
+    for (const f of lista) {
+      await c.query(`INSERT INTO faturistas (codigo, nome, ativo, atualizado_em) VALUES ($1, $2, true, now())
+        ON CONFLICT (codigo) DO UPDATE SET nome = excluded.nome, ativo = true, atualizado_em = now()`, [f.codigo, f.nome]);
+    }
+    await c.query("UPDATE faturistas SET ativo = false, atualizado_em = now() WHERE NOT (codigo = ANY($1))", [lista.map((f) => f.codigo)]);
+  });
+}
+
+// ---------- 7) v105: faturamento e Ordem de carga ----------
 // o pedido conferido que ganhou nota de venda no Sankhya passa a poder entrar num romaneio
 async function trazerFaturamentos(pool, fonte, resumo) {
   const semNota = await pedidosSemNota(pool);
   if (!semNota.length) return;
   const notas = await fonte.faturamentos(semNota.map((p) => p.nunota));
   const n = await gravarNotas(pool, notas);
+  if (n) await acertarFilas(pool); // v110: quem faturou sai da fila da faturista; os de trás sobem (ORDEMFAT)
   if (n) { resumo.atualizados += n; await registrar(pool, "atualizado", `${n} pedido(s) faturado(s) no Sankhya: já podem entrar num romaneio.`); }
 }
 
@@ -291,6 +310,7 @@ async function trazerPedidos(pool, fonte, marco, resumo) {
       await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, $2, $3, $4, $5)",
         [p.nunota, tipo, id, p.dtalter, assinaturaDosItens(suas)]);
       await pedirEscrita(c, p.nunota, marcaDeImportado("AGSEP"));
+      if (p.acrescimo && p.original) await acertarAcrescimos(c, id); // v110: o original conferido passa a esperar (AGACRESC)
       await registrar(c, "importado", `${p.acrescimo ? "Acréscimo" : "Pedido"} ${id} · ${cli.nome || p.parceiroNome} · ${suas.length} linha(s)${p.acrescimo ? ` · original ${p.original ? idDoPedido(p.original) : "não informado"}` : ""}.`, { documento: id, nunota: p.nunota });
       resumo.importados++;
     });

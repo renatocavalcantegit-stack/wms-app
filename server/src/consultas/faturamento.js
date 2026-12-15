@@ -1,0 +1,183 @@
+// SQL do FATURAMENTO (v110, entrega 2 da volta ao Sankhya). O quadro da Gestão: "Conferidos" (caixa) e uma coluna
+// por faturista (os usuários do Sankhya do grupo 5-FATURAMENTO, tabela faturistas, atualizada pelo integrador).
+//
+// Liberar = pôr o pedido (com os acréscimos dele) na fila de uma faturista, numa ordem. Vai ao Sankhya pela fila de
+// gravações (só com SANKHYA_VOLTA=ligada): AD_DOTEO_LIBFAT = S, AD_DOTEO_FATURISTA, AD_DOTEO_ORDEMFAT,
+// AD_DOTEO_DHLIBFAT e a situação LIBFAT. Devolver para a caixa desfaz (LIBFAT = N, os outros vazios, CONFERIDO).
+// Quando a ordem de quem ficou muda (alguém saiu, reordenou, faturou), só a ORDEMFAT dele vai de novo.
+// O pedido sai do quadro quando o integrador vê a nota de venda (romaneios.js › gravarNotas).
+import { emTransacao } from "../banco.js";
+import { gruposDoFaturamento, ordemDaFila, filaDepoisDeSoltar, distribuirAutomatico } from "../../../compartilhado/regras/faturamento.js";
+import { dataHoraParaOSankhya } from "../../../compartilhado/regras/integracao.js";
+import { pedirEscrita, avisarSituacao, voltaAoSankhyaLigada } from "./volta-sankhya.js";
+import { numerosDosAcrescimos } from "./conferencia.js";
+
+export class ErroDoFaturamento extends Error {
+  constructor(mensagem, status = 409) { super(mensagem); this.status = status; }
+}
+const erro = (m, s) => new ErroDoFaturamento(m, s);
+const CONFERIDO = "c.status IN ('conferido', 'divergente')";
+
+// ---------- leitura ----------
+// os pedidos do quadro: os conferidos ainda sem nota e os outros pedidos do grupo deles (acréscimo / original)
+async function pedidosDoQuadro(conexao, { travar = false } = {}) {
+  const linhas = (await conexao.query(
+    `WITH conferidos AS (
+       SELECT coalesce(p.acrescimo_de, p.id) AS grupo FROM pedidos p JOIN conferencias c ON c.pedido = p.id
+        WHERE p.setor = 'exp' AND p.pedido_pai IS NULL AND p.cancelado IS NULL AND p.nota_nunota IS NULL AND ${CONFERIDO})
+     SELECT p.id, p.nunota, p.cliente, p.cidade, p.rota, p.aguardando, p.chegada, p.prioridade, p.acrescimo_de AS "acrescimoDe",
+            (${CONFERIDO}) IS TRUE AS conferido, c.status AS conferencia, coalesce(c.volumes, 0) AS volumes, c.fim AS "conferidoEm",
+            coalesce(u.nome, c.conferente) AS "conferenteNome",
+            p.fat_faturista AS faturista, p.fat_ordem AS ordem, p.fat_liberado_em AS "liberadoEm", l.nome AS "liberadoPor"
+       FROM pedidos p LEFT JOIN conferencias c ON c.pedido = p.id
+            LEFT JOIN usuarios u ON u.login = c.conferente LEFT JOIN usuarios l ON l.login = p.fat_liberado_por
+      WHERE p.setor = 'exp' AND p.pedido_pai IS NULL AND p.cancelado IS NULL AND p.nota_nunota IS NULL
+        AND coalesce(p.acrescimo_de, p.id) IN (SELECT grupo FROM conferidos)
+      ORDER BY c.fim NULLS LAST, p.id
+      ${travar ? "FOR UPDATE OF p" : ""}`)).rows;
+  const numeros = await numerosDosAcrescimos(conexao, linhas.map((p) => p.acrescimoDe).filter(Boolean));
+  return linhas.map((p) => ({ ...p, acrescimoN: p.acrescimoDe ? numeros.get(p.id) ?? null : null }));
+}
+
+export async function faturistasAtivas(conexao) {
+  return (await conexao.query("SELECT codigo, nome FROM faturistas WHERE ativo ORDER BY nome")).rows;
+}
+
+export async function quadroDoFaturamento(pool) {
+  const agora = (await pool.query("SELECT now() AS agora")).rows[0].agora;
+  const faturistas = (await pool.query(
+    `SELECT f.codigo, f.nome,
+            (SELECT count(*)::int FROM pedidos p WHERE p.fat_faturista = f.codigo AND p.faturado_em >= current_date) AS "faturadosHoje"
+       FROM faturistas f WHERE f.ativo ORDER BY f.nome`)).rows;
+  const faturadosHoje = Number((await pool.query(
+    "SELECT count(*)::int AS n FROM pedidos WHERE setor = 'exp' AND faturado_em >= current_date")).rows[0].n);
+  return { agora, faturistas, pedidos: await pedidosDoQuadro(pool), faturadosHoje };
+}
+
+// ---------- a fila e o Sankhya ----------
+const camposDaLiberacao = (p) => ({
+  AD_DOTEO_LIBFAT: "S", AD_DOTEO_FATURISTA: p.faturista, AD_DOTEO_ORDEMFAT: p.ordem,
+  AD_DOTEO_DHLIBFAT: dataHoraParaOSankhya(new Date(p.liberadoEm)),
+});
+const camposDaDevolucao = { AD_DOTEO_LIBFAT: "N", AD_DOTEO_FATURISTA: null, AD_DOTEO_ORDEMFAT: null, AD_DOTEO_DHLIBFAT: null };
+
+// Grava no banco a situação nova de cada pedido e pede ao Sankhya só o que mudou.
+// antes / depois: Map(id → { faturista, ordem }) dos pedidos mexidos.
+async function aplicar(c, pedidos, depois, usuario) {
+  const doId = new Map(pedidos.map((p) => [p.id, p]));
+  for (const [id, novo] of depois) {
+    const p = doId.get(id);
+    const mudouDeFaturista = (p.faturista ?? null) !== (novo.faturista ?? null);
+    if (!mudouDeFaturista && (p.ordem ?? null) === (novo.ordem ?? null)) continue;
+    const r = (await c.query(
+      `UPDATE pedidos SET fat_faturista = $2, fat_ordem = $3,
+              fat_liberado_em = CASE WHEN $2::int IS NULL THEN NULL WHEN $4 THEN now() ELSE fat_liberado_em END,
+              fat_liberado_por = CASE WHEN $2::int IS NULL THEN NULL WHEN $4 THEN $5 ELSE fat_liberado_por END
+        WHERE id = $1 RETURNING fat_liberado_em AS "liberadoEm"`,
+      [id, novo.faturista, novo.ordem, mudouDeFaturista, usuario])).rows[0];
+    if (!voltaAoSankhyaLigada() || !p.nunota) continue;
+    if (novo.faturista == null) {
+      await pedirEscrita(c, p.nunota, camposDaDevolucao);
+      await avisarSituacao(c, id, "CONFERIDO");
+    } else if (mudouDeFaturista) {
+      await pedirEscrita(c, p.nunota, camposDaLiberacao({ ...novo, liberadoEm: r.liberadoEm }));
+      await avisarSituacao(c, id, "LIBFAT");
+    } else await pedirEscrita(c, p.nunota, { AD_DOTEO_ORDEMFAT: novo.ordem });
+  }
+}
+
+// a fila de cada faturista, em grupos, na ordem atual
+function filas(grupos) {
+  const m = new Map();
+  for (const g of grupos.filter((x) => x.faturista != null).sort((a, b) => (a.ordem ?? 1e9) - (b.ordem ?? 1e9))) {
+    (m.get(g.faturista) || m.set(g.faturista, []).get(g.faturista)).push(g);
+  }
+  return m;
+}
+// a ordem nova de todas as filas: Map(id → { faturista, ordem }); na caixa: { faturista: null, ordem: null }
+function situacaoNova(grupos, filasNovas) {
+  const depois = new Map();
+  for (const g of grupos) for (const p of g.pedidos) depois.set(p.id, { faturista: null, ordem: null });
+  for (const [codigo, fila] of filasNovas) for (const [id, ordem] of ordemDaFila(fila)) depois.set(id, { faturista: codigo, ordem });
+  return depois;
+}
+
+// Solta pedidos na fila de uma faturista (liberar, mudar de faturista ou reordenar) ou na caixa (faturista null).
+// pedidos: os que se movem (o grupo inteiro vai junto) · ordem: a coluna de destino como a tela mandou (ids)
+export async function organizarFaturamento(pool, { pedidos: ids, faturista = null, ordem = [] }, usuario) {
+  return emTransacao(pool, async (c) => {
+    const pedidos = await pedidosDoQuadro(c, { travar: true });
+    const grupos = gruposDoFaturamento(pedidos);
+    const grupoDoPedido = new Map(grupos.flatMap((g) => g.pedidos.map((p) => [p.id, g])));
+    const movidos = [...new Set(ids.map((id) => grupoDoPedido.get(id)))];
+    if (movidos.some((g) => !g)) throw erro("Pedido não está no Faturamento (já faturado, cancelado ou ainda não conferido)", 404);
+    if (faturista != null) {
+      const ativa = (await c.query("SELECT 1 FROM faturistas WHERE codigo = $1 AND ativo", [faturista])).rowCount;
+      if (!ativa) throw erro("Faturista não encontrada no grupo Faturamento do Sankhya", 404);
+      const falta = movidos.find((g) => !g.pronto);
+      if (falta) throw erro(`${falta.id} espera a conferência de ${falta.faltam.join(", ")}: o acréscimo fatura junto com o original`);
+    }
+    const filasNovas = filas(grupos);
+    for (const [k, fila] of filasNovas) filasNovas.set(k, fila.filter((g) => !movidos.includes(g)));
+    if (faturista != null) {
+      const fila = filasNovas.get(faturista) || [];
+      filasNovas.set(faturista, filaDepoisDeSoltar(ordem.length ? ordem : movidos.map((g) => g.id), [...fila, ...movidos], grupoDoPedido));
+    }
+    await aplicar(c, pedidos, situacaoNova(grupos, filasNovas), usuario);
+    return { movidos: movidos.map((g) => g.id) };
+  });
+}
+
+// "Liberar automaticamente": os grupos prontos da caixa vão para a faturista com a menor fila
+export async function liberarAutomatico(pool, usuario) {
+  return emTransacao(pool, async (c) => {
+    const ativas = await faturistasAtivas(c);
+    if (!ativas.length) throw erro("Nenhuma faturista no grupo Faturamento do Sankhya", 409);
+    const pedidos = await pedidosDoQuadro(c, { travar: true });
+    const grupos = gruposDoFaturamento(pedidos);
+    const filasNovas = filas(grupos);
+    for (const f of ativas) if (!filasNovas.has(f.codigo)) filasNovas.set(f.codigo, []);
+    const carga = new Map(ativas.map((f) => [f.codigo, filasNovas.get(f.codigo).reduce((t, g) => t + g.pedidos.length, 0)]));
+    const destino = distribuirAutomatico(grupos.filter((g) => g.faturista == null), carga);
+    for (const g of grupos) if (destino.has(g.id)) filasNovas.get(destino.get(g.id)).push(g);
+    await aplicar(c, pedidos, situacaoNova(grupos, filasNovas), usuario);
+    return { liberados: destino.size };
+  });
+}
+
+// Depois que pedidos faturaram (saíram do quadro): as filas fecham o buraco (1, 2, 3… de novo) e a ORDEMFAT de quem
+// mudou vai ao Sankhya. Chamado pelo integrador.
+export const acertarFilas = (pool) => emTransacao(pool, acertarFilasNa);
+async function acertarFilasNa(c) {
+  const pedidos = await pedidosDoQuadro(c, { travar: true });
+  const grupos = gruposDoFaturamento(pedidos);
+  await aplicar(c, pedidos, situacaoNova(grupos, filas(grupos)), null);
+}
+
+// Uma ocorrência reabriu a conferência de um pedido já liberado: ele sai da fila da faturista (no Sankhya também)
+// e quem ficou atrás sobe. Roda na transação da ocorrência.
+export async function tirarDoFaturamento(c, pedidoId) {
+  const p = (await c.query(
+    `UPDATE pedidos SET fat_faturista = NULL, fat_ordem = NULL, fat_liberado_em = NULL, fat_liberado_por = NULL
+      WHERE id = $1 AND fat_faturista IS NOT NULL RETURNING nunota`, [pedidoId])).rows[0];
+  if (!p) return;
+  if (voltaAoSankhyaLigada() && p.nunota) await pedirEscrita(c, p.nunota, camposDaDevolucao);
+  await acertarFilasNa(c);
+}
+
+// ---------- o acréscimo segura o original (AGACRESC) ----------
+// O original conferido, ainda na caixa, com acréscimo sem conferir: no Sankhya fica "Aguardando acréscimos".
+// Quando todos estiverem conferidos (ou o acréscimo for cancelado), volta a CONFERIDO. pedidoId: o original ou um acréscimo.
+export async function acertarAcrescimos(conexao, pedidoId) {
+  if (!voltaAoSankhyaLigada()) return;
+  const o = (await conexao.query(
+    `SELECT o.id, (${CONFERIDO}) IS TRUE AS conferido, o.fat_faturista, o.nota_nunota, o.cancelado
+       FROM pedidos p JOIN pedidos o ON o.id = coalesce(p.acrescimo_de, p.id) LEFT JOIN conferencias c ON c.pedido = o.id
+      WHERE p.id = $1`, [pedidoId])).rows[0];
+  if (!o || !o.conferido || o.fat_faturista != null || o.nota_nunota != null || o.cancelado) return;
+  const faltam = Number((await conexao.query(
+    `SELECT count(*)::int AS n FROM pedidos a LEFT JOIN conferencias c ON c.pedido = a.id
+      WHERE a.acrescimo_de = $1 AND a.pedido_pai IS NULL AND a.cancelado IS NULL AND a.nota_nunota IS NULL
+        AND NOT coalesce(${CONFERIDO}, false)`, [o.id])).rows[0].n);
+  await avisarSituacao(conexao, o.id, faltam ? "AGACRESC" : "CONFERIDO");
+}

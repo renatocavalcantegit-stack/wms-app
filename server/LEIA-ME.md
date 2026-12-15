@@ -800,6 +800,32 @@ Aprovada em 11/12/2026 ("pode implementar"). Regras puras: `compartilhado/regras
   continuam marcados e ficam abaixo do marco novo, então não voltam (para testar de novo, use pedidos novos).
   Para desfazer: `pg_restore --clean -d wms <arquivo do backup>`.
 
+## Faturamento (v110)
+
+Aprovado em 15/12/2026 (entrega 2 da volta ao Sankhya). Regras puras em `compartilhado/regras/faturamento.js`; SQL em
+`src/consultas/faturamento.js`; rotas em `src/rotas-api/faturamento.js`; tela em `gestao-faturamento-real.js`. Migração `028`.
+
+- **Faturistas:** os usuários do Sankhya do grupo **5-FATURAMENTO** (`TSIUSU.CODGRUPO = 5`, menos quem passou da data
+  limite de acesso). O integrador lê a cada 10 minutos (tabela `faturistas`); quem sai do grupo fica inativa e some do
+  quadro (os pedidos dela voltam a aparecer em Conferidos). "Ler de novo": `POST /api/faturamento/faturistas`.
+- **Quadro** (Gestão › Faturamento, só o coordenador de expedição): "Conferidos" (os pedidos da Expedição conferidos e
+  sem nota, com os filtros por rota, Hoje, Aguardando e Fora do horário) e uma coluna por faturista. Arrastar para a
+  faturista libera; a ordem da fila é a prioridade; de volta para a caixa desfaz. Marcar vários e "Liberar para …";
+  "Liberar automaticamente" manda cada pronto para a menor fila (em pedidos).
+- **No Sankhya** (só com `SANKHYA_VOLTA=ligada`), pela fila de gravações:
+  - liberado: `AD_DOTEO_LIBFAT = S`, `AD_DOTEO_FATURISTA` (CODUSU), `AD_DOTEO_ORDEMFAT` (1, 2, 3…),
+    `AD_DOTEO_DHLIBFAT` e a situação `LIBFAT`;
+  - de volta para a caixa: `LIBFAT = N`, os outros três vazios e a situação `CONFERIDO`;
+  - a ordem de quem ficou mudou (reordenou, alguém saiu, faturou): só a `ORDEMFAT` dele.
+- **Acréscimo:** fatura junto com o original. O original conferido com acréscimo ainda sem conferir fica em Conferidos
+  com "aguarda acréscimo" (não arrasta) e, no Sankhya, situação `AGACRESC`; com tudo conferido (ou o acréscimo
+  cancelado) volta a `CONFERIDO`. Os dois vão para a mesma faturista, em posições seguidas. Acréscimo cujo original já
+  faturou vai sozinho.
+- **Saída:** quando o integrador vê a nota de venda, o pedido sai do quadro (vai para os faturados do Embarque) e a fila
+  da faturista fecha o buraco. Uma ocorrência que reabre a conferência de um pedido liberado tira ele da fila.
+- **Diferença da demonstração:** o WMS não sabe quando a faturista começa a faturar no Sankhya: não há "Faturando agora".
+- **No PC do servidor:** `npm run migrar` (028) e reiniciar.
+
 ## Volta ao Sankhya (v108)
 
 Aprovado em 15/12/2026 (entrega 1 da volta ao Sankhya). Regras puras em `compartilhado/regras/integracao.js`
