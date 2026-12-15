@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   numeroDoRomaneio, acharPorPedidoOuNota, motivoParaNaoEntrar, comAcrescimos, situacaoDoRomaneio, podeEditar,
-  horarioDeSaida, normalizarHorario, validarFechamento, regiaoDaRota,
+  horarioDeSaida, normalizarHorario, validarFechamento, regiaoDaRota, textoDaNota,
 } from "../compartilhado/regras/romaneio.js";
 
 const pedidos = [
@@ -69,4 +69,10 @@ test("a rota vira a região do Sankhya pelo nome, sem acento", () => {
   assert.equal(regiaoDaRota("Maracanaú", regioes), 11100);
   assert.equal(regiaoDaRota("Serviluz", regioes), 10600);
   assert.equal(regiaoDaRota("Itaitinga", regioes), null);
+});
+
+test("v108: ao lado do pedido, a NF; no formato da 1229 (financeiro no pedido), só o número do pedido", () => {
+  assert.equal(textoDaNota({ nota: 4798 }), "NF 4798");
+  assert.equal(textoDaNota({ nota: null }), "NF —");
+  assert.equal(textoDaNota({ nota: 4798, soPedido: true }), "");
 });

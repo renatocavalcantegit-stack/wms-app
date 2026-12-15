@@ -7,7 +7,7 @@
 //   TPRIPROC (OP → pedido 1231), TGFVAR (origem do acréscimo).
 import {
   TOP_ACRESCIMO, TOP_ORCAMENTO_ACRESCIMO, TOPS_DE_COMPRA, TOP_PRODUCAO, TOP_REMESSA_OP,
-  dataDoSankhya, dataHoraDoSankhya,
+  dataDoSankhya, dataHoraDoSankhya, financeiroNoPedido,
 } from "../../../compartilhado/regras/integracao.js";
 
 const LIMITE = 200; // documentos por busca (o resto vem no próximo ciclo, segundos depois)
@@ -84,6 +84,7 @@ export function criarFonteSankhya(cliente) {
       return linhas.map((r) => ({
         nunota: Number(r.NUNOTA), sequencia: Number(r.SEQUENCIA), produto: String(r.CODPROD),
         qtd: Math.max(0, Number(r.QTDNEG) - Math.max(0, Number(r.CORTE) || 0)), uso: texto(r.USOPROD), grupo: Number(r.CODGRUPOPROD),
+        corte: Math.max(0, Number(r.CORTE) || 0), // v108: o corte que a linha já tinha (o WMS soma o dele a este)
       }));
     },
 
@@ -168,23 +169,39 @@ export function criarFonteSankhya(cliente) {
     },
 
     salvarCabecalho: (nunota, campos) => cliente.salvarCabecalho(nunota, campos),
+    // v108: a volta ao Sankhya — o corte em cada linha e a observação atual (para trocar só o bloco [WMS])
+    salvarItem: (nunota, sequencia, campos) => cliente.salvarItem(nunota, sequencia, campos),
+    async observacao(nunota) {
+      const [r] = await q(`SELECT CONVERT(varchar(4000), OBSERVACAO) AS OBSERVACAO FROM TGFCAB WHERE NUNOTA = ${inteiro(nunota)}`);
+      if (!r) throw new Error(`NUNOTA ${nunota} não existe no Sankhya`);
+      return r.OBSERVACAO == null ? "" : String(r.OBSERVACAO);
+    },
 
     // ---------- v105: o romaneio do embarque ----------
     // FATURADO = o pedido tem um documento de destino com TIPMOV V (TGFVAR NUNOTAORIG → NUNOTA). Às vezes há um
     // passo no meio (pedido → outro pedido → nota): olha também o destino do destino.
+    // v108: e se a TOP (última versão) do pedido e da nota INCLUEM o financeiro (ATUALFIN 1 e TIPATUALFIN I):
+    // na 1229 o financeiro está no pedido, e a Ordem de carga vai nele.
     async faturamentos(nunotas) {
-      const linhas = await q(`SELECT DISTINCT X.ORIGEM, D.NUNOTA, D.NUMNOTA FROM (
+      const fin = (top) => `(SELECT TOP 1 CONVERT(varchar(3), F.ATUALFIN) + '|' + ISNULL(F.TIPATUALFIN, '') FROM TGFTOP F
+          WHERE F.CODTIPOPER = ${top} ORDER BY F.DHALTER DESC)`;
+      const linhas = await q(`SELECT DISTINCT X.ORIGEM, D.NUNOTA, D.NUMNOTA, ${fin("P.CODTIPOPER")} AS FIN_PEDIDO, ${fin("D.CODTIPOPER")} AS FIN_NOTA FROM (
             SELECT V.NUNOTAORIG AS ORIGEM, V.NUNOTA AS DESTINO FROM TGFVAR V WHERE V.NUNOTAORIG IN (${lista(nunotas)})
             UNION
             SELECT V1.NUNOTAORIG, V2.NUNOTA FROM TGFVAR V1 JOIN TGFVAR V2 ON V2.NUNOTAORIG = V1.NUNOTA
              WHERE V1.NUNOTAORIG IN (${lista(nunotas)})) X
           JOIN TGFCAB D ON D.NUNOTA = X.DESTINO
+          JOIN TGFCAB P ON P.NUNOTA = X.ORIGEM
          WHERE D.TIPMOV = 'V'`);
+      const top = (v) => { const [atualFin, tipAtualFin] = String(v ?? "").split("|"); return { atualFin, tipAtualFin }; };
       // um pedido com mais de uma nota: fica a primeira (a de menor NUNOTA)
       const porPedido = new Map();
       for (const r of linhas) {
         const atual = porPedido.get(Number(r.ORIGEM));
-        if (!atual || Number(r.NUNOTA) < atual.nunota) porPedido.set(Number(r.ORIGEM), { pedidoNunota: Number(r.ORIGEM), nunota: Number(r.NUNOTA), numero: r.NUMNOTA == null ? null : Number(r.NUMNOTA) });
+        if (!atual || Number(r.NUNOTA) < atual.nunota) {
+          porPedido.set(Number(r.ORIGEM), { pedidoNunota: Number(r.ORIGEM), nunota: Number(r.NUNOTA), numero: r.NUMNOTA == null ? null : Number(r.NUMNOTA),
+            financeiroNoPedido: financeiroNoPedido(top(r.FIN_PEDIDO), top(r.FIN_NOTA)) });
+        }
       }
       return [...porPedido.values()];
     },

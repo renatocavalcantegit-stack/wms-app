@@ -5,6 +5,7 @@ import {
   linhasQueEntram, juntarPorProduto, distribuirCorte, enderecoDeSeparacao, SEM_PICKING, enderecoDoCliente, cidadeDoCliente,
   rotaDoSankhya, podeAtualizarSozinho, assinaturaDosItens, entraPeloMarco, dataDoSankhya, dataHoraDoSankhya,
   dataHoraParaOSankhya, idDoPedido, idDaRemessa, ehRemessa, GRUPO_KITS, nomeDoTipoDeNota,
+  voltaLigada, cortesDoPedido, observacaoComBloco, incluiFinanceiro, financeiroNoPedido,
 } from "../compartilhado/regras/integracao.js";
 import { ROTAS } from "../compartilhado/regras/rotas.js";
 
@@ -91,4 +92,43 @@ test("datas do Sankhya e números do WMS", () => {
   assert.equal(idDaRemessa(259089, 2), "RP-259089-2");
   assert.equal(ehRemessa("RP-1"), true);
   assert.equal(nomeDoTipoDeNota("Produção"), "Nota de produção");
+});
+
+// ---------- v108: a volta ao Sankhya ----------
+test("volta ao Sankhya: só com SANKHYA_VOLTA=ligada", () => {
+  assert.equal(voltaLigada({}), false);
+  assert.equal(voltaLigada({ SANKHYA_VOLTA: "desligada" }), false);
+  assert.equal(voltaLigada({ SANKHYA_VOLTA: " Ligada " }), true);
+});
+
+test("corte por linha: soma ao corte anterior, começa pela última e só manda o que mudou", () => {
+  const linhas = [
+    { nunota: 10, sequencia: 1, produto: "176", qtd: 3, corteAnterior: 0, corteEnviado: null },
+    { nunota: 10, sequencia: 4, produto: "176", qtd: 2, corteAnterior: 1, corteEnviado: null },
+    { nunota: 10, sequencia: 2, produto: "283", qtd: 1, corteAnterior: 0, corteEnviado: null },
+  ];
+  // pedido 5 do 176, conferido 2: corte 3 (2 na seq 4, 1 na seq 1); o 283 veio inteiro (não muda)
+  assert.deepEqual(cortesDoPedido(linhas, new Map([["176", 2], ["283", 1]])), [{ nunota: 10, sequencia: 1, valor: 1 }, { nunota: 10, sequencia: 4, valor: 3 }]);
+  // conferido de novo com tudo: volta ao corte que a linha já tinha
+  const enviadas = linhas.map((l) => ({ ...l, corteEnviado: l.sequencia === 1 ? 1 : l.sequencia === 4 ? 3 : null }));
+  assert.deepEqual(cortesDoPedido(enviadas, new Map([["176", 5], ["283", 1]])), [{ nunota: 10, sequencia: 1, valor: 0 }, { nunota: 10, sequencia: 4, valor: 1 }]);
+  // o que não foi conferido: corta tudo
+  assert.deepEqual(cortesDoPedido([linhas[2]], new Map()), [{ nunota: 10, sequencia: 2, valor: 1 }]);
+});
+
+test("observação: o texto do vendedor fica e o bloco [WMS] é trocado", () => {
+  const bloco = "[WMS] VOLUMES: 2 CX = 2 VOL.";
+  assert.equal(observacaoComBloco("", bloco), bloco);
+  assert.equal(observacaoComBloco(null, bloco), bloco);
+  assert.equal(observacaoComBloco("ENTREGAR CEDO", bloco), `ENTREGAR CEDO\n${bloco}`);
+  assert.equal(observacaoComBloco("ENTREGAR CEDO\r\n[WMS] VOLUMES: 9 CX = 9 VOL. | ATENCAO: X\n", bloco), `ENTREGAR CEDO\n${bloco}`);
+});
+
+test("Ordem de carga: no documento que INCLUI o financeiro (o pedido só na 1229)", () => {
+  const P = { atualFin: 1, tipAtualFin: "P" }, I = { atualFin: "1", tipAtualFin: "i " }, sem = { atualFin: 0, tipAtualFin: "P" }, semI = { atualFin: 0, tipAtualFin: "I" };
+  assert.equal(incluiFinanceiro(I), true);
+  assert.equal(incluiFinanceiro(semI), false); // 1224: TIPATUALFIN I mas não atualiza o financeiro
+  assert.equal(financeiroNoPedido(P, I), false); // 1226 → 1218: na nota
+  assert.equal(financeiroNoPedido(I, sem), true); // 1229 → 1230: no pedido
+  assert.equal(financeiroNoPedido(P, sem), false); // nenhum: na nota, como antes
 });

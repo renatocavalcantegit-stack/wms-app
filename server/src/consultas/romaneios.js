@@ -6,6 +6,7 @@ import { emTransacao } from "../banco.js";
 import { motivoParaNaoEntrar, validarFechamento, numeroDoRomaneio, dataHoraDaSaida } from "../../../compartilhado/regras/romaneio.js";
 import { ErroDoQuadro } from "./quadro.js";
 import { numerosDosAcrescimos } from "./conferencia.js";
+import { avisarSituacao } from "./volta-sankhya.js";
 
 export { ErroDoQuadro as ErroDoRomaneio };
 const erro = (msg, status = 409) => new ErroDoQuadro(msg, status);
@@ -18,7 +19,7 @@ const CONFERIDO = "c.status IN ('conferido', 'divergente')";
 async function pedidosDosRomaneios(conexao, ids) {
   if (!ids.length) return new Map();
   const { rows } = await conexao.query(
-    `SELECT rp.romaneio_id, rp.pedido, rp.posicao, p.cliente, p.cidade, p.rota, p.nota_numero, p.acrescimo_de, p.doca,
+    `SELECT rp.romaneio_id, rp.pedido, rp.posicao, p.cliente, p.cidade, p.rota, p.nota_numero, p.acrescimo_de, p.doca, p.financeiro_no_pedido,
             coalesce(c.volumes, 1) AS volumes, p.observacao_pedido, p.observacao_para, c.observacao AS obs_volumes,
             coalesce((SELECT array_agg(l.volume ORDER BY l.volume) FROM romaneio_leituras l
                        WHERE l.romaneio_id = rp.romaneio_id AND l.pedido = rp.pedido), '{}') AS lidos
@@ -32,7 +33,7 @@ async function pedidosDosRomaneios(conexao, ids) {
   for (const r of rows) {
     if (!por.has(r.romaneio_id)) por.set(r.romaneio_id, []);
     por.get(r.romaneio_id).push({
-      id: r.pedido, posicao: r.posicao, cliente: r.cliente, cidade: r.cidade, rota: r.rota, nota: r.nota_numero,
+      id: r.pedido, posicao: r.posicao, cliente: r.cliente, cidade: r.cidade, rota: r.rota, nota: r.nota_numero, soPedido: !!r.financeiro_no_pedido,
       acrescimoDe: r.acrescimo_de, acrescimoN: acrescimos.get(r.pedido) ?? null, doca: r.doca, volumes: r.volumes, lidos: r.lidos, obsPedido: r.observacao_pedido ?? null, obsPara: r.observacao_para ?? null, obs: r.obs_volumes ?? null,
     });
   }
@@ -73,7 +74,8 @@ export async function quadroDoEmbarque(pool) {
 
 export async function faturadosSemRomaneio(conexao) {
   return (await conexao.query(
-    `SELECT p.id, p.cliente, p.cidade, p.rota, p.nota_numero AS nota, p.acrescimo_de AS "acrescimoDe", coalesce(c.volumes, 1) AS volumes
+    `SELECT p.id, p.cliente, p.cidade, p.rota, p.nota_numero AS nota, coalesce(p.financeiro_no_pedido, false) AS "soPedido",
+            p.acrescimo_de AS "acrescimoDe", coalesce(c.volumes, 1) AS volumes
        FROM pedidos p LEFT JOIN conferencias c ON c.pedido = p.id
       WHERE p.setor = 'exp' AND p.nota_nunota IS NOT NULL AND NOT p.aguardando AND p.cancelado IS NULL
         AND NOT EXISTS (SELECT 1 FROM romaneio_pedidos rp WHERE rp.pedido = p.id)
@@ -190,6 +192,8 @@ export function fecharRomaneio(pool, { id, motorista, veiculo, km, saida, por, c
         WHERE id = $1`,
       [id, por, Number(motorista.codigo), String(motorista.nome || ""), Number(veiculo.codigo), String(veiculo.nome || ""),
         v.fechamento.km, dataHoraDaSaida(new Date(agora).getTime(), v.fechamento.saida), criarOc ? "pendente" : "desligada"]);
+    // v108: os que ficaram no romaneio saíram (os sem volume no veículo voltaram para os faturados)
+    await avisarSituacao(c, (await c.query("SELECT pedido FROM romaneio_pedidos WHERE romaneio_id = $1", [id])).rows.map((x) => x.pedido), "EMBARCADO");
     return { id, numero: numeroDoRomaneio(id), oc: criarOc ? "pendente" : "desligada" };
   });
 }
@@ -228,7 +232,11 @@ export function lerVolume(pool, { id, pedido, volume, total = null, por }) {
       `INSERT INTO romaneio_leituras (romaneio_id, pedido, volume, por) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING volume`,
       [id, pedido, volume, por])).rows[0];
     if (!novo) throw erro(`Volume ${volume} de ${pedido} já está no veículo`);
-    if (r.situacao === "aberto") await c.query("UPDATE romaneios SET situacao = 'carregando', inicio = now() WHERE id = $1", [id]);
+    if (r.situacao === "aberto") {
+      await c.query("UPDATE romaneios SET situacao = 'carregando', inicio = now() WHERE id = $1", [id]);
+      // v108: a volta ao Sankhya (só com SANKHYA_VOLTA=ligada): os pedidos do romaneio estão em embarque
+      await avisarSituacao(c, (await c.query("SELECT pedido FROM romaneio_pedidos WHERE romaneio_id = $1", [id])).rows.map((x) => x.pedido), "EMBARQUE");
+    }
     return { id, pedido, volume };
   });
 }
@@ -260,7 +268,7 @@ export function finalizarCarregamento(pool, { id, por }) {
 // os aguardando que ainda não saíram (com a situação de cada um) e os retirados hoje
 export async function aguardandoRetirada(pool) {
   return { pedidos: (await pool.query(
-    `SELECT p.id, p.cliente, p.cidade, p.vendedor, p.status, p.nota_numero AS nota, p.faturado_em AS "faturadoEm",
+    `SELECT p.id, p.cliente, p.cidade, p.vendedor, p.status, p.nota_numero AS nota, coalesce(p.financeiro_no_pedido, false) AS "soPedido", p.faturado_em AS "faturadoEm",
             p.retirado_em AS "retiradoEm", u.nome AS "retiradoPor", c.status AS conferencia, coalesce(c.volumes, 0) AS volumes, p.doca
        FROM pedidos p LEFT JOIN conferencias c ON c.pedido = p.id LEFT JOIN usuarios u ON u.login = p.retirado_por
       WHERE p.setor = 'exp' AND p.aguardando AND p.cancelado IS NULL AND p.pedido_pai IS NULL
@@ -288,19 +296,21 @@ export async function pedidosSemNota(pool, limite = 300) {
       WHERE p.setor = 'exp' AND p.nunota IS NOT NULL AND p.nota_nunota IS NULL AND p.cancelado IS NULL AND ${CONFERIDO}
       ORDER BY c.fim DESC LIMIT $1`, [limite])).rows;
 }
-// notas = [{ pedidoNunota, nunota, numero }]
+// notas = [{ pedidoNunota, nunota, numero, financeiroNoPedido }]
+// v108: financeiroNoPedido = a TOP do pedido inclui o financeiro (ex.: 1229): a Ordem de carga vai no pedido
 export async function gravarNotas(pool, notas) {
   let n = 0;
   for (const x of notas) {
     const r = await pool.query(
-      `UPDATE pedidos SET nota_nunota = $2, nota_numero = $3, faturado_em = now()
-        WHERE nunota = $1 AND setor = 'exp' AND nota_nunota IS NULL`, [x.pedidoNunota, x.nunota, x.numero]);
+      `UPDATE pedidos SET nota_nunota = $2, nota_numero = $3, faturado_em = now(), financeiro_no_pedido = $4
+        WHERE nunota = $1 AND setor = 'exp' AND nota_nunota IS NULL`, [x.pedidoNunota, x.nunota, x.numero, !!x.financeiroNoPedido]);
     n += r.rowCount;
   }
   return n;
 }
 
 // romaneios fechados com a Ordem de carga a criar (quem falhou espera mais a cada tentativa, até 5 minutos)
+// r.notas = os documentos que recebem o número da ordem: o que INCLUI o financeiro (v108): a nota, ou o pedido na 1229
 export async function ordensPendentes(pool, limite = 5) {
   const linhas = (await pool.query(
     `SELECT r.* FROM romaneios r
@@ -309,8 +319,9 @@ export async function ordensPendentes(pool, limite = 5) {
       ORDER BY r.id LIMIT $1`, [limite])).rows;
   for (const r of linhas) {
     r.notas = (await pool.query(
-      `SELECT DISTINCT p.nota_nunota FROM romaneio_pedidos rp JOIN pedidos p ON p.id = rp.pedido
-        WHERE rp.romaneio_id = $1 AND p.nota_nunota IS NOT NULL`, [r.id])).rows.map((x) => x.nota_nunota);
+      `SELECT DISTINCT CASE WHEN p.financeiro_no_pedido THEN p.nunota ELSE p.nota_nunota END AS documento
+         FROM romaneio_pedidos rp JOIN pedidos p ON p.id = rp.pedido
+        WHERE rp.romaneio_id = $1 AND p.nota_nunota IS NOT NULL`, [r.id])).rows.map((x) => x.documento);
   }
   return linhas;
 }

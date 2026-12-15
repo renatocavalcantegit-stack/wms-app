@@ -800,6 +800,43 @@ Aprovada em 11/12/2026 ("pode implementar"). Regras puras: `compartilhado/regras
   continuam marcados e ficam abaixo do marco novo, então não voltam (para testar de novo, use pedidos novos).
   Para desfazer: `pg_restore --clean -d wms <arquivo do backup>`.
 
+## Volta ao Sankhya (v108)
+
+Aprovado em 15/12/2026 (entrega 1 da volta ao Sankhya). Regras puras em `compartilhado/regras/integracao.js`
+(`cortesDoPedido`, `observacaoComBloco`, `financeiroNoPedido`); o pedido de gravação em `src/consultas/volta-sankhya.js`;
+quem grava é o integrador (`gravarEscritas` em `src/integracao/importar.js`). Migração `027`.
+
+- **Só com `SANKHYA_VOLTA=ligada` no `.env`** (**desligada por padrão**). Desligada, nada entra na fila (e nada fica para
+  gravar depois). O primeiro teste é acompanhado pelo user, junto com o primeiro da Ordem de carga.
+- **Situação** (`AD_DOTEO_SITUACAO` no pedido do Sankhya), pedida na mesma transação da etapa e sem repetir a mesma:
+
+  | No WMS | Situação |
+  |---|---|
+  | o separador começa | SEPARANDO |
+  | todas as partes separadas | SEPARADO (também quando uma ocorrência reabre a conferência) |
+  | o conferente começa | CONFERIND |
+  | conferência finalizada | CONFERIDO |
+  | cancelado pelo gestor | CANCELADO |
+  | o romaneio começa a carregar | EMBARQUE |
+  | romaneio fechado | EMBARCADO |
+
+- **Volumes** (Expedição, ao finalizar e ao corrigir): `QTDVOL` e o bloco `[WMS] VOLUMES: ...` na `OBSERVACAO`. Na hora de
+  gravar, o integrador lê a observação atual e troca só a linha que começa com `[WMS] VOLUMES:`: o texto do vendedor fica.
+- **Corte** (ao finalizar a conferência): o que foi pedido menos o que foi conferido, por produto, distribuído pelas
+  linhas do Sankhya a partir da última sequência (`distribuirCorte`). Vai em `TGFITE.QTDCONFERIDA` (entidade `ItemNota`)
+  somado ao corte que a linha já tinha quando entrou no WMS (`itens_origem.corte_anterior`). Só vai a linha que mudou
+  (`itens_origem.corte_enviado`); conferir de novo acerta o valor. Na remessa de produção vai para as linhas das 1224.
+- **Ordem na fila:** cada documento grava na ordem em que as gravações foram pedidas; uma gravação que falhou segura as
+  seguintes DO MESMO documento (os outros seguem). Erro: tenta de novo, até 50 vezes, esperando mais a cada vez.
+- **Ordem de carga no documento do financeiro:** ao ver o faturamento, o integrador lê a última versão da TOP do pedido e
+  da nota. O número da Ordem de carga vai no documento que **inclui** o financeiro (`ATUALFIN = 1` e `TIPATUALFIN = 'I'`):
+  normalmente a nota (1226 → 1218); no faturamento parcial (pedido 1229 → nota 1230) vai no **pedido**
+  (`pedidos.financeiro_no_pedido`). Nenhum dos dois: na nota, como antes.
+- **Romaneio:** ao lado do pedido aparece a NF ("PV-260838 · NF 4798"); no formato da 1229 só o número do pedido. A 1229
+  sai do armazém uma vez só: é um pedido do WMS, faturado quando aparece a primeira nota 1230.
+- **No PC do servidor:** `npm run migrar` antes de reiniciar. Para ligar, acrescentar `SANKHYA_VOLTA=ligada` no `.env` e
+  reiniciar, com o primeiro teste acompanhado.
+
 ## Romaneio do embarque (v105)
 
 Aprovado em 14/12/2026 (entrega 4 do plano do romaneio). A demonstração (v104) é a especificação. Regras puras em

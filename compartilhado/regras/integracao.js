@@ -63,7 +63,7 @@ export function juntarPorProduto(linhas) {
     if (!porProduto.has(produto)) porProduto.set(produto, { produto, qtd: 0, origens: [] });
     const item = porProduto.get(produto);
     item.qtd = arredondar(item.qtd + Number(l.qtd));
-    item.origens.push({ nunota: Number(l.nunota), sequencia: Number(l.sequencia), qtd: Number(l.qtd) });
+    item.origens.push({ nunota: Number(l.nunota), sequencia: Number(l.sequencia), qtd: Number(l.qtd), corteAnterior: Number(l.corte) || 0 });
   }
   return [...porProduto.values()];
 }
@@ -83,6 +83,47 @@ export function distribuirCorte(origens, corte) {
   }
   return resultado;
 }
+
+// ---------- v108: a volta ao Sankhya ----------
+// Só com SANKHYA_VOLTA=ligada no .env (desligada por padrão; o primeiro teste é acompanhado pelo user).
+export const voltaLigada = (env = {}) => String(env.SANKHYA_VOLTA || "").trim().toLowerCase() === "ligada";
+
+// O corte de um pedido conferido, linha por linha (TGFITE.QTDCONFERIDA = o corte que a linha já tinha + o de agora).
+// linhas = itens_origem do pedido: [{ nunota, sequencia, produto, qtd, corteAnterior, corteEnviado }]
+//   (qtd = o que entrou no WMS, já sem o corte anterior)
+// conferido = Map(produto → quantidade conferida)
+// Devolve só as linhas cujo valor mudou desde a última gravação: [{ nunota, sequencia, valor }].
+// Conferir de novo (pedido reaberto) acerta o valor: o que voltou a ter tudo volta ao corte anterior.
+export function cortesDoPedido(linhas, conferido) {
+  const porProduto = new Map();
+  for (const l of linhas) (porProduto.get(l.produto) || porProduto.set(l.produto, []).get(l.produto)).push(l);
+  const resultado = [];
+  for (const [produto, ls] of porProduto) {
+    const pedido = arredondar(ls.reduce((t, l) => t + Number(l.qtd), 0));
+    const corte = Math.max(0, arredondar(pedido - Number(conferido.get(produto) || 0)));
+    const agora = new Map(distribuirCorte(ls, corte).map((x) => [`${x.nunota}|${x.sequencia}`, x.corte]));
+    for (const l of ls) {
+      const valor = arredondar(Number(l.corteAnterior || 0) + (agora.get(`${l.nunota}|${l.sequencia}`) || 0));
+      const ultimo = l.corteEnviado == null ? Number(l.corteAnterior || 0) : Number(l.corteEnviado);
+      if (valor !== arredondar(ultimo)) resultado.push({ nunota: l.nunota, sequencia: l.sequencia, valor });
+    }
+  }
+  return resultado;
+}
+
+// A observação do pedido no Sankhya com o bloco do WMS: o texto do vendedor fica e o bloco [WMS] anterior é trocado.
+export const MARCA_DO_BLOCO = "[WMS] VOLUMES:";
+export function observacaoComBloco(atual, bloco) {
+  const linhas = String(atual ?? "").split(/\r?\n/).filter((l) => !l.trim().startsWith(MARCA_DO_BLOCO));
+  while (linhas.length && !linhas[linhas.length - 1].trim()) linhas.pop();
+  return [...linhas, bloco].filter((l, i) => i > 0 || l.trim()).join("\n");
+}
+
+// A Ordem de carga vai no documento que INCLUI o financeiro (TOP com ATUALFIN = 1 e TIPATUALFIN = I, a última versão):
+// normalmente a nota (1226 → 1218); quando é o próprio pedido (1229 → 1230, faturamento parcial), vai no pedido.
+// Nenhum dos dois inclui: vai na nota, como antes.
+export const incluiFinanceiro = (top) => Number(top?.atualFin) === 1 && String(top?.tipAtualFin || "").trim().toUpperCase() === "I";
+export const financeiroNoPedido = (topDoPedido, topDaNota) => incluiFinanceiro(topDoPedido) && !incluiFinanceiro(topDaNota);
 
 // ---------- endereço de separação de cada item ----------
 export const SEM_PICKING = "SEM PICKING";

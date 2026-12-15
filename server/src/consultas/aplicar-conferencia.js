@@ -3,6 +3,7 @@
 // aqui só se lê, chama a regra e grava. Roda dentro da transação do lote (consultas/acoes.js).
 import { avaliarAcaoDaConferencia } from "../../../compartilhado/regras/acoes-conferencia.js";
 import { criarDevolucao, marcarEntregue, anotarNaOcorrencia } from "./devolucoes.js";
+import { avisarSituacao, avisarConferido, avisarVolumes } from "./volta-sankhya.js";
 
 // v96: confere quem está na operação de conferência (o conferente, ou o separador que entrou no computador do posto)
 import { operacaoDe } from "../../../compartilhado/regras/equipe.js";
@@ -106,5 +107,10 @@ export async function aplicarAcaoDaConferencia(conexao, usuario, acao) {
       [id, x.produto, x.qtd, x.fora],
     );
   }
+  // v108: a volta ao Sankhya (só com SANKHYA_VOLTA=ligada): a etapa, e na finalização os volumes e o corte
+  const novo = r.conferencia.status;
+  if (novo === "andamento" && conferencia.status !== "andamento") await avisarSituacao(conexao, id, "CONFERIND");
+  if ((novo === "conferido" || novo === "divergente") && acao.tipo === "conferencia.finalizar") await avisarConferido(conexao, id);
+  if (acao.tipo === "conferencia.volumes") await avisarVolumes(conexao, id);
   return { resultado: "aplicada", motivo: null };
 }

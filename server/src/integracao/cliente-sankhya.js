@@ -87,6 +87,16 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
         records: [{ pk: { NUNOTA: String(nunota) }, values: valores }],
       });
     },
+    // v108: grava campos de UMA linha do item (TGFITE), ex.: { QTDCONFERIDA: 3 } (o corte). Mesmo formato do cabeçalho:
+    // a chave (NUNOTA e SEQUENCIA) são os campos 0 e 1, e os valores vão a partir do índice 2, na ordem de "fields".
+    async salvarItem(nunota, sequencia, campos) {
+      const nomes = Object.keys(campos);
+      const valores = Object.fromEntries(nomes.map((n, i) => [String(i + 2), campos[n] == null ? "" : String(campos[n])]));
+      await servico("DatasetSP.save", {
+        entityName: "ItemNota", standAlone: false, fields: ["NUNOTA", "SEQUENCIA", ...nomes],
+        records: [{ pk: { NUNOTA: String(nunota), SEQUENCIA: String(sequencia) }, values: valores }],
+      });
+    },
     // v105: cria um registro novo (sem pk: o Sankhya numera, como a Ordem de carga pela TGFNUM) e devolve a resposta
     // crua do DatasetSP.save (quem chama confere o número por uma consulta, que não depende do formato da resposta)
     async criarRegistro(entidade, campos) {

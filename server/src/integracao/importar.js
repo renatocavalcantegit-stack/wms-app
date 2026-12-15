@@ -19,6 +19,8 @@ import { ROTAS } from "../../../compartilhado/regras/rotas.js";
 import { criarComparador } from "../../../compartilhado/regras/ordem-separacao.js";
 import { regiaoDaRota, numeroDoRomaneio } from "../../../compartilhado/regras/romaneio.js";
 import { pedidosSemNota, gravarNotas, ordensPendentes, marcarOcCriada, marcarOcErro } from "../consultas/romaneios.js";
+import { pedirEscrita } from "../consultas/volta-sankhya.js";
+import { observacaoComBloco } from "../../../compartilhado/regras/integracao.js";
 
 const ESCRITAS_POR_CICLO = 20;
 export const MAXIMO_DE_TENTATIVAS = 50;
@@ -35,9 +37,8 @@ export async function registrar(conexao, tipo, mensagem, { documento = null, nun
   await conexao.query("INSERT INTO integracao_registros (tipo, documento, nunota, mensagem) VALUES ($1, $2, $3, $4)",
     [tipo, documento, nunota, mensagem]);
 }
-export async function pedirEscrita(conexao, nunota, campos) {
-  await conexao.query("INSERT INTO integracao_escritas (nunota, campos) VALUES ($1, $2)", [nunota, JSON.stringify(campos)]);
-}
+// a fila de gravações (v108: o pedido da gravação mora em consultas/volta-sankhya.js, que as telas também usam)
+export { pedirEscrita };
 const marcaDeImportado = (situacao) => ({
   AD_DOTEO_IMPORTADO: "S", AD_DOTEO_DHIMPORT: dataHoraParaOSankhya(new Date()), AD_DOTEO_SITUACAO: situacao,
 });
@@ -94,21 +95,32 @@ export async function ciclo(pool, fonte) {
 }
 
 // ---------- 5) a fila de gravações no Sankhya ----------
+// Cada gravação de um documento espera as anteriores DELE (ordem garantida: a situação, a observação e o corte nunca
+// chegam trocados); documentos diferentes não esperam um pelo outro.
+// v108: tipo cabecalho (TGFCAB), item (a linha: corte) ou observacao (lê a atual e troca só o bloco [WMS]).
 async function gravarEscritas(pool, fonte, resumo) {
-  // quem falhou espera mais a cada tentativa (até 5 minutos), para não martelar o Sankhya fora do ar
+  // quem falhou espera mais a cada tentativa (até 5 minutos), para não martelar o Sankhya fora do ar ("pronta")
   const { rows } = await pool.query(
-    `SELECT id, nunota, campos, tentativas FROM integracao_escritas
-      WHERE feita_em IS NULL AND tentativas < $1
-        AND (tentada_em IS NULL OR tentada_em < now() - least(tentativas * 10, 300) * interval '1 second')
-      ORDER BY id LIMIT $2`,
-    [MAXIMO_DE_TENTATIVAS, ESCRITAS_POR_CICLO],
+    `SELECT id, nunota, campos, tentativas, tipo, sequencia,
+            (tentada_em IS NULL OR tentada_em < now() - least(tentativas * 10, 300) * interval '1 second') AS pronta
+       FROM integracao_escritas WHERE feita_em IS NULL AND tentativas < $1 ORDER BY id LIMIT $2`,
+    [MAXIMO_DE_TENTATIVAS, ESCRITAS_POR_CICLO * 10],
   );
+  const parados = new Set(); // documentos com uma gravação esperando: as seguintes dele esperam também
+  let feitas = 0;
   for (const e of rows) {
+    if (parados.has(e.nunota) || !e.pronta || feitas >= ESCRITAS_POR_CICLO) { parados.add(e.nunota); continue; }
+    feitas++;
     try {
-      await fonte.salvarCabecalho(e.nunota, e.campos);
+      if (e.tipo === "item") await fonte.salvarItem(e.nunota, e.sequencia, e.campos);
+      else if (e.tipo === "observacao") {
+        const { bloco, ...campos } = e.campos;
+        await fonte.salvarCabecalho(e.nunota, { ...campos, OBSERVACAO: observacaoComBloco(await fonte.observacao(e.nunota), bloco) });
+      } else await fonte.salvarCabecalho(e.nunota, e.campos);
       await pool.query("UPDATE integracao_escritas SET feita_em = now(), tentada_em = now(), ultimo_erro = NULL WHERE id = $1", [e.id]);
       resumo.escritas++;
     } catch (erro) {
+      parados.add(e.nunota);
       await pool.query("UPDATE integracao_escritas SET tentativas = tentativas + 1, tentada_em = now(), ultimo_erro = $2 WHERE id = $1",
         [e.id, erro.message]);
       if (e.tentativas + 1 >= MAXIMO_DE_TENTATIVAS) {
@@ -145,7 +157,7 @@ async function criarOrdensDeCarga(pool, fonte, resumo) {
       await emTransacao(pool, async (c) => {
         await marcarOcCriada(c, r.id, numero);
         for (const nunota of r.notas) await pedirEscrita(c, nunota, { ORDEMCARGA: numero });
-        await registrar(c, "atualizado", `${marca}: Ordem de carga ${numero} criada no Sankhya (${r.notas.length} nota(s)).`, { documento: numeroDoRomaneio(r.id) });
+        await registrar(c, "atualizado", `${marca}: Ordem de carga ${numero} criada no Sankhya (${r.notas.length} documento(s)).`, { documento: numeroDoRomaneio(r.id) });
       });
       resumo.atualizados++; // as telas redesenham (o número da ordem aparece no romaneio)
     } catch (e) {
@@ -230,9 +242,9 @@ async function gravarItens(c, pedidoId, itens) {
   );
   const origens = itens.flatMap((i) => i.origens.map((o) => ({ ...o, produto: i.produto })));
   await c.query(
-    `INSERT INTO itens_origem (pedido_id, produto, nunota, sequencia, qtd)
-     SELECT $1, x.produto, x.nunota, x.sequencia, x.qtd
-       FROM jsonb_to_recordset($2::jsonb) AS x(produto text, nunota int, sequencia int, qtd numeric)`,
+    `INSERT INTO itens_origem (pedido_id, produto, nunota, sequencia, qtd, corte_anterior)
+     SELECT $1, x.produto, x.nunota, x.sequencia, x.qtd, coalesce(x."corteAnterior", 0)
+       FROM jsonb_to_recordset($2::jsonb) AS x(produto text, nunota int, sequencia int, qtd numeric, "corteAnterior" numeric)`,
     [pedidoId, JSON.stringify(origens)],
   );
 }

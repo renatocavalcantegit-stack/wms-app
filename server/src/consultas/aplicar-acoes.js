@@ -11,6 +11,7 @@ import { baixarDaSeparacao } from "./baixa-separacao.js";
 import { aplicarAcaoDoAbastecimento, verificarAutomatico } from "./abastecimento.js";
 import { aplicarAcaoDoInventario } from "./inventario.js";
 import { quantoBaixar } from "../../../compartilhado/regras/baixa-separacao.js";
+import { avisarSituacao } from "./volta-sankhya.js";
 
 // quais perfis podem mandar cada grupo de ações
 // v96: separa quem está na operação de separação (o separador, ou o conferente que entrou num coletor)
@@ -99,5 +100,13 @@ export async function aplicarAcao(conexao, usuario, acao) {
   if (r.entregar) await marcarEntregue(conexao, { pedido: pedidoOriginal, origem: "separador", login: usuario.login, soDele: true });
   // Fase 2: o pedido separado entra na caixa de entrada da conferência
   if (acao.tipo === "separacao.concluir" && r.pedido.status === "concluido") await entrarNaConferencia(conexao, pedido);
+  // v108: a volta ao Sankhya (só com SANKHYA_VOLTA=ligada): começou a separar; separado quando todas as partes terminaram
+  if (acao.tipo === "separacao.iniciar" && r.pedido.status === "andamento" && pedido.status !== "andamento") await avisarSituacao(conexao, pedidoId, "SEPARANDO");
+  if (acao.tipo === "separacao.concluir" && r.pedido.status === "concluido") {
+    const faltam = pedido.pedidoPai
+      ? Number((await conexao.query("SELECT count(*) AS n FROM pedidos WHERE pedido_pai = $1 AND status <> 'concluido'", [pedido.pedidoPai])).rows[0].n)
+      : 0;
+    if (!faltam) await avisarSituacao(conexao, pedidoId, "SEPARADO");
+  }
   return { resultado: "aplicada", motivo: null };
 }

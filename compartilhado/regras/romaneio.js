@@ -27,6 +27,10 @@ export function acharPorPedidoOuNota(digitado, pedidos) {
   return pedidos.find((p) => mesmoPedido(p.id, t)) || pedidos.find((p) => p.nota != null && String(p.nota) === t) || null;
 }
 
+// v108: o que o romaneio mostra ao lado do número do pedido: a NF. Quando o financeiro está no próprio pedido
+// (TOP 1229, faturamento parcial), só o número do pedido (soPedido): a NF não aparece.
+export const textoDaNota = (p) => (p?.soPedido ? "" : `NF ${p?.nota ?? "—"}`);
+
 // Pode entrar no romaneio? p: { id, nota, aguardando, cancelado, romaneio }. emOutro: o romaneio em que ele já está.
 // Devolve null (pode) ou a mensagem para o coordenador.
 export function motivoParaNaoEntrar(p, { romaneioAtual = null } = {}) {

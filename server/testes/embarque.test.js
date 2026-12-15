@@ -67,12 +67,14 @@ test("o pedido conferido só entra no romaneio depois de faturado no Sankhya", a
   assert.equal(r.status, 409);
   assert.match(r.corpo.erro, /ainda não foi faturado/);
 
-  sk.notas.push({ pedidoNunota: 310401, nunota: 410401, numero: 236001 }, { pedidoNunota: 310402, nunota: 410402, numero: 236002 },
+  // v108: o PV-10401 é do formato da 1229 (o financeiro está no pedido): a Ordem de carga vai no pedido e a tela não mostra a NF
+  sk.notas.push({ pedidoNunota: 310401, nunota: 410401, numero: 236001, financeiroNoPedido: true }, { pedidoNunota: 310402, nunota: 410402, numero: 236002 },
     { pedidoNunota: 310403, nunota: 410403, numero: 236003 }, { pedidoNunota: 310404, nunota: 410404, numero: 236004 });
   await integ.agora();
   const q = (await coord("GET", "/api/embarque/quadro")).corpo;
   assert.deepEqual(q.faturados.map((p) => p.id), ["PV-10401", "PV-10402", "PV-10403"]); // o aguardando não entra
   assert.equal(q.faturados[0].nota, 236001);
+  assert.deepEqual(q.faturados.map((p) => p.soPedido), [true, false, false]);
   assert.deepEqual(q.operadores.map((o) => o.login), ["embarque"]);
 });
 
@@ -148,8 +150,9 @@ test("fechar: valida, tira o pedido que não subiu e cria a Ordem de carga no Sa
   assert.equal(ordem.marca, "Romaneio WMS R-0001");
   assert.deepEqual([ordem.motorista, ordem.veiculo, ordem.km, ordem.regiao], [501, 7, 12345, 10500]);
   assert.match(ordem.saida, / 14:30:00$/);
-  // só a nota do pedido que subiu ganha o número da ordem; o PV-10402 volta para os faturados
-  assert.deepEqual(sk.gravacoes.filter((g) => "ORDEMCARGA" in g), [{ nunota: 410401, ORDEMCARGA: 4816 }]);
+  // só o pedido que subiu ganha o número da ordem; o PV-10402 volta para os faturados.
+  // v108: o PV-10401 tem o financeiro no pedido (1229): o número vai no PEDIDO (310401), não na nota 410401
+  assert.deepEqual(sk.gravacoes.filter((g) => "ORDEMCARGA" in g), [{ nunota: 310401, ORDEMCARGA: 4816 }]);
   const q = (await coord("GET", "/api/embarque/quadro")).corpo;
   assert.deepEqual(q.faturados.map((p) => p.id), ["PV-10402", "PV-10403"]);
   assert.equal(q.romaneios[0].situacao, "fechado");

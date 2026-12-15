@@ -17,7 +17,7 @@ import {
   buscarQuadroDoEmbarque, buscarCadastros, criarRomaneio, editarRomaneio, desfazerRomaneio, moverRomaneio, fecharRomaneio,
   buscarRetiradas, marcarRetirado,
 } from "./js/dados/romaneio.js";
-import { acharPorPedidoOuNota, validarFechamento, horarioDeSaida } from "./compartilhado/regras/romaneio.js";
+import { acharPorPedidoOuNota, validarFechamento, horarioDeSaida, textoDaNota } from "./compartilhado/regras/romaneio.js";
 import { ROTAS, rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
 
 const esc = (s) => escapar(s ?? "");
@@ -93,7 +93,7 @@ export function resumoDoEmbarqueReal() {
 }
 export function textoDaBuscaDoEmbarque(id) {
   const r = romaneioDe(id);
-  return r ? `${r.numero} ${nomeDaRota(r.rota)} ${r.motorista || ""} ${r.veiculo || ""} ${r.oc.numero ? `OC ${r.oc.numero}` : ""} ${r.pedidos.map((p) => `${p.id} ${p.cliente} ${p.cidade} ${p.nota || ""}`).join(" ")}` : "";
+  return r ? `${r.numero} ${nomeDaRota(r.rota)} ${r.motorista || ""} ${r.veiculo || ""} ${r.oc.numero ? `OC ${r.oc.numero}` : ""} ${r.pedidos.map((p) => `${p.id} ${p.cliente} ${p.cidade} ${p.soPedido ? "" : p.nota || ""}`).join(" ")}` : "";
 }
 
 // ---------- desenho ----------
@@ -239,7 +239,7 @@ function abrirRomaneio(editar = null) {
       <p class="rom-sub">Bipe ou digite o pedido ou a NF, na ordem de entrega do motorista</p>
       <div class="rom-topo">
         <select id="romRota"><option value="">Rota…</option>${ROTAS.map((r) => `<option value="${r.id}" ${r.id === rota ? "selected" : ""}>${esc(r.nome)}</option>`).join("")}</select>
-        <form id="romForm" class="rom-bipe"><input id="romIn" list="romSug" autocomplete="off" placeholder="Pedido ou NF" aria-label="Pedido ou NF"><datalist id="romSug">${q.faturados.map((p) => `<option value="${nP(p.id)}">NF ${p.nota} · ${esc(p.cliente)} · ${esc(nomeDaRota(p.rota))}</option>`).join("")}</datalist></form>
+        <form id="romForm" class="rom-bipe"><input id="romIn" list="romSug" autocomplete="off" placeholder="Pedido ou NF" aria-label="Pedido ou NF"><datalist id="romSug">${q.faturados.map((p) => `<option value="${nP(p.id)}">${[textoDaNota(p), esc(p.cliente), esc(nomeDaRota(p.rota))].filter(Boolean).join(" · ")}</option>`).join("")}</datalist></form>
       </div>
       <div id="romLista" class="rom-lista"></div>
       <p id="romErro" class="rom-erro" hidden></p>
@@ -251,7 +251,7 @@ function abrirRomaneio(editar = null) {
     $m("#romLista").innerHTML = ids.length ? ids.map((id, i) => {
       const p = doId(id), outra = rota && p.rota !== rota;
       return `<div class="rom-linha" draggable="true" data-i="${i}"><b>${i + 1}º</b><span>${nP(id)} <small>${esc(p.cliente)}</small>${outra ? ` <em class="rom-outra">${esc(nomeDaRota(p.rota))}</em>` : ""}</span>
-          <span class="rom-nf">NF ${p.nota ?? "—"}</span><span class="rom-vol">${p.volumes} vol.</span><button type="button" class="rom-x" data-tirar="${i}" aria-label="Tirar ${nP(id)}">×</button></div>`;
+          <span class="rom-nf">${textoDaNota(p)}</span><span class="rom-vol">${p.volumes} vol.</span><button type="button" class="rom-x" data-tirar="${i}" aria-label="Tirar ${nP(id)}">×</button></div>`;
     }).join("") : `<p class="rom-vazio">Nenhum pedido ainda</p>`;
   };
   lista();
@@ -360,7 +360,7 @@ function desenharGaveta() {
   const linhas = r.pedidos.map((p, i) => {
     const ok = p.lidos.length >= p.volumes, n = p.lidos.length;
     const dot = ok ? `<span class="sdot ok"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></span>` : n ? `<span class="sdot part" style="--p:${Math.round((n / p.volumes) * 100)}%"></span>` : `<span class="sdot"></span>`;
-    return `<tr class="${ok ? "ok" : ""}"><td>${dot}</td><td class="r">${i + 1}º</td><td><b>${nP(p.id)}</b><small>NF ${p.nota ?? "—"}</small></td>
+    return `<tr class="${ok ? "ok" : ""}"><td>${dot}</td><td class="r">${i + 1}º</td><td><b>${nP(p.id)}</b><small>${textoDaNota(p)}</small></td>
       <td>${esc(p.cliente)}<small>${esc(p.cidade || "")}</small></td><td class="r">${n}/${p.volumes}</td></tr>`;
   }).join("");
   const acoes = r.situacao === "aberto" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" data-geeditar="${r.id}">Editar pedidos e ordem</button><button class="btn ghost" data-gedesfazer="${r.id}">Desfazer romaneio</button></div></section>`
@@ -492,7 +492,7 @@ function ligarEventos() {
 
 const ret = { pedidos: null, erro: "", filtro: "emb", ctx: null };
 const SITUACAO_DA_RETIRADA = (p) => p.retiradoEm ? ["fim", "ok", `Retirado ${hora(p.retiradoEm)}`, p.retiradoPor ? `baixa por ${p.retiradoPor}` : ""]
-  : p.nota ? ["emb", "wait", "Aguardando retirada", `NF ${p.nota}`]
+  : p.nota ? ["emb", "wait", "Aguardando retirada", textoDaNota(p)]
   : ["conf", "", p.conferencia === "conferido" || p.conferencia === "divergente" ? "Aguardando faturamento" : p.conferencia ? "Em conferência" : "Em separação", ""];
 
 export async function ligarRetiradas({ sess, container, toast, aoMudar = () => {} }) {
@@ -542,7 +542,7 @@ export function desenharRetiradas() {
         <td><span class="spill ${cls}"><i></i>${esc(txt)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}${p.nota && !p.retiradoEm ? `<button class="c-skip ac-ret" data-rtretirar="${esc(p.id)}">Retirado</button>` : ""}</td>
         <td>${p.doca ? `<span class="dchip">${esc(p.doca)}</span>` : "—"}</td>
         <td class="mono">${p.volumes || "—"}</td>
-        <td class="mono">${p.nota || "—"}</td>
+        <td class="mono">${p.soPedido ? "—" : p.nota || "—"}</td>
       </tr>`;
   }).join("");
   b.innerHTML = (ret.erro ? `<div class="gq-aviso erro">${esc(ret.erro)}</div>` : "") + `<section class="ac-panel">
