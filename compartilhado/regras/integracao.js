@@ -147,15 +147,16 @@ export function enderecoDoCliente({ tipo, logradouro, numero, complemento, bairr
 export const cidadeDoCliente = (cidade, uf) => [limpo(cidade), limpo(uf)].filter(Boolean).join(" · ");
 
 // ---------- rota ----------
-// A rota do cliente vem do Sankhya (TGFRTP → TGFROT). Enquanto o cadastro de rotas do WMS não vem do Sankhya,
-// a rota é ligada pelo NOME a uma rota do WMS (que tem o horário de corte). Sem par: o pedido chega sem rota e o
-// coordenador escolhe (como já acontece hoje).
+// A rota do cliente vem do Sankhya (TGFRTP → TGFROT). v111: a lista de rotas do WMS também vem do Sankhya e a ligação
+// é pelo CÓDIGO (server/src/consultas/rotas.js). O NOME só liga a rota que o WMS já tinha à do Sankhya, na primeira
+// leitura ("CEARA TRANSPORTES" = "Ceará Transporte"). Sem par: o pedido chega sem rota e o coordenador escolhe.
 const chave = (t) => limpo(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+export function mesmoNomeDeRota(x, y) {
+  const a = chave(x), b = chave(y);
+  return !!a && !!b && (a === b || a.startsWith(b) || b.startsWith(a));
+}
 export function rotaDoSankhya(nome, rotasDoWms) {
-  const a = chave(nome);
-  if (!a) return null;
-  const achada = rotasDoWms.find((r) => { const b = chave(r.nome); return b && (a === b || a.startsWith(b) || b.startsWith(a)); });
-  return achada ? achada.id : null;
+  return rotasDoWms.find((r) => mesmoNomeDeRota(nome, r.nome))?.id ?? null;
 }
 
 // ---------- o pedido mudou no Sankhya ----------

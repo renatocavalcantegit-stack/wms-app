@@ -88,3 +88,43 @@ test("regraTexto: explicação da regra de cada rota", () => {
     "Pedidos até 12:00 embarcam hoje; até 13:00 ficam fora do horário para você decidir · 12h–14h embarca no dia seguinte pela manhã, inclusive sábado");
   assert.equal(regraTexto("itaitinga"), "Rota semanal · embarca na quarta · pedidos até 13:00 de quarta; até 14:00 fica fora do horário");
 });
+
+// ---------- v111: a lista do servidor (Sankhya + tela Rotas) ----------
+import { ROTAS, usarRotas, configurada, diasDaRota, textoDosDias, erroDaConfiguracao, corDaRotaNova, CORES } from "../compartilhado/regras/rotas.js";
+
+test("v111: a lista do servidor troca as rotas; a inativa some das listas mas ainda tem nome; sem horário não calcula", () => {
+  const antes = [...ROTAS];
+  try {
+    usarRotas([
+      { id: "centro", codigo: 1, nome: "Centro", cor: "#2563EB", corte: "10:00", dias: [1, 3, 5], ativa: true },
+      { id: "sk6", codigo: 6, nome: "Serv Luz", cor: "#475569", corte: null, dias: [], ativa: true },
+      { id: "maracanau", codigo: null, nome: "Maracanaú", cor: "#16A34A", corte: "11:00", dias: [1, 2, 3, 4, 5], ativa: false },
+    ]);
+    assert.deepEqual(ROTAS.map((r) => r.id), ["centro", "sk6"]);
+    assert.equal(rota("maracanau").nome, "Maracanaú"); // o pedido antigo ainda mostra o nome
+    assert.equal(rota("cascavel").nome, "Cascavel");   // a simulação da demonstração continua achando as dela
+    assert.equal(configurada("centro"), true);
+    assert.equal(configurada("sk6"), false);
+    assert.equal(calcEmbarque("sk6", new Date(2026, 11, 14, 8, 0).getTime()), null);
+    assert.match(regraTexto("sk6"), /Falta configurar/);
+    // seg, qua e sex com corte 10:00: segunda 9h embarca segunda; terça vai para quarta
+    assert.deepEqual(calcEmbarque("centro", new Date(2026, 11, 14, 9, 0).getTime()), { data: "2026-12-14", fora: false });
+    assert.deepEqual(calcEmbarque("centro", new Date(2026, 11, 15, 9, 0).getTime()), { data: "2026-12-16", fora: false });
+    assert.equal(embarca("centro", "2026-12-15"), false);
+    assert.match(regraTexto("centro"), /Sai seg, qua e sex/);
+  } finally { usarRotas(antes); }
+});
+
+test("v111: dias de saída, texto e validação da tela Rotas", () => {
+  assert.deepEqual(diasDaRota(rota("messejana")), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(diasDaRota(rota("itaitinga")), [3]);
+  assert.equal(textoDosDias([1, 2, 3, 4, 5]), "seg a sex");
+  assert.equal(textoDosDias([6, 1, 2, 3, 4, 5]), "seg a sáb");
+  assert.equal(textoDosDias([3]), "qua");
+  assert.equal(textoDosDias([1, 3]), "seg e qua");
+  assert.equal(erroDaConfiguracao({ corte: "11:00", dias: [1], cor: "#2563EB" }), null);
+  assert.match(erroDaConfiguracao({ corte: "25:00", dias: [1], cor: "#2563EB" }), /horário/);
+  assert.match(erroDaConfiguracao({ corte: "11:00", dias: [], cor: "#2563EB" }), /dia/);
+  assert.match(erroDaConfiguracao({ corte: "11:00", dias: [1], cor: "azul" }), /cor/);
+  assert.ok(CORES.includes(corDaRotaNova(6)));
+});

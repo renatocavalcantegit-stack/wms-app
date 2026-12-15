@@ -11,11 +11,11 @@
 // uma fonte falsa com as mesmas funções.
 import { emTransacao } from "../banco.js";
 import {
-  linhasQueEntram, juntarPorProduto, enderecoDeSeparacao, enderecoDoCliente, cidadeDoCliente, rotaDoSankhya,
+  linhasQueEntram, juntarPorProduto, enderecoDeSeparacao, enderecoDoCliente, cidadeDoCliente,
   podeAtualizarSozinho, assinaturaDosItens, entraPeloMarco, dataHoraParaOSankhya, idDoPedido, idDaRemessa,
   TIPO_COMPRA, TIPO_PRODUCAO,
 } from "../../../compartilhado/regras/integracao.js";
-import { ROTAS } from "../../../compartilhado/regras/rotas.js";
+import { listarRotas, rotaDoCliente, gravarRotasDoSankhya } from "../consultas/rotas.js";
 import { criarComparador } from "../../../compartilhado/regras/ordem-separacao.js";
 import { regiaoDaRota, numeroDoRomaneio } from "../../../compartilhado/regras/romaneio.js";
 import { pedidosSemNota, gravarNotas, ordensPendentes, marcarOcCriada, marcarOcErro } from "../consultas/romaneios.js";
@@ -77,6 +77,8 @@ export async function ciclo(pool, fonte) {
   const parte = async (nome, fn) => {
     try { await fn(); } catch (e) { resumo.erros.push(`${nome}: ${e.message}`); }
   };
+  // v111: a lista de rotas antes dos pedidos (o pedido novo já acha a rota do cliente pelo código)
+  if (fonte.rotas) await parte("rotas", () => atualizarRotas(pool, fonte));
   await parte("pedidos", () => trazerPedidos(pool, fonte, marco, resumo));
   await parte("remessas de produção", () => trazerRemessas(pool, fonte, marco, resumo));
   await parte("notas de compra", () => trazerNotas(pool, fonte, marco, "compra", resumo));
@@ -103,7 +105,7 @@ export async function ciclo(pool, fonte) {
 async function gravarEscritas(pool, fonte, resumo) {
   // quem falhou espera mais a cada tentativa (até 5 minutos), para não martelar o Sankhya fora do ar ("pronta")
   const { rows } = await pool.query(
-    `SELECT id, nunota, campos, tentativas, tipo, sequencia,
+    `SELECT id, nunota, parceiro, campos, tentativas, tipo, sequencia,
             (tentada_em IS NULL OR tentada_em < now() - least(tentativas * 10, 300) * interval '1 second') AS pronta
        FROM integracao_escritas WHERE feita_em IS NULL AND tentativas < $1 ORDER BY id LIMIT $2`,
     [MAXIMO_DE_TENTATIVAS, ESCRITAS_POR_CICLO * 10],
@@ -111,10 +113,12 @@ async function gravarEscritas(pool, fonte, resumo) {
   const parados = new Set(); // documentos com uma gravação esperando: as seguintes dele esperam também
   let feitas = 0;
   for (const e of rows) {
-    if (parados.has(e.nunota) || !e.pronta || feitas >= ESCRITAS_POR_CICLO) { parados.add(e.nunota); continue; }
+    const doc = e.nunota ?? `parceiro ${e.parceiro}`; // v111: a rota do cliente não é de um documento
+    if (parados.has(doc) || !e.pronta || feitas >= ESCRITAS_POR_CICLO) { parados.add(doc); continue; }
     feitas++;
     try {
-      if (e.tipo === "item") await fonte.salvarItem(e.nunota, e.sequencia, e.campos);
+      if (e.tipo === "rota") await fonte.trocarRotaDoCliente(e.parceiro, e.campos.CODROTA);
+      else if (e.tipo === "item") await fonte.salvarItem(e.nunota, e.sequencia, e.campos);
       else if (e.tipo === "observacao") {
         const { bloco, ...campos } = e.campos;
         await fonte.salvarCabecalho(e.nunota, { ...campos, OBSERVACAO: observacaoComBloco(await fonte.observacao(e.nunota), bloco) });
@@ -122,11 +126,11 @@ async function gravarEscritas(pool, fonte, resumo) {
       await pool.query("UPDATE integracao_escritas SET feita_em = now(), tentada_em = now(), ultimo_erro = NULL WHERE id = $1", [e.id]);
       resumo.escritas++;
     } catch (erro) {
-      parados.add(e.nunota);
+      parados.add(doc);
       await pool.query("UPDATE integracao_escritas SET tentativas = tentativas + 1, tentada_em = now(), ultimo_erro = $2 WHERE id = $1",
         [e.id, erro.message]);
       if (e.tentativas + 1 >= MAXIMO_DE_TENTATIVAS) {
-        await registrar(pool, "erro", `Desisti de gravar no Sankhya o NUNOTA ${e.nunota} depois de ${MAXIMO_DE_TENTATIVAS} tentativas: ${erro.message}`, { nunota: e.nunota });
+        await registrar(pool, "erro", `Desisti de gravar no Sankhya ${e.nunota ? `o NUNOTA ${e.nunota}` : `a rota do ${doc}`} depois de ${MAXIMO_DE_TENTATIVAS} tentativas: ${erro.message}`, { nunota: e.nunota });
       }
     }
   }
@@ -146,6 +150,18 @@ export async function atualizarFaturistas(pool, fonte, { forcar = false } = {}) 
     }
     await c.query("UPDATE faturistas SET ativo = false, atualizado_em = now() WHERE NOT (codigo = ANY($1))", [lista.map((f) => f.codigo)]);
   });
+}
+
+// ---------- 6b) v111: a lista de rotas (TGFROT), a cada 10 minutos ----------
+// O horário de corte, os dias e a cor ficam no WMS (tela Rotas). Ver src/consultas/rotas.js.
+export async function atualizarRotas(pool, fonte, { forcar = false } = {}) {
+  const { velha } = (await pool.query(
+    "SELECT coalesce(max(lida_em) < now() - interval '10 minutes', true) AS velha FROM rotas")).rows[0];
+  if (!velha && !forcar) return null;
+  const r = await gravarRotasDoSankhya(pool, await fonte.rotas());
+  if (r.novas.length) await registrar(pool, "aviso", `Rota(s) nova(s) do Sankhya: ${r.novas.join(", ")}. Configure o horário de corte e os dias de saída (Gestão de Expedição › menu do usuário › Rotas).`);
+  if (r.sairam.length) await registrar(pool, "aviso", `Rota(s) que não estão (ou estão inativas) no Sankhya saíram do WMS: ${r.sairam.join(", ")}.${r.semRota ? ` ${r.semRota} pedido(s) voltaram para "sem rota".` : ""}`);
+  return r;
 }
 
 // ---------- 7) v105: faturamento e Ordem de carga ----------
@@ -168,7 +184,7 @@ async function criarOrdensDeCarga(pool, fonte, resumo) {
   for (const r of pendentes) {
     const marca = `Romaneio WMS ${numeroDoRomaneio(r.id)}`;
     try {
-      const rota = ROTAS.find((x) => x.id === r.rota);
+      const rota = (await pool.query("SELECT nome FROM rotas WHERE id = $1", [r.rota])).rows[0];
       const numero = await fonte.criarOrdemDeCarga({
         marca, motorista: r.motorista_codigo, veiculo: r.veiculo_codigo, km: r.km,
         saida: dataHoraParaOSankhya(new Date(r.saida)), regiao: regiaoDaRota(rota?.nome || r.rota, regioesEmCache),
@@ -297,12 +313,13 @@ async function trazerPedidos(pool, fonte, marco, resumo) {
       }
       await cadastrarProdutos(c, cadastros, suas.map((l) => l.produto));
       const cli = clientes.get(p.parceiro) || { nome: p.parceiroNome };
+      const rota = p.aguardando ? null : rotaDoCliente(cli, await listarRotas(c)); // v111: pelo código da rota do Sankhya
       await c.query(
         `INSERT INTO pedidos (id, setor, cliente, cidade, prioridade, chegada, status, rota, aguardando, observacao_pedido,
                               nunota, top, dtmov, dtneg, cliente_codigo, endereco_cliente, vendedor, rota_sankhya, acrescimo_de, importado_em)
          VALUES ($1, 'exp', $2, $3, 'normal', now(), 'pendente', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())`,
         [id, cli.nome || p.parceiroNome || `Parceiro ${p.parceiro}`, cidadeDoCliente(cli.cidade, cli.uf),
-          p.aguardando ? null : rotaDoSankhya(cli.rota, ROTAS), !!p.aguardando, p.observacao || null,
+          rota, !!p.aguardando, p.observacao || null,
           p.nunota, p.top, p.dtmov, p.dtneg, p.parceiro, enderecoDoCliente(cli), p.vendedor || null, cli.rota || null,
           p.acrescimo && p.original ? idDoPedido(p.original) : null],
       );

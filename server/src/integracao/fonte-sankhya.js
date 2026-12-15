@@ -7,7 +7,7 @@
 //   TPRIPROC (OP → pedido 1231), TGFVAR (origem do acréscimo).
 import {
   TOP_ACRESCIMO, TOP_ORCAMENTO_ACRESCIMO, TOPS_DE_COMPRA, TOP_PRODUCAO, TOP_REMESSA_OP,
-  dataDoSankhya, dataHoraDoSankhya, financeiroNoPedido,
+  dataDoSankhya, dataHoraDoSankhya, financeiroNoPedido, dataHoraParaOSankhya,
 } from "../../../compartilhado/regras/integracao.js";
 
 const LIMITE = 200; // documentos por busca (o resto vem no próximo ciclo, segundos depois)
@@ -93,7 +93,7 @@ export function criarFonteSankhya(cliente) {
     // clientes: nome, endereço principal por extenso (nomes nas tabelas de endereço) e a rota (TGFRTP → TGFROT)
     async parceiros(codigos) {
       const linhas = await q(`SELECT P.CODPARC, P.NOMEPARC, E.TIPO, E.NOMEEND, P.NUMEND, P.COMPLEMENTO, B.NOMEBAI, CI.NOMECID, U.UF, P.CEP,
-               R.DESCRROTA
+               R.DESCRROTA, R.CODROTA
           FROM TGFPAR P
           LEFT JOIN TSIEND E ON E.CODEND = P.CODEND
           LEFT JOIN TSIBAI B ON B.CODBAI = P.CODBAI
@@ -105,7 +105,7 @@ export function criarFonteSankhya(cliente) {
       return linhas.map((r) => ({
         codigo: Number(r.CODPARC), nome: texto(r.NOMEPARC), tipo: texto(r.TIPO), logradouro: texto(r.NOMEEND), numero: texto(r.NUMEND),
         complemento: texto(r.COMPLEMENTO), bairro: texto(r.NOMEBAI), cidade: texto(r.NOMECID), uf: texto(r.UF), cep: texto(r.CEP),
-        rota: texto(r.DESCRROTA),
+        rota: texto(r.DESCRROTA), rotaCodigo: r.CODROTA == null ? null : Number(r.CODROTA),
       }));
     },
 
@@ -222,6 +222,23 @@ export function criarFonteSankhya(cliente) {
       const linhas = await q(`SELECT CODUSU, NOMEUSU FROM TSIUSU
          WHERE CODGRUPO = ${GRUPO_FATURAMENTO} AND (DTLIMACESSO IS NULL OR DTLIMACESSO >= CONVERT(date, GETDATE())) ORDER BY NOMEUSU`);
       return linhas.map((r) => ({ codigo: Number(r.CODUSU), nome: texto(r.NOMEUSU) }));
+    },
+    // v111: a lista de rotas (o horário e os dias de saída ficam no WMS, na tela Rotas do coordenador)
+    async rotas() {
+      const linhas = await q("SELECT CODROTA, DESCRROTA, ATIVO FROM TGFROT WHERE CODROTA > 0 ORDER BY CODROTA");
+      return linhas.map((r) => ({ codigo: Number(r.CODROTA), nome: texto(r.DESCRROTA), ativa: texto(r.ATIVO).toUpperCase() !== "N" }));
+    },
+    // v111: a rota do cliente (TGFRTP, entidade ParceirosRota). O Sankhya só deixa UMA rota por cliente ("Este parceiro já
+    // se encontra na rota") e a rota faz parte da chave: a troca muda o CODROTA da linha que existe (conferido na sandbox
+    // em 15/12/2026). Cliente sem rota: inclui. Já está certa: não faz nada. Depois confere lendo de novo.
+    async trocarRotaDoCliente(parceiro, codrota) {
+      const codparc = inteiro(parceiro), nova = inteiro(codrota), agora = dataHoraParaOSankhya(new Date());
+      const atuais = (await q(`SELECT CODROTA FROM TGFRTP WHERE CODPARC = ${codparc}`)).map((r) => Number(r.CODROTA));
+      if (atuais.length === 1 && atuais[0] === nova) return;
+      if (!atuais.length) await cliente.criarRegistro("ParceirosRota", { CODPARC: codparc, CODROTA: nova, CODUSU: 0, DTALTER: agora });
+      else await cliente.salvarRegistro("ParceirosRota", { CODPARC: codparc, CODROTA: atuais[0] }, { CODROTA: nova, DTALTER: agora });
+      const depois = (await q(`SELECT CODROTA FROM TGFRTP WHERE CODPARC = ${codparc}`)).map((r) => Number(r.CODROTA));
+      if (depois.length !== 1 || depois[0] !== nova) throw new Error(`a rota do parceiro ${codparc} ficou ${depois.join(", ") || "vazia"} (esperado ${nova})`);
     },
     async regioes() {
       const linhas = await q("SELECT CODREG, NOMEREG FROM TSIREG WHERE CODREG > 0");

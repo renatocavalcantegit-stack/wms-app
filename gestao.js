@@ -17,6 +17,9 @@ import { ligarQuadroDoFaturamento, desenhar as desenharFaturamentoReal, resumoDo
 import { ligarQuadroDoEmbarque, desenhar as desenharEmbarqueReal, resumoDoEmbarqueReal, textoDaBuscaDoEmbarque, ligarRetiradas, desenharRetiradas, resumoDasRetiradas } from "./gestao-embarque-real.js";
 import { abrirDispositivos } from "./gestao-dispositivos.js";
 import { abrirEquipe } from "./gestao-equipe.js";
+import { abrirRotas } from "./gestao-rotas.js";
+import { atualizarRotas } from "./js/dados/rotas.js";
+import { ouvirQuadro } from "./js/dados/quadro.js";
 import { ordemDaDemonstracao } from "./js/dados/ordem-separacao.js";
 import { criarComparador } from "./compartilhado/regras/ordem-separacao.js";
 import { marcaDaObservacao, secaoDaObservacao } from "./js/ui-observacao.js";
@@ -1695,10 +1698,12 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   $("#userBtn").addEventListener("click", () => {
     // Dispositivos (Fase 1e, só com o servidor): desconectar o coletor perdido ou quebrado (login único)
     openModal(`<h2>${esc(sess.nome)}</h2><p>Perfil: ${PERFIS[sess.perfil]}</p>
-      <div class="m-act">${quadroReal && !MONT ? `<button class="btn ghost" id="mEquipe">Equipe</button>` : ""}${quadroReal ? `<button class="btn ghost" id="mDisp">Dispositivos</button>` : ""}<button class="btn ghost" id="mReset">Reiniciar ${quadroReal ? "simulação" : "dados de demonstração"}</button><button class="btn primary" id="mOut">Sair</button></div>`);
+      <div class="m-act">${quadroReal && !MONT ? `<button class="btn ghost" id="mEquipe">Equipe</button>` : ""}${quadroReal && !MONT && sess.perfil === "coord" ? `<button class="btn ghost" id="mRotas">Rotas</button>` : ""}${quadroReal ? `<button class="btn ghost" id="mDisp">Dispositivos</button>` : ""}<button class="btn ghost" id="mReset">Reiniciar ${quadroReal ? "simulação" : "dados de demonstração"}</button><button class="btn primary" id="mOut">Sair</button></div>`);
     if (quadroReal) $("#mDisp").onclick = () => abrirDispositivos({ sess, abrirJanela: openModal, toast });
     // v96: Equipe (cadastro de usuários): o gestor de expedição cadastra todos os tipos
     if (quadroReal && !MONT) $("#mEquipe").onclick = () => abrirEquipe({ sess, abrirJanela: openModal, fecharJanela: closeModal, toast });
+    // v111: horário de corte, dias de saída e cor das rotas (a lista vem do Sankhya)
+    if (quadroReal && !MONT && sess.perfil === "coord") $("#mRotas").onclick = () => abrirRotas({ sess, abrirJanela: openModal, fecharJanela: closeModal, toast, aoMudar: () => render(true) });
     $("#mReset").onclick = () => { seed(); closeModal(); closeDrawer(); render(true); toast("Cenário de demonstração reiniciado"); };
     // com o servidor, a sessão termina lá também (sem rede, sai do computador do mesmo jeito: o coordenador não tem login único)
     $("#mOut").onclick = async () => { await sairNoServidor(sess); logout(); location.replace("./"); };
@@ -2285,6 +2290,12 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   if (!MONT && !RET && sess.perfil === "coord") {
     ligarQuadroDoEmbarque({ sess, container: $("#board"), ativa: () => realEmb(), toast, aoMudar: () => { renderTop(); applySearch(); }, abrirJanela: openModal, fecharJanela: closeModal })
       .then((ligou) => { embarqueReal = ligou; if (ligou) render(true); });
+  }
+  // v111: as rotas vêm do servidor (lista do Sankhya + horário e dias da tela Rotas); quando o servidor avisa, busca de novo
+  if (sess.token && !MONT) {
+    atualizarRotas(sess).then((r) => { if (r.ok) render(true); });
+    let esperaRotas = null;
+    ouvirQuadro(sess, () => { clearTimeout(esperaRotas); esperaRotas = setTimeout(() => atualizarRotas(sess).then((r) => { if (r.ok && real()) render(); }), 2000); });
   }
   // v110: o Faturamento (liberação para as faturistas do Sankhya)
   if (!MONT && !RET && sess.perfil === "coord") {

@@ -257,6 +257,12 @@ async function mover(unidade, para, ordem) {
   recarregar();
 }
 
+// v111: a rota vale para o cliente (outros pedidos dele ainda não separados e o cadastro no Sankhya)
+function avisoDaRota(id, rota, r) {
+  const extra = [r.outros?.length ? `+${r.outros.length} pedido(s) do mesmo cliente` : "", r.noSankhya ? "cliente atualizado no Sankhya" : ""].filter(Boolean).join(" · ");
+  ctx.toast(`Rota de ${nP(id)}: ${rotaPeloId(rota)?.nome || rota}${extra ? ` · ${extra}` : ""}`);
+}
+
 // pedido sem rota solto num separador: primeiro a rota (fica salva no pedido), depois a fila
 function pedirRota(pedidos, depois) {
   const p = pedidos.find(semRota);
@@ -269,6 +275,7 @@ function pedirRota(pedidos, depois) {
     if (!rota) return ctx.toast("Escolha uma rota");
     const r = await definirRota(ctx.sess, ctx.setor, p.id, rota);
     if (!r.ok) return ctx.toast(r.erro);
+    avisoDaRota(p.id, rota, r);
     p.rota = rota; fecharJanela();
     if (pedidos.some(semRota)) return pedirRota(pedidos, depois);
     depois && depois();
@@ -616,7 +623,7 @@ function ligarEventos() {
     if (!rota) { ctx.toast("Escolha uma rota"); return desenharGaveta(); }
     const r = await definirRota(ctx.sess, ctx.setor, aberto.id, rota);
     if (!r.ok) { ctx.toast(r.erro); return desenharGaveta(); }
-    ctx.toast(`Rota de ${aberto.id}: ${rotaPeloId(rota).nome}`);
+    avisoDaRota(aberto.id, rota, r);
     recarregar();
   });
   document.querySelector("#drScrim").addEventListener("click", () => { aberto = null; });

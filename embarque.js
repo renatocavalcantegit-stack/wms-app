@@ -15,6 +15,7 @@ import { precisaLer, registrarCiencia } from "./js/dados/observacao.js";
 import { caixaDoTexto } from "./js/ui-observacao.js";
 import { show, openSheet, closeSheets, toast, beep, vibrate, openCam, getUser, CHECK } from "./js/ui-coletor.js";
 import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
+import { atualizarRotas } from "./js/dados/rotas.js"; // v111: as rotas do Sankhya (guardadas no aparelho)
 import { romaneiosGuardados, filaDoEmbarque, buscarMeusRomaneios, guardarNaFila, enviarFila } from "./js/dados/romaneio.js";
 
 export const Embarque = (() => {
@@ -25,6 +26,7 @@ export const Embarque = (() => {
   // v105: com o servidor, os romaneios vêm do servidor (os que o coordenador entregou a este operador) e cada bipe
   // vai para uma fila no aparelho (js/dados/romaneio.js): o carregamento nunca espera a rede.
   const SRV = () => !!session()?.token;
+  atualizarRotas(session());
   let cargas = []; // carregados logo abaixo (load), depois das funções do servidor
   let filter = "abertas";
   let cur = null;

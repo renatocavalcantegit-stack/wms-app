@@ -97,6 +97,17 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
         records: [{ pk: { NUNOTA: String(nunota), SEQUENCIA: String(sequencia) }, values: valores }],
       });
     },
+    // v111: grava campos de um registro pela chave, ex.: a rota do cliente
+    // salvarRegistro("ParceirosRota", { CODPARC: 10, CODROTA: 4 }, { CODROTA: 1 }) — muda até um campo da chave
+    // (conferido na sandbox em 15/12/2026). Mesmo formato do item: a chave primeiro, os valores depois, na ordem de "fields".
+    async salvarRegistro(entidade, chave, campos) {
+      const pk = Object.keys(chave), nomes = Object.keys(campos);
+      const valores = Object.fromEntries(nomes.map((n, i) => [String(i + pk.length), campos[n] == null ? "" : String(campos[n])]));
+      await servico("DatasetSP.save", {
+        entityName: entidade, standAlone: false, fields: [...pk, ...nomes],
+        records: [{ pk: Object.fromEntries(pk.map((k) => [k, String(chave[k])])), values: valores }],
+      });
+    },
     // v105: cria um registro novo (sem pk: o Sankhya numera, como a Ordem de carga pela TGFNUM) e devolve a resposta
     // crua do DatasetSP.save (quem chama confere o número por uma consulta, que não depende do formato da resposta)
     async criarRegistro(entidade, campos) {

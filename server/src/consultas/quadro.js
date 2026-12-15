@@ -7,7 +7,7 @@ import { emTransacao } from "../banco.js";
 import { travaParaMover, novaOrdem, unidadeDoPedido } from "../../../compartilhado/regras/fila-do-separador.js";
 import { validarLote, posicoesDoLote } from "../../../compartilhado/regras/separacao.js";
 import { ehPrioridade, precisaDeRota } from "../../../compartilhado/regras/aguardando.js";
-import { rota as rotaPeloId } from "../../../compartilhado/regras/rotas.js";
+import { pedirRotaDoCliente } from "./rotas.js";
 import { SESSAO_ATUAL, naOperacao } from "./equipe.js";
 
 // erro que a rota da API devolve para a tela (409 = a trava não deixou; 404 = não existe)
@@ -125,17 +125,27 @@ export async function moverNoQuadro(pool, { setor, unidade, para, ordem = [], po
   });
 }
 
-// O coordenador definiu a rota do pedido que chegou sem rota (só na expedição).
+// O coordenador definiu (ou trocou) a rota do pedido (só na expedição).
+// v111: a rota vale para o CLIENTE: vai para o cadastro dele no Sankhya (TGFRTP, pela fila; só com SANKHYA_VOLTA=ligada)
+// e os outros pedidos dele que ainda não foram separados vão junto. Devolve { ok, outros: [ids], noSankhya }.
 export async function definirRota(pool, { setor, pedido, rota }) {
   if (setor !== "exp") throw new ErroDoQuadro("Na Montagem o pedido não tem rota.");
-  if (!rotaPeloId(rota)) throw new ErroDoQuadro("Rota desconhecida.", 400);
   return emTransacao(pool, async (c) => {
-    const p = (await c.query("SELECT id, status, aguardando FROM pedidos WHERE id = $1 AND setor = $2 FOR UPDATE", [pedido, setor])).rows[0];
+    const r = (await c.query("SELECT id, ativa FROM rotas WHERE id = $1", [rota])).rows[0];
+    if (!r?.ativa) throw new ErroDoQuadro("Rota desconhecida.", 400);
+    const p = (await c.query("SELECT id, status, aguardando, cliente_codigo FROM pedidos WHERE id = $1 AND setor = $2 FOR UPDATE", [pedido, setor])).rows[0];
     if (!p) throw new ErroDoQuadro("Pedido não encontrado.", 404);
     if (p.aguardando) throw new ErroDoQuadro(`${p.id} é aguardando (o cliente retira): não tem rota.`);
     if (p.status === "concluido") throw new ErroDoQuadro(`${p.id} já foi separado.`);
     await c.query("UPDATE pedidos SET rota = $2 WHERE id = $1", [p.id, rota]);
-    return { ok: true };
+    let outros = [], noSankhya = false;
+    if (p.cliente_codigo) {
+      outros = (await c.query(`UPDATE pedidos SET rota = $3 WHERE setor = 'exp' AND cliente_codigo = $1 AND id <> $2
+          AND status <> 'concluido' AND NOT aguardando AND cancelado IS NULL AND rota IS DISTINCT FROM $3 RETURNING id`,
+        [p.cliente_codigo, p.id, rota])).rows.map((x) => x.id);
+      noSankhya = await pedirRotaDoCliente(c, p.cliente_codigo, rota);
+    }
+    return { ok: true, outros, noSankhya };
   });
 }
 

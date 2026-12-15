@@ -599,3 +599,17 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 /* v104: usuário de retiradas: só o Acompanhamento dos aguardando */
 .gx-ret #tabs { display: none; }
 .gx-ret .ac-row { cursor: default; }
+/* v111: Rotas (menu do usuário) — horário de corte, dias de saída e cor */
+.gq-rt-cor { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--rc); margin-right: 7px; vertical-align: middle; }
+.gx-modal p.gq-rt-fora { font-size: 13px; color: var(--ink-3); }
+.gq-rt-dias { display: flex; gap: 6px; flex-wrap: wrap; }
+.gq-rt-dias label { cursor: pointer; }
+.gq-rt-dias input { position: absolute; opacity: 0; pointer-events: none; }
+.gq-rt-dias span { display: inline-grid; place-items: center; min-width: 46px; height: 36px; padding: 0 10px; border-radius: 9px; border: 1.5px solid var(--line-field); font-weight: 700; font-size: 13px; color: var(--ink-2); background: var(--bg); text-transform: capitalize; }
+.gq-rt-dias input:checked + span { background: var(--ink); border-color: var(--ink); color: #fff; }
+.gq-rt-dias input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
+.gq-rt-cores { display: flex; gap: 8px; flex-wrap: wrap; }
+.gq-rt-cores label { cursor: pointer; }
+.gq-rt-cores input { position: absolute; opacity: 0; pointer-events: none; }
+.gq-rt-cores i { display: block; width: 28px; height: 28px; border-radius: 50%; background: var(--rc); box-shadow: inset 0 0 0 2px rgba(255,255,255,.6); }
+.gq-rt-cores input:checked + i { outline: 3px solid var(--ink); outline-offset: 2px; }

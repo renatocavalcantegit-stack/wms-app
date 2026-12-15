@@ -1,8 +1,12 @@
 // WMS Beach Bike — regras de rota: horário de corte e data de embarque.
 // Funções puras (sem tela e sem armazenamento): usadas pelo painel de Gestão e, depois, pelo servidor.
-
-// semanal: dia da semana do embarque (0 = domingo … 6 = sábado); sabado: rota que também embarca no sábado
-export const ROTAS = [
+//
+// v111: com o servidor, a LISTA de rotas vem do Sankhya (TGFROT) e o horário de corte, os dias de saída e a cor vêm
+// da tela "Rotas" do coordenador (tabela rotas do servidor). Quem busca a lista chama usarRotas(lista)
+// (js/dados/rotas.js). Sem servidor (demonstração), valem as rotas fixas abaixo.
+// Rota: { id, nome, cor, corte: "HH:MM" | null, dias: [0..6] (0 = domingo), ativa, codigo }
+// (as da demonstração usam semanal/sabado: semanal = o único dia de embarque; sabado = também sai no sábado)
+const DA_DEMONSTRACAO = [
   { id: "centro", nome: "Centro", cor: "#2563EB", corte: "09:00" },
   { id: "eusebio", nome: "Eusébio", cor: "#7C3AED", corte: "09:00" },
   { id: "caucaia", nome: "Caucaia", cor: "#0891B2", corte: "11:00" },
@@ -17,6 +21,24 @@ export const ROTAS = [
   { id: "horizonte", nome: "Horizonte", cor: "#9333EA", corte: "13:00", semanal: 3 },
   { id: "cascavel", nome: "Cascavel", cor: "#CA8A04", corte: "13:00", semanal: 4 },
 ];
+const DA_DEMONSTRACAO_POR_ID = new Map(DA_DEMONSTRACAO.map((r) => [r.id, r]));
+
+// as rotas ATIVAS, na ordem das listas e dos filtros (o array é sempre o mesmo: usarRotas troca o conteúdo)
+export const ROTAS = [...DA_DEMONSTRACAO];
+let todas = DA_DEMONSTRACAO_POR_ID; // ativas e inativas (o pedido antigo ainda mostra o nome da rota que saiu)
+
+// a lista do servidor (ativas e inativas, já na ordem)
+export function usarRotas(lista) {
+  ROTAS.length = 0;
+  ROTAS.push(...lista.filter((r) => r.ativa !== false));
+  todas = new Map(lista.map((r) => [r.id, r]));
+}
+
+// as cores que a rota nova do Sankhya recebe (a do código; o coordenador troca na tela Rotas)
+export const CORES = ["#2563EB", "#7C3AED", "#0891B2", "#16A34A", "#65A30D", "#EA580C", "#DB2777", "#A16207",
+  "#475569", "#BE123C", "#0D9488", "#9333EA", "#CA8A04", "#0E7490", "#B45309", "#4F46E5"];
+export const corDaRotaNova = (codigo) => CORES[Math.abs(Number(codigo) || 0) % CORES.length];
+
 // minutos depois do corte em que o pedido fica "fora do horário", aguardando o coordenador decidir
 export const JANELA = 60;
 
@@ -33,14 +55,40 @@ const toMin = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h *
 const fmtMin = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
 export const fmtDia = (s) => { const d = parse(s); return `${DIAS3[d.getDay()]} ${pad(d.getDate())}/${pad(d.getMonth() + 1)}`; };
 
-export const rota = (id) => (typeof id === "object" ? id : ROTAS.find((r) => r.id === id) || null);
+export const rota = (id) => (typeof id === "object" ? id : todas.get(id) || DA_DEMONSTRACAO_POR_ID.get(id) || null);
+
+// os dias de saída da rota (0 = domingo … 6 = sábado)
+export function diasDaRota(r) {
+  r = rota(r);
+  if (!r) return [];
+  if (Array.isArray(r.dias)) return r.dias;
+  if (r.semanal != null) return [r.semanal];
+  return r.sabado ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+}
+// tem horário de corte e pelo menos um dia de saída (a rota nova do Sankhya chega sem: falta o coordenador configurar)
+export const configurada = (r) => !!rota(r)?.corte && diasDaRota(r).length > 0;
+
+// "seg a sex", "seg a sáb", "qua", "seg, qua e sex"
+export function textoDosDias(dias) {
+  const d = [...new Set(dias)].sort((a, b) => a - b);
+  if (!d.length) return "nenhum dia";
+  const seguidos = d.every((x, i) => i === 0 || x === d[i - 1] + 1);
+  if (d.length >= 3 && seguidos) return `${DIAS3[d[0]]} a ${DIAS3[d.at(-1)]}`;
+  const nomes = d.map((x) => DIAS3[x]);
+  return nomes.length === 1 ? nomes[0] : `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}`;
+}
+
+// a configuração que o coordenador salva na tela Rotas: devolve a frase do erro ou null
+export function erroDaConfiguracao({ corte, dias, cor }) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(corte || "")) return "Informe o horário de corte (ex.: 11:00).";
+  if (!Array.isArray(dias) || !dias.length || dias.some((x) => !Number.isInteger(x) || x < 0 || x > 6)) return "Marque pelo menos um dia de saída.";
+  if (!/^#[0-9A-Fa-f]{6}$/.test(cor || "")) return "Escolha a cor da rota.";
+  return null;
+}
 
 // a rota tem embarque neste dia?
 export function embarca(r, dia) {
-  r = rota(r);
-  const w = parse(dia).getDay();
-  if (r.semanal != null) return w === r.semanal;
-  return (w >= 1 && w <= 5) || (w === 6 && !!r.sabado);
+  return diasDaRota(r).includes(parse(dia).getDay());
 }
 
 // próximo dia de embarque da rota a partir de "dia" (incluindo o próprio dia, ou só depois dele)
@@ -52,8 +100,10 @@ export function proximoEmbarque(r, dia, incluirDia = true) {
 
 // data de embarque de um pedido que chegou em "ts" (chegada na caixa de entrada da separação)
 // fora = chegou até JANELA minutos depois do corte: a data já é o próximo embarque, mas o coordenador precisa analisar
+// rota sem configuração: null (sem data de embarque até o coordenador configurar)
 export function calcEmbarque(r, ts) {
   r = rota(r);
+  if (!configurada(r)) return null;
   const c = new Date(ts), dia = iso(c);
   const m = c.getHours() * 60 + c.getMinutes() + c.getSeconds() / 60, corte = toMin(r.corte);
   if (!embarca(r, dia)) return { data: proximoEmbarque(r, dia), fora: false };
@@ -74,7 +124,12 @@ export function tag(data, hoje) {
 
 export function regraTexto(r) {
   r = rota(r);
+  if (!configurada(r)) return "Falta configurar o horário de corte e os dias de saída (menu do usuário › Rotas)";
   const c = toMin(r.corte), j = fmtMin(c + JANELA);
+  if (Array.isArray(r.dias)) {
+    if (r.dias.length === 1) return regraTexto({ ...r, dias: undefined, semanal: r.dias[0] });
+    return `Sai ${textoDosDias(r.dias)} · pedidos até ${r.corte} embarcam no dia; até ${j} ficam fora do horário para você decidir`;
+  }
   if (r.semanal != null) {
     const dia = DIAS[r.semanal].toLowerCase();
     return `Rota semanal · embarca na ${dia} · pedidos até ${r.corte} de ${dia}; até ${j} fica fora do horário`;

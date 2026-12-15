@@ -16,6 +16,7 @@ import { juntarComServidor, comOutroSeparador, pedidosNovosNaFila } from "./comp
 import { ehAguardando, ehPrioridade } from "./compartilhado/regras/aguardando.js";
 import { numeroDoPedido as nP, textoSemPrefixo } from "./compartilhado/regras/numero-pedido.js";
 import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
+import { atualizarRotas } from "./js/dados/rotas.js"; // v111: as rotas do Sankhya (guardadas no aparelho)
 import { cadastroDoCliente } from "./js/dados/clientes.js";
 import { lerPedidosDaConferencia } from "./js/dados/conferencia.js";
 import { baixarPorSeparacao } from "./js/dados/movimentacao.js";
@@ -43,6 +44,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
 
   // ---------- estado ----------
   let sess = session();
+  atualizarRotas(sess);
   let user = sess ? sess.nome : "";
   let filter = "abertos";
   let current = null; // pedido (ou parte) em separação
@@ -186,6 +188,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     // entrou de novo depois de a sessão vencer: a fila volta a ser enviada
     gravarEstadoDaSincronizacao({ ...lerEstadoDaSincronizacao(), sessaoVencida: false, motivoDoFim: null });
     sess = s; user = s.nome;
+    atualizarRotas(s);
     renderSinc(); pedirEnvio();
     goHome();
   });

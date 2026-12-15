@@ -800,6 +800,35 @@ Aprovada em 11/12/2026 ("pode implementar"). Regras puras: `compartilhado/regras
   continuam marcados e ficam abaixo do marco novo, então não voltam (para testar de novo, use pedidos novos).
   Para desfazer: `pg_restore --clean -d wms <arquivo do backup>`.
 
+## Rotas (v111)
+
+Aprovado em 15/12/2026 (entrega 3 da volta ao Sankhya). Regras puras em `compartilhado/regras/rotas.js`; SQL em
+`src/consultas/rotas.js`; rotas da API em `src/rotas-api/rotas.js`; tela em `gestao-rotas.js`; dados da tela em
+`js/dados/rotas.js`. Migração `029`.
+
+- **O Sankhya é a fonte da verdade da LISTA:** o integrador lê o `TGFROT` (código, nome, ativa) a cada 10 minutos.
+  - Rota nova lá aparece no WMS (id `sk<código>`) sem horário e sem dias: os pedidos dela ficam sem data de embarque
+    até o coordenador configurar, e a aba Integração avisa.
+  - Rota desativada ou ausente lá fica inativa no WMS: some das listas e dos filtros; o pedido ainda não separado que
+    estava nela volta para "sem rota".
+  - Na primeira leitura, as rotas que o WMS já tinha são ligadas às do Sankhya pelo nome ("CEARA TRANSPORTES" =
+    Ceará Transporte); depois, sempre pelo código. Maracanaú, Maranguape, Mega Frete e Horizonte não existem no
+    Sankhya (15/12/2026): saem do WMS na primeira leitura.
+- **No WMS fica o que é da operação:** horário de corte, dias de saída e cor. Gestão de Expedição › menu do usuário ›
+  **Rotas** (só o coordenador; `PUT /api/rotas/:id`). Valores iniciais = os que o WMS já tinha.
+- **A rota escolhida vale para o cliente:** quando o coordenador escolhe ou troca a rota de um pedido (janela "Defina a
+  rota" ou gaveta), os outros pedidos do mesmo cliente ainda não separados vão junto, e o cadastro do cliente no Sankhya
+  (`TGFRTP`, entidade `ParceirosRota`) é atualizado pela fila de gravações (tipo `rota`, só com `SANKHYA_VOLTA=ligada`).
+  O Sankhya só aceita uma rota por cliente: a troca muda o `CODROTA` da linha que existe (conferido na sandbox em
+  15/12/2026); cliente sem rota ganha a linha. O pedido novo acha a rota do cliente pelo código.
+- **Coletor sem rede:** a última lista recebida fica no aparelho (`localStorage`). A demonstração continua com a lista
+  fixa de `compartilhado/regras/rotas.js`.
+- **Servidor de teste (`wms_teste`) e o Sankhya:** o `.claude/launch.json` aponta os endereços do Sankhya para uma porta
+  morta. Os testes do servidor deixam a integração ligada no `wms_teste`, e um servidor de teste com a credencial real
+  tentaria gravar no Sankhya de produção as gravações de teste que ficaram na fila.
+- **No PC do servidor:** `npm run migrar` (029) e reiniciar. Depois, Rotas › "Ler do Sankhya agora" e configurar a
+  Serv Luz.
+
 ## Faturamento (v110)
 
 Aprovado em 15/12/2026 (entrega 2 da volta ao Sankhya). Regras puras em `compartilhado/regras/faturamento.js`; SQL em
