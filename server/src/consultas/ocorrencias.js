@@ -32,7 +32,7 @@ async function lerPedido(conexao, setor, id, travar = false) {
   const alvo = String(id || "").trim().toUpperCase().replace(/\/\d+$/, ""); // "PV-10426/1" abre o pedido original
   const partes = (await conexao.query(
     `SELECT p.* FROM pedidos p
-      WHERE p.setor = $1 AND ((p.id = $2 AND p.pedido_pai IS NULL) OR p.pedido_pai = $2)
+      WHERE p.setor = $1 AND ((p.id = $2 AND p.pedido_pai IS NULL AND p.status <> 'dividido') OR p.pedido_pai = $2)
       ORDER BY p.parte_numero NULLS FIRST, p.id${travar ? " FOR UPDATE" : ""}`,
     [setor, alvo],
   )).rows;

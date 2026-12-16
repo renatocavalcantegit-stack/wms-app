@@ -29,6 +29,9 @@ export const definirRota = (sessao, setor, pedido, rota, buscar) => chamar(sessa
 export const criarLote = (sessao, setor, pedidos, buscar) => chamar(sessao, "api/quadro/lotes", { corpo: { setor, pedidos } }, buscar);
 export const desfazerLote = (sessao, setor, lote, buscar) =>
   chamar(sessao, `api/quadro/lotes/${encodeURIComponent(lote)}/desfazer`, { corpo: { setor } }, buscar);
+// v114: dividir a separação (grupos = [[sequencia…]…], 2 a 4 partes) e desfazer (pedido = o original ou uma parte)
+export const dividirPedido = (sessao, setor, pedido, grupos, buscar) => chamar(sessao, "api/quadro/dividir", { corpo: { setor, pedido, grupos } }, buscar);
+export const desfazerDivisao = (sessao, setor, pedido, buscar) => chamar(sessao, "api/quadro/dividir/desfazer", { corpo: { setor, pedido } }, buscar);
 // o pedido com os itens (a gaveta do pedido)
 export const buscarPedido = (sessao, id, buscar) => chamar(sessao, `api/pedidos/${encodeURIComponent(id)}`, {}, buscar);
 

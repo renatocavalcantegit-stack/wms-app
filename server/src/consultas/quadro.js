@@ -45,7 +45,7 @@ export async function quadroDaSeparacao(pool, setor) {
        FROM pedidos p
        LEFT JOIN usuarios u ON u.login = p.separador
        LEFT JOIN itens_pedido i ON i.pedido_id = p.id
-      WHERE p.setor = $1 AND p.status NOT IN ('concluido', 'cancelado')
+      WHERE p.setor = $1 AND p.status NOT IN ('concluido', 'cancelado', 'dividido') -- v114: o original dividido some (ficam as partes)
       GROUP BY p.id, u.nome
       ORDER BY p.designado_para NULLS FIRST, p.ordem_fila NULLS LAST, p.chegada, p.id`,
     [setor],

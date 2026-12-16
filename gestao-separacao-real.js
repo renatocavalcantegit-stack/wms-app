@@ -11,18 +11,20 @@
 // As travas valem no servidor (server/src/consultas/quadro.js). As decisões de tela (colunas, ordem, situação)
 // estão em compartilhado/regras/fila-do-separador.js. Os dados vêm de js/dados/quadro.js.
 // v112: a distribuição inteligente roda no SERVIDOR (server/src/consultas/distribuicao.js); aqui fica o interruptor.
-// Ainda NÃO estão aqui (seguem só na demonstração): dividir pedido e sugerir lotes.
+// v114: dividir a separação entre separadores e desfazer (server/src/consultas/divisao.js).
+// Ainda NÃO está aqui (segue só na demonstração): sugerir lotes.
 import { esc as escapar } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { marcaDaObservacao, secaoDaObservacao } from "./js/ui-observacao.js";
 import { temServidor } from "./js/sessao.js";
-import { buscarQuadro, moverNoQuadro, definirRota, criarLote, desfazerLote, buscarPedido, ouvirQuadro, ligarDistribuicao } from "./js/dados/quadro.js";
+import { buscarQuadro, moverNoQuadro, definirRota, criarLote, desfazerLote, buscarPedido, ouvirQuadro, ligarDistribuicao,
+  dividirPedido, desfazerDivisao } from "./js/dados/quadro.js";
 import { unidadesDoQuadro, colunasDoQuadro, situacaoNoQuadro, andamentoDoItem } from "./compartilhado/regras/fila-do-separador.js";
 import { precisaDeRota, AGUARDANDO } from "./compartilhado/regras/aguardando.js";
 import { ROTAS, rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
-import { filtrarCaixa } from "./compartilhado/regras/filtros-da-caixa.js";
+import { filtrarCaixa, embarqueParaMostrar } from "./compartilhado/regras/filtros-da-caixa.js";
 import { htmlDoFiltro } from "./js/ui-filtro-caixa.js";
-import { MAX_PEDIDOS_LOTE, montarParadas } from "./compartilhado/regras/separacao.js";
+import { MAX_PEDIDOS_LOTE, montarParadas, MIN_PARTES, MAX_PARTES, sugerirDivisao, validarPartes, ruasDaParte } from "./compartilhado/regras/separacao.js";
 import { criarComparador } from "./compartilhado/regras/ordem-separacao.js";
 import { lerOrdemNoServidor } from "./js/dados/ordem-separacao.js";
 
@@ -310,8 +312,8 @@ function abrirJanela(html) {
 function fecharJanela() { document.querySelector("#modal").hidden = true; document.querySelector("#mScrim").hidden = true; }
 
 // ---------- gaveta do pedido e do lote (a mesma #drawer da demonstração, com os dados do servidor) ----------
-// O que o servidor ainda não tem (vendedor, embarque, carga, volumes, nota fiscal) aparece com "—" até a integração
-// com o Sankhya. Dividir pedido continua só na demonstração.
+// O que o servidor ainda não tem (carga, volumes, nota fiscal) aparece com "—". v114: dividir a separação e o
+// embarque pela rota (tela Rotas).
 let aberto = null;   // { tipo: "p" | "l", id }
 let pedidoDaVez = 0; // descarta a resposta de uma gaveta que já foi trocada
 const gaveta = () => document.querySelector("#drawer");
@@ -374,6 +376,63 @@ async function desenharGaveta() {
   gaveta().innerHTML = tipo === "l" ? htmlDoLote(id, respostas) : htmlDoPedido(respostas[0]);
 }
 
+// ---------- v114: dividir a separação entre separadores (como na demonstração) ----------
+// dividir: só antes de começar, fora de lote, com rota (Expedição) e com 2 itens ou mais.
+// desfazer: na gaveta de qualquer parte, enquanto nenhuma parte começou.
+function botaoDaDivisao(p) {
+  const partes = p.pedido_pai ? estado.quadro.pedidos.filter((x) => x.pedido_pai === p.pedido_pai) : [];
+  if (p.pedido_pai) {
+    const pode = partes.length && partes.every((x) => x.status === "pendente" && !x.lote);
+    return pode ? `<button class="btn ghost" data-gqdesdividir="${esc(p.pedido_pai)}">Desfazer divisão de ${esc(nP(p.pedido_pai))}</button>` : "";
+  }
+  const pode = p.status === "pendente" && !p.separador && !p.lote && p.itens.length >= MIN_PARTES && !semRota(p);
+  return pode ? `<button class="btn ghost" data-gqdividir="${esc(p.id)}">Dividir separação entre separadores</button>` : "";
+}
+
+async function abrirDivisao(id) {
+  const r = await buscarPedido(ctx.sess, id);
+  if (!r.ok) return ctx.toast(r.erro);
+  const p = r;
+  const itens = p.itens.map((i) => ({ end: i.endereco_codigo, qtd: Number(i.qtd), desc: i.descricao, sku: i.produto, sequencia: i.sequencia }));
+  const comparar = criarComparador(ordemRuas);
+  const ordem = itens.map((_, i) => i).sort((a, b) => comparar(itens[a].end, itens[b].end));
+  let grupos = sugerirDivisao(itens, MIN_PARTES, comparar);
+  const total = itens.reduce((t, i) => t + i.qtd, 0);
+  abrirJanela(`<h2>Dividir a separação de ${esc(nP(p.id))}</h2>
+    <p>${itens.length} itens · ${numero(total)} un. Cada parte vai para um separador e lê a própria doca. A conferência recebe o pedido inteiro, e só finaliza quando todas as partes terminarem.</p>
+    <label class="field dv-n"><span>Partes</span><select id="dvN">${[2, 3, 4].filter((x) => x <= Math.min(MAX_PARTES, itens.length)).map((x) => `<option value="${x}">${x} partes</option>`).join("")}</select></label>
+    <div id="dvResumo" class="dv-resumo"></div>
+    <div class="dv-tab"><table class="dr-items"><thead><tr><th>Endereço</th><th>Produto</th><th class="r">Qtd</th><th>Parte</th></tr></thead><tbody id="dvItens"></tbody></table></div>
+    <p id="dvErro" class="dv-erro"></p>
+    <div class="m-act"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="dvOk">Dividir</button></div>`);
+  const m = document.querySelector("#modal");
+  m.classList.add("wide");
+  const desenhar = () => {
+    const parte = {}; grupos.forEach((g, k) => g.forEach((i) => (parte[i] = k)));
+    m.querySelector("#dvResumo").innerHTML = grupos.map((g, k) => `<div><b>Parte ${k + 1}</b><span>${g.length} itens · ${numero(g.reduce((t, i) => t + itens[i].qtd, 0))} un.</span><small>${g.length ? esc(ruasDaParte(itens, g)) : "sem itens"}</small></div>`).join("");
+    m.querySelector("#dvItens").innerHTML = ordem.map((i) => `<tr class="dv-p${parte[i] + 1}"><td><span class="gaddr">${esc(itens[i].end)}</span></td><td>${esc(itens[i].desc)}<small>${esc(itens[i].sku)}</small></td><td class="r">${numero(itens[i].qtd)}</td>
+      <td><select data-dv="${i}">${grupos.map((_, k) => `<option value="${k}" ${parte[i] === k ? "selected" : ""}>Parte ${k + 1}</option>`).join("")}</select></td></tr>`).join("");
+    m.querySelector("#dvErro").textContent = validarPartes(itens, grupos) || "";
+  };
+  desenhar();
+  m.querySelector("#dvN").onchange = (e) => { grupos = sugerirDivisao(itens, +e.target.value, comparar); desenhar(); };
+  m.querySelector("#dvItens").onchange = (e) => {
+    const sl = e.target.closest("[data-dv]"); if (!sl) return;
+    const i = +sl.dataset.dv; grupos = grupos.map((g) => g.filter((x) => x !== i)); grupos[+sl.value].push(i); desenhar();
+  };
+  m.querySelector("#dvOk").onclick = async () => {
+    const erro = validarPartes(itens, grupos);
+    if (erro) return ctx.toast(erro);
+    const btn = m.querySelector("#dvOk"); btn.disabled = true;
+    const res = await dividirPedido(ctx.sess, ctx.setor, p.id, grupos.map((g) => g.map((i) => itens[i].sequencia)));
+    btn.disabled = false;
+    if (!res.ok) return ctx.toast(res.erro);
+    m.classList.remove("wide"); fecharJanela(); fecharGaveta();
+    ctx.toast(`${nP(p.id)} dividido em ${res.partes.length} partes · arraste cada parte para um separador`);
+    recarregar();
+  };
+}
+
 // data do banco (dia) → 11/12/2026
 const diaDe = (d) => new Date(d).toLocaleDateString("pt-BR");
 
@@ -388,6 +447,7 @@ function htmlDoPedido(p) {
     : { txt: `Aguardando designar separador${semRota(p) ? " · sem rota" : ""}`, cls: "wait" };
   const r = rotaPeloId(p.rota);
   const travada = p.status !== "pendente" || !!p.lote || !!p.pedido_pai;
+  const emb = embarqueParaMostrar({ rota: p.rota, aguardando: p.aguardando, chegada: doServidor(p.chegada) }, Date.now());
   const grade = MONT() ? `
       <div class="dr-f"><small>Tipo de operação</small><b>${p.top === 1224 ? "Produção avulsa" : "Remessa de produção"}</b><span>${p.top === 1224 ? `nota 1224 nº ${p.nunota}, sem remessa` : p.nunota ? `Remessa ${p.nunota} no Sankhya` : "Pedido do Sankhya"} · não entra na expedição</span></div>
       <div class="dr-f"><small>Chegou</small><b>${hora(p.chegada)}</b><span>${ha(p.chegada)}${p.prioridade === "alta" ? " · prioridade" : ""}</span></div>` : `
@@ -399,7 +459,7 @@ function htmlDoPedido(p) {
       <div class="dr-f"><small>Embarque</small><b>—</b><span>sem horário de corte e sem embarque</span></div>
       <div class="dr-f"><small>Retirada</small><b>—</b><span>não entra em carga · depois do faturamento</span></div>` : `
       <div class="dr-f"><small>Rota</small>${travada ? `<b>${esc(r ? r.nome : "—")}</b>` : `<select id="gqDrRota" class="${p.rota ? "" : "warn"}"><option value="">— Sem rota —</option>${ROTAS.map((x) => `<option value="${x.id}" ${x.id === p.rota ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select>`}</div>
-      <div class="dr-f"><small>Embarque</small><b>—</b><span>${r ? "o horário de corte ainda não vem do servidor" : "Defina a rota"}</span></div>
+      <div class="dr-f"><small>Embarque</small><b>${esc(emb.titulo)}</b><span>${esc(emb.detalhe)}</span></div>
       <div class="dr-f"><small>Carga</small><b>—</b><span>ainda não faturado</span></div>`}`;
   const extras = [
     p.nunota ? `<div class="dr-f"><small>Sankhya</small><b>NUNOTA ${p.nunota}${p.top ? ` · TOP ${p.top}` : ""}</b><span>${p.dtneg ? `negociação ${diaDe(p.dtneg)}` : ""}${p.dtneg && p.dtmov ? " · " : ""}${p.dtmov ? `movimento ${diaDe(p.dtmov)}` : ""}</span></div>` : "",
@@ -415,7 +475,7 @@ function htmlDoPedido(p) {
       ${atual ? `<div class="now"><span class="gaddr">${esc(atual.endereco_codigo)}</span><p>${esc(atual.descricao)}<small>${esc(atual.produto)} · ${atual.qtd_separada}/${atual.qtd} un. separadas</small></p></div>` : ""}
     </div>` : "";
   // pedido de lote: as ações ficam na gaveta do lote (o lote anda inteiro)
-  const acoes = p.lote ? "" : acoesDeMover({ id: p.id, andamento: vivo }, p.status === "pendente" ? onde : null);
+  const acoes = p.lote ? "" : acoesDeMover({ id: p.id, andamento: vivo }, p.status === "pendente" ? onde : null, botaoDaDivisao(p));
   const linhas = itens.map((i) => `<tr class="${i.status !== "pendente" && i.qtd_separada >= i.qtd ? "ok" : ""} ${atual === i ? "now" : ""}">
       <td>${pontinho(i, p)}</td><td><span class="gaddr">${esc(i.endereco_codigo)}</span></td>
       <td>${esc(i.descricao)}${atual === i ? `<span class="now-tag">agora</span>` : ""}<small>${esc(i.produto)}${i.status === "falta" ? ` · falta${i.motivo ? `: ${esc(i.motivo)}` : ""}` : ""}</small></td>
@@ -629,6 +689,15 @@ function ligarEventos() {
     }
     const topo = e.target.closest("[data-gqtopo]");
     if (topo) return passarParaProximo(topo.dataset.gqtopo);
+    const dv = e.target.closest("[data-gqdividir]");
+    if (dv) return abrirDivisao(dv.dataset.gqdividir);
+    const ddv = e.target.closest("[data-gqdesdividir]");
+    if (ddv) {
+      const r = await desfazerDivisao(ctx.sess, ctx.setor, ddv.dataset.gqdesdividir);
+      if (!r.ok) return ctx.toast(r.erro);
+      fecharGaveta(); ctx.toast(`Divisão de ${nP(r.pedido)} desfeita · o pedido voltou inteiro para a caixa de entrada`);
+      return recarregar();
+    }
     const dz = e.target.closest("[data-gqdesfazer]");
     if (dz) {
       const r = await desfazerLote(ctx.sess, ctx.setor, dz.dataset.gqdesfazer);

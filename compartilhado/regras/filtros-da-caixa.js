@@ -5,7 +5,7 @@
 // pedido: { rota, aguardando, chegada } (chegada: data ISO ou milissegundos)
 // unidade: um pedido ou um lote, com os pedidos em "pedidos" (vale se ALGUM pedido da unidade se encaixa;
 //          Aguardando: todos)
-import { ROTAS, rota as rotaPeloId, calcEmbarque, iso } from "./rotas.js";
+import { ROTAS, rota as rotaPeloId, calcEmbarque, iso, tag, configurada } from "./rotas.js";
 import { AGUARDANDO } from "./aguardando.js";
 
 const ms = (t) => (typeof t === "number" ? t : Date.parse(t));
@@ -58,4 +58,17 @@ export function filtroRecolhido({ filtro, chips }) {
     fixos: FIXOS.map((id) => chips.find((c) => c.id === id)).filter(Boolean),
     todos: chips,
   };
+}
+
+// v114: o embarque na gaveta do pedido (Separação e Conferência do servidor), pela rota da tela Rotas.
+// Devolve { titulo, detalhe } (titulo "—" quando não há data). p: { rota, aguardando, chegada }.
+export function embarqueParaMostrar(p, agora) {
+  if (p?.aguardando) return { titulo: "—", detalhe: "sem horário de corte e sem embarque" };
+  const r = rotaPeloId(p?.rota);
+  if (!r) return { titulo: "—", detalhe: "Defina a rota" };
+  if (!configurada(r)) return { titulo: "—", detalhe: "rota sem horário de corte (menu do usuário › Rotas)" };
+  const e = embarqueDoPedido(p);
+  if (!e) return { titulo: "—", detalhe: "sem data de chegada" };
+  const t = tag(e.data, iso(new Date(agora)));
+  return { titulo: `${t.label} · ${t.sub}`, detalhe: `corte ${r.corte}${foraDoHorario(p, agora) ? " · chegou fora do horário: você decide" : ""}` };
 }

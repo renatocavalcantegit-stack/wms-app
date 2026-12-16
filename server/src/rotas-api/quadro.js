@@ -7,6 +7,8 @@
 // GET  /api/quadro/conferencia?setor=exp         — o quadro da Conferência (Fase 2): caixa, filas e conferentes
 // POST /api/quadro/conferencia/mover             — { setor, pedido, para, ordem }: muda o pedido de fila
 // POST /api/quadro/conferencia/pular             — { setor, pedidos }: Montagem, dispensa a conferência
+// POST /api/quadro/dividir                       — { setor, pedido, grupos: [[sequencia…]…] }: v114, divide a separação
+// POST /api/quadro/dividir/desfazer              — { setor, pedido }: v114, desfaz (o original ou qualquer parte)
 // PUT  /api/quadro/distribuicao                  — { setor: "exp", quadro: "sep" | "conf", ligada }: v112, liga ou
 //                                                  desliga a distribuição inteligente (e já distribui, se ligou)
 // Os dois GET da expedição trazem também "distribuicao": { ligada, por, porNome, em } daquele quadro.
@@ -17,6 +19,7 @@
 import { quadroDaSeparacao, moverNoQuadro, definirRota, criarLote, desfazerLote, ErroDoQuadro } from "../consultas/quadro.js";
 import { quadroDaConferencia, moverNaConferencia, pularConferencia } from "../consultas/quadro-conferencia.js";
 import { estadoDaDistribuicao, ligarDistribuicao } from "../consultas/distribuicao.js";
+import { dividirPedido, desfazerDivisao } from "../consultas/divisao.js";
 
 const SETOR_DO_PERFIL = { coord: "exp", coordmont: "mont" };
 const setor = { type: "string", enum: ["exp", "mont"] };
@@ -88,6 +91,28 @@ export function rotasDoQuadro(app, { pool, exigirLogin, tempoReal, distribuidor 
     ...await quadroDaConferencia(pool, request.query.setor),
     distribuicao: request.query.setor === "exp" ? (await estadoDaDistribuicao(pool)).conf : null,
   }));
+
+  // ---------- dividir a separação entre separadores (v114) ----------
+  app.post("/api/quadro/dividir", {
+    ...protegida,
+    schema: {
+      body: {
+        type: "object",
+        required: ["setor", "pedido", "grupos"],
+        properties: {
+          setor, pedido: codigo,
+          grupos: { type: "array", minItems: 2, maxItems: 4, items: { type: "array", minItems: 1, maxItems: 500, items: { type: "integer" } } },
+        },
+      },
+    },
+  }, (request, reply) => executar(reply,
+    () => dividirPedido(pool, { ...request.body, por: request.usuario.login }), { pedido: request.body.pedido, dividido: true }));
+
+  app.post("/api/quadro/dividir/desfazer", {
+    ...protegida,
+    schema: { body: { type: "object", required: ["setor", "pedido"], properties: { setor, pedido: codigo } } },
+  }, (request, reply) => executar(reply,
+    () => desfazerDivisao(pool, { ...request.body, por: request.usuario.login }), { pedido: request.body.pedido, dividido: false }));
 
   // ---------- distribuição inteligente (v112): só a expedição ----------
   app.put("/api/quadro/distribuicao", {

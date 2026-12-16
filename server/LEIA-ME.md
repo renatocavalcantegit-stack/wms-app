@@ -848,6 +848,23 @@ o servidor (`src/distribuidor.js`), com o SQL em `src/consultas/distribuicao.js`
   do coletor, o coordenador mexeu); e a cada minuto (o que muda só com o relógio).
 - **O coordenador manda:** o pedido que ele arrastar de volta para a caixa fica com ele (a distribuição não pega de
   novo). O que a distribuição mandou aparece no histórico como "(distribuição inteligente)" (`designado_auto`).
+
+## Dividir a separação (v114)
+
+A mesma ação da demonstração (botão "Dividir separação entre separadores" na gaveta do pedido, só o coordenador),
+agora no servidor: `src/consultas/divisao.js`, `POST /api/quadro/dividir` e `POST /api/quadro/dividir/desfazer`.
+As regras são as de `compartilhado/regras/separacao.js` (2 a 4 partes, todo item numa parte só). Sem migração.
+
+- **Quando pode:** pedido ainda não começado, fora de lote, com rota (ou aguardando) e com 2 itens ou mais.
+- **No banco:** cada parte é um pedido (`PV-x/1`, `PV-x/2`…) com `pedido_pai` = o original, os dados dele
+  (cliente, rota, observação…) e os itens dela, com a mesma sequência. O ORIGINAL fica no banco, sem itens, com
+  status `dividido`: é nele que continuam o NUNOTA, as linhas de origem do corte, a conferência e o faturamento.
+  Ele some do quadro, do painel e do coletor. As partes entram na caixa de entrada.
+- **Desfazer:** na gaveta de qualquer parte, enquanto nenhuma começou. Os itens voltam, as partes somem e o pedido
+  volta inteiro para a caixa de entrada (com o coordenador: a distribuição inteligente não pega de novo).
+- **Fim:** a conferência recebe o pedido inteiro já com a primeira parte pronta (como antes). Quando a última parte
+  termina de separar, o original vira `concluido` (`concluirOriginalSeFaltaNada`, chamada em `aplicar-acoes.js`).
+
 - **No PC do servidor:** `npm run migrar` (030) e reiniciar.
 
 ## Faturamento (v110)

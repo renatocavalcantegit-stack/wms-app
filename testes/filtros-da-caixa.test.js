@@ -1,7 +1,7 @@
 // v109: os filtros da caixa de entrada da Separação e da Conferência (rotas, Fora do horário, Hoje, Aguardando, Sem rota).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filtrarCaixa, foraDoHorario, embarcaHoje, embarqueDoPedido, filtroRecolhido } from "../compartilhado/regras/filtros-da-caixa.js";
+import { filtrarCaixa, foraDoHorario, embarcaHoje, embarqueDoPedido, filtroRecolhido, embarqueParaMostrar } from "../compartilhado/regras/filtros-da-caixa.js";
 
 // quarta-feira, 16/12/2026
 const em = (hhmm) => new Date(`2026-12-16T${hhmm}:00`).getTime();
@@ -60,4 +60,13 @@ test("v113: filtro recolhido: o seletor mostra o filtro ativo; Sem rota, Fora do
   assert.deepEqual(r.fixos.map((c) => c.id), ["semrota", "hoje"], "sem 'fora' porque não há nenhum fora do horário");
   assert.equal(r.todos.length, 5);
   assert.equal(filtroRecolhido({ filtro: "sumiu", chips }).atual.id, "todos");
+});
+
+test("v114: o embarque na gaveta: data pela rota, fora do horário, rota sem configuração e aguardando", () => {
+  const as = (h, m, dia = 16) => new Date(2026, 11, dia, h, m).getTime(); // 16/12/2026, quarta
+  assert.deepEqual(embarqueParaMostrar({ rota: "centro", chegada: as(8, 0) }, as(8, 30)), { titulo: "Hoje · qua 16/12", detalhe: "corte 09:00" });
+  assert.deepEqual(embarqueParaMostrar({ rota: "centro", chegada: as(9, 30) }, as(9, 40)),
+    { titulo: "Amanhã · qui 17/12", detalhe: "corte 09:00 · chegou fora do horário: você decide" });
+  assert.equal(embarqueParaMostrar({ rota: null, chegada: as(8, 0) }, as(9, 0)).detalhe, "Defina a rota");
+  assert.equal(embarqueParaMostrar({ rota: "centro", aguardando: true, chegada: as(8, 0) }, as(9, 0)).titulo, "—");
 });

@@ -12,6 +12,7 @@ import { aplicarAcaoDoAbastecimento, verificarAutomatico } from "./abastecimento
 import { aplicarAcaoDoInventario } from "./inventario.js";
 import { quantoBaixar } from "../../../compartilhado/regras/baixa-separacao.js";
 import { avisarSituacao } from "./volta-sankhya.js";
+import { concluirOriginalSeFaltaNada } from "./divisao.js";
 
 // quais perfis podem mandar cada grupo de ações
 // v96: separa quem está na operação de separação (o separador, ou o conferente que entrou num coletor)
@@ -107,6 +108,7 @@ export async function aplicarAcao(conexao, usuario, acao) {
       ? Number((await conexao.query("SELECT count(*) AS n FROM pedidos WHERE pedido_pai = $1 AND status <> 'concluido'", [pedido.pedidoPai])).rows[0].n)
       : 0;
     if (!faltam) await avisarSituacao(conexao, pedidoId, "SEPARADO");
+    if (!faltam && pedido.pedidoPai) await concluirOriginalSeFaltaNada(conexao, pedido.pedidoPai); // v114
   }
   return { resultado: "aplicada", motivo: null };
 }

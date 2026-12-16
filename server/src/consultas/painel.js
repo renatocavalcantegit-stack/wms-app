@@ -20,6 +20,7 @@ export async function painelDaSeparacao(pool, setor) {
        LEFT JOIN itens_pedido i ON i.pedido_id = p.id
       WHERE p.setor = $1
         AND (p.status <> 'concluido' OR p.fim >= current_date)
+        AND NOT EXISTS (SELECT 1 FROM pedidos x WHERE x.pedido_pai = p.id) -- v114: o original dividido (ficam as partes)
       GROUP BY p.id
       ORDER BY CASE p.status WHEN 'andamento' THEN 0 WHEN 'pendente' THEN 1 ELSE 2 END,
                p.fim DESC NULLS LAST, (p.prioridade = 'alta') DESC, p.chegada`,
