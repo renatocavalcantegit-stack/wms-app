@@ -21,6 +21,7 @@ import { unidadesDoQuadro, colunasDoQuadro, situacaoNoQuadro, andamentoDoItem } 
 import { precisaDeRota, AGUARDANDO } from "./compartilhado/regras/aguardando.js";
 import { ROTAS, rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
 import { filtrarCaixa } from "./compartilhado/regras/filtros-da-caixa.js";
+import { htmlDoFiltro } from "./js/ui-filtro-caixa.js";
 import { MAX_PEDIDOS_LOTE, montarParadas } from "./compartilhado/regras/separacao.js";
 import { criarComparador } from "./compartilhado/regras/ordem-separacao.js";
 import { lerOrdemNoServidor } from "./js/dados/ordem-separacao.js";
@@ -42,7 +43,7 @@ const SITUACAO = {
 };
 
 // quadro = o que veio do servidor · diferenca = relógio do servidor − relógio deste computador
-const estado = { quadro: null, diferenca: 0, erro: "", filtro: "todos", marcados: new Set() };
+const estado = { quadro: null, diferenca: 0, erro: "", filtro: "todos", filtroAberto: false, marcados: new Set() };
 let ctx = null; // { sess, setor, container, ativa, toast, aoMudar }
 let arrastando = null, redesenharDepois = false;
 
@@ -184,7 +185,9 @@ function colunaDaCaixa(caixa) {
     : filtrarCaixa(caixa, estado.filtro, { agora: agora(), semRota });
   estado.filtro = f.filtro;
   const lista = f.lista;
-  const chips = f.chips.map((c) => `<button class="gchip ${c.vermelho ? "red" : ""} ${f.filtro === c.id ? "active" : ""}" data-gqfiltro="${esc(c.id)}" ${c.cor ? `style="--rc:${c.cor}"` : ""}>${c.cor ? "<i></i>" : ""}${esc(c.rotulo)} <b>${c.n}</b></button>`).join("");
+  // v113: na Expedição, o filtro recolhido (uma linha); a Montagem só tem "Todos"
+  const chips = MONT() ? `<div class="gchips">${f.chips.map((c) => `<button class="gchip active" data-gqfiltro="${esc(c.id)}">${esc(c.rotulo)} <b>${c.n}</b></button>`).join("")}</div>`
+    : htmlDoFiltro(f, { aberto: estado.filtroAberto, p: "gq" });
   const marcados = [...estado.marcados].map(pedidoDe).filter(Boolean);
   const barra = marcados.length
     ? `<div class="lib-bar"><p><span>${marcados.length} marcado(s) · ${numero(marcados.reduce((t, p) => t + p.unidades, 0))} un.</span><button class="x" data-gqlimpar="1">Limpar</button></p><div><button data-gqagrupar="1">Agrupar em lote</button></div></div>`
@@ -194,7 +197,7 @@ function colunaDaCaixa(caixa) {
       <div class="ch-row"><h3>Caixa de entrada</h3><span class="count">${caixa.length}</span></div>
       <p class="ch-sub">${MONT() ? "Pedidos de montagem aguardando separador" : "Pedidos recebidos aguardando separador"}</p>
       ${distribuicaoReal()?.ligada ? '<p class="gx-intel-sub"><i></i>Distribuição inteligente ligada: aqui ficam só os que precisam de você (sem rota, fora do horário e de outros dias)</p>' : ""}
-      <div class="gchips">${chips}</div>
+      ${chips}
       ${barra}
     </header>
     <div class="gx-list" data-col="inbox">${lista.map((u) => card(u, { col: "inbox" })).join("") || `<div class="col-empty">Nada por aqui 🎉</div>`}</div>
@@ -590,7 +593,8 @@ function ligarEventos() {
   b.addEventListener("click", async (e) => {
     if (!ativo()) return;
     const f = e.target.closest("[data-gqfiltro]");
-    if (f) { estado.filtro = f.dataset.gqfiltro; return desenhar(); }
+    if (f) { estado.filtro = f.dataset.gqfiltro; estado.filtroAberto = false; return desenhar(); }
+    if (e.target.closest("[data-gqfiltromenu]")) { estado.filtroAberto = !estado.filtroAberto; return desenhar(); }
     const cb = e.target.closest("[data-gqsel]");
     if (cb) {
       e.stopPropagation();

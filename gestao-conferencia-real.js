@@ -23,6 +23,7 @@ import { FINALIZADA } from "./compartilhado/regras/fila-do-conferente.js";
 import { AGUARDANDO, ehPrioridade } from "./compartilhado/regras/aguardando.js";
 import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
 import { filtrarCaixa } from "./compartilhado/regras/filtros-da-caixa.js";
+import { htmlDoFiltro } from "./js/ui-filtro-caixa.js";
 
 const esc = (s) => escapar(s ?? "");
 const RESERVA_MS = 60_000;
@@ -37,7 +38,7 @@ const SITUACAO = {
   desconectado: ["away", "Não conectado"],
 };
 
-const estado = { quadro: null, diferenca: 0, erro: "", filtro: "todos", marcados: new Set() };
+const estado = { quadro: null, diferenca: 0, erro: "", filtro: "todos", filtroAberto: false, marcados: new Set() };
 let ctx = null; // { sess, setor, container, ativa, toast, aoMudar }
 let arrastando = null, redesenharDepois = false;
 
@@ -201,7 +202,9 @@ function colunaDaCaixa(caixa) {
   }
   estado.filtro = f.filtro;
   const lista = f.lista;
-  const chips = f.chips.map((c) => `<button class="gchip ${c.vermelho ? "red" : ""} ${f.filtro === c.id ? "active" : ""}" data-gcfiltro="${esc(c.id)}" ${c.cor ? `style="--rc:${c.cor}"` : ""}>${c.cor ? "<i></i>" : ""}${esc(c.rotulo)} <b>${c.n}</b></button>`).join("");
+  // v113: na Expedição, o filtro recolhido (uma linha); a Montagem continua com Todos e Prioridade
+  const chips = MONT() ? `<div class="gchips">${f.chips.map((c) => `<button class="gchip ${f.filtro === c.id ? "active" : ""}" data-gcfiltro="${esc(c.id)}">${esc(c.rotulo)} <b>${c.n}</b></button>`).join("")}</div>`
+    : htmlDoFiltro(f, { aberto: estado.filtroAberto, p: "gc" });
   let extra = "";
   if (MONT() && lista.length) {
     const todos = lista.every((c) => estado.marcados.has(c.pedido));
@@ -215,7 +218,7 @@ function colunaDaCaixa(caixa) {
       <div class="ch-row"><h3>Separados</h3><span class="count">${caixa.length}</span></div>
       <p class="ch-sub">${MONT() ? "Aguardando conferente ou conferência dispensada" : "Aguardando conferente"}</p>
       ${distribuicaoReal()?.ligada ? '<p class="gx-intel-sub"><i></i>Distribuição inteligente ligada: aqui ficam só os que precisam de você (sem rota, fora do horário e de outros dias)</p>' : ""}
-      <div class="gchips">${chips}</div>
+      ${chips}
       ${extra}
     </header>
     <div class="gx-list" data-col="inbox" data-lista="${lista.map((c) => esc(c.pedido)).join(",")}">${lista.map((c) => card(c, { col: "inbox" })).join("") || `<div class="col-empty">Nada por aqui 🎉</div>`}</div>
@@ -546,7 +549,8 @@ function ligarEventos() {
   b.addEventListener("click", (e) => {
     if (!ativo()) return;
     const f = e.target.closest("[data-gcfiltro]");
-    if (f) { estado.filtro = f.dataset.gcfiltro; return desenhar(); }
+    if (f) { estado.filtro = f.dataset.gcfiltro; estado.filtroAberto = false; return desenhar(); }
+    if (e.target.closest("[data-gcfiltromenu]")) { estado.filtroAberto = !estado.filtroAberto; return desenhar(); }
     const cb = e.target.closest("[data-gcsel]");
     if (cb) {
       e.stopPropagation();

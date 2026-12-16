@@ -1,7 +1,7 @@
 // v109: os filtros da caixa de entrada da Separação e da Conferência (rotas, Fora do horário, Hoje, Aguardando, Sem rota).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filtrarCaixa, foraDoHorario, embarcaHoje, embarqueDoPedido } from "../compartilhado/regras/filtros-da-caixa.js";
+import { filtrarCaixa, foraDoHorario, embarcaHoje, embarqueDoPedido, filtroRecolhido } from "../compartilhado/regras/filtros-da-caixa.js";
 
 // quarta-feira, 16/12/2026
 const em = (hhmm) => new Date(`2026-12-16T${hhmm}:00`).getTime();
@@ -47,4 +47,17 @@ test("filtro que esvaziou (ou que não existe mais) volta para Todos", () => {
     assert.equal(r.lista.length, 1);
   }
   assert.equal(filtrarCaixa([], "hoje", { agora }).filtro, "todos");
+});
+
+test("v113: filtro recolhido: o seletor mostra o filtro ativo; Sem rota, Fora do horário e Hoje ficam à vista", () => {
+  const chips = [
+    { id: "todos", rotulo: "Todos", n: 5 }, { id: "semrota", rotulo: "Sem rota", n: 1, vermelho: true },
+    { id: "hoje", rotulo: "Hoje", n: 2 }, { id: "aguardando", rotulo: "Aguardando", n: 1 },
+    { id: "centro", rotulo: "Centro", n: 2, cor: "#2563EB" },
+  ];
+  const r = filtroRecolhido({ filtro: "centro", chips });
+  assert.equal(r.atual.rotulo, "Centro");
+  assert.deepEqual(r.fixos.map((c) => c.id), ["semrota", "hoje"], "sem 'fora' porque não há nenhum fora do horário");
+  assert.equal(r.todos.length, 5);
+  assert.equal(filtroRecolhido({ filtro: "sumiu", chips }).atual.id, "todos");
 });

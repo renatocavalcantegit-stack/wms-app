@@ -613,3 +613,16 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 .gq-rt-cores input { position: absolute; opacity: 0; pointer-events: none; }
 .gq-rt-cores i { display: block; width: 28px; height: 28px; border-radius: 50%; background: var(--rc); box-shadow: inset 0 0 0 2px rgba(255,255,255,.6); }
 .gq-rt-cores input:checked + i { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+/* v113: filtro recolhido da caixa de entrada (js/ui-filtro-caixa.js): o seletor + os alertas numa linha */
+.gq-filtro { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gq-filtro-sel { height: 28px; padding: 0 8px 0 10px; border-radius: 99px; font-size: 12px; font-weight: 600; background: rgba(255,255,255,.08); color: #C9C9D1; display: inline-flex; align-items: center; gap: 6px; }
+.gq-filtro-sel span { color: #8C8C96; font-weight: 500; }
+.gq-filtro-sel b { color: #fff; font-size: 12px; }
+.gq-filtro-sel i { width: 8px; height: 8px; border-radius: 50%; background: var(--rc); }
+.gq-filtro-sel svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; transition: transform .15s; }
+.gq-filtro-sel.aberto svg { transform: rotate(180deg); }
+.gq-filtro-sel.on { background: #fff; color: var(--ink); }
+.gq-filtro-sel.on span { color: #6B7280; }
+.gq-filtro-sel.on b { color: var(--ink); }
+.gq-filtro-lista { margin-top: 8px; padding: 8px; border-radius: 12px; background: rgba(255,255,255,.05); }

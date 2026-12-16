@@ -46,3 +46,16 @@ export function filtrarCaixa(unidades, filtro, { agora = Date.now(), semRota = n
 
   return { filtro, lista: unidades.filter(testes[filtro]), chips };
 }
+
+// v113: o filtro RECOLHIDO (ideia A, escolhida pelo user em 16/12/2026). Em vez de todos os chips na coluna, uma linha:
+// o seletor com o filtro ativo (abre a lista completa) e, ao lado, os alertas que ficam sempre à vista.
+// resultado = o que filtrarCaixa devolveu. Devolve { atual, fixos, todos } (fixos: Sem rota, Fora do horário e Hoje,
+// os que existirem, nesta ordem).
+export const FIXOS = ["semrota", "fora", "hoje"];
+export function filtroRecolhido({ filtro, chips }) {
+  return {
+    atual: chips.find((c) => c.id === filtro) || chips[0],
+    fixos: FIXOS.map((id) => chips.find((c) => c.id === id)).filter(Boolean),
+    todos: chips,
+  };
+}
