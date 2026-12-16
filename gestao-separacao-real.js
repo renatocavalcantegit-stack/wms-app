@@ -10,12 +10,13 @@
 //   - clicar no card abre a mesma gaveta da demonstração (#drawer), com os itens, a rota e "Mover para…".
 // As travas valem no servidor (server/src/consultas/quadro.js). As decisões de tela (colunas, ordem, situação)
 // estão em compartilhado/regras/fila-do-separador.js. Os dados vêm de js/dados/quadro.js.
-// Ainda NÃO estão aqui (seguem só na demonstração): dividir pedido, sugerir lotes e a distribuição inteligente.
+// v112: a distribuição inteligente roda no SERVIDOR (server/src/consultas/distribuicao.js); aqui fica o interruptor.
+// Ainda NÃO estão aqui (seguem só na demonstração): dividir pedido e sugerir lotes.
 import { esc as escapar } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { marcaDaObservacao, secaoDaObservacao } from "./js/ui-observacao.js";
 import { temServidor } from "./js/sessao.js";
-import { buscarQuadro, moverNoQuadro, definirRota, criarLote, desfazerLote, buscarPedido, ouvirQuadro } from "./js/dados/quadro.js";
+import { buscarQuadro, moverNoQuadro, definirRota, criarLote, desfazerLote, buscarPedido, ouvirQuadro, ligarDistribuicao } from "./js/dados/quadro.js";
 import { unidadesDoQuadro, colunasDoQuadro, situacaoNoQuadro, andamentoDoItem } from "./compartilhado/regras/fila-do-separador.js";
 import { precisaDeRota, AGUARDANDO } from "./compartilhado/regras/aguardando.js";
 import { ROTAS, rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
@@ -72,7 +73,7 @@ export async function ligarQuadroReal({ sess, setor, container, ativa, toast, ao
 async function recarregar() {
   const r = await buscarQuadro(ctx.sess, ctx.setor);
   if (r.ok) {
-    estado.quadro = { agora: r.agora, pedidos: r.pedidos, separadores: r.separadores };
+    estado.quadro = { agora: r.agora, pedidos: r.pedidos, separadores: r.separadores, distribuicao: r.distribuicao ?? null };
     estado.diferenca = Date.parse(r.agora) - Date.now();
     estado.erro = "";
     // marcado que saiu da caixa (outro coordenador mexeu) sai da seleção
@@ -101,6 +102,21 @@ export function resumoDoQuadroReal() {
     hoje: q.separadores.reduce((t, s) => t + s.separados_hoje, 0),
   };
 }
+
+// ---------- distribuição inteligente (v112): quem distribui é o servidor; aqui só o interruptor ----------
+export const distribuicaoReal = () => estado.quadro?.distribuicao ?? null; // null = Montagem (não tem)
+export async function alternarDistribuicaoReal() {
+  const atual = distribuicaoReal();
+  if (!atual) return;
+  const r = await ligarDistribuicao(ctx.sess, "sep", !atual.ligada);
+  if (!r.ok) return ctx.toast(r.erro);
+  ctx.toast(r.distribuicao.ligada
+    ? `Distribuição inteligente ligada${r.distribuidos ? ` · ${r.distribuidos} pedido(s) distribuído(s)` : ""} · sem rota, fora do horário e de outros dias continuam na caixa`
+    : "Distribuição inteligente desligada · os pedidos novos ficam na caixa de entrada");
+  await recarregar();
+  ctx.aoMudar();
+}
+
 // texto da busca do topo (o card some quando não tem o que foi digitado)
 export function textoDaBusca(id) {
   const ps = (estado.quadro?.pedidos || []).filter((p) => p.id === id || p.lote === id);
@@ -177,6 +193,7 @@ function colunaDaCaixa(caixa) {
     <header class="col-head">
       <div class="ch-row"><h3>Caixa de entrada</h3><span class="count">${caixa.length}</span></div>
       <p class="ch-sub">${MONT() ? "Pedidos de montagem aguardando separador" : "Pedidos recebidos aguardando separador"}</p>
+      ${distribuicaoReal()?.ligada ? '<p class="gx-intel-sub"><i></i>Distribuição inteligente ligada: aqui ficam só os que precisam de você (sem rota, fora do horário e de outros dias)</p>' : ""}
       <div class="gchips">${chips}</div>
       ${barra}
     </header>
@@ -430,7 +447,7 @@ function htmlDoPedido(p) {
 // o histórico com o que o servidor já guarda (a demonstração anota cada passo; aqui: chegada, fila, início e fim)
 function historico(p) {
   const h = [{ t: p.chegada, txt: MONT() ? "Pedido de montagem recebido do Sankhya" : "Pedido recebido do Sankhya" }];
-  if (p.designado_em && p.designado_para) h.push({ t: p.designado_em, txt: `Separação atribuída a ${nomeDe(p.designado_para)}` });
+  if (p.designado_em && p.designado_para) h.push({ t: p.designado_em, txt: `Separação atribuída a ${nomeDe(p.designado_para)}${p.designado_auto ? " (distribuição inteligente)" : ""}` });
   if (p.inicio) h.push({ t: p.inicio, txt: `Separação iniciada por ${nomeDe(p.separador)}` });
   if (p.fim) h.push({ t: p.fim, txt: `Separação finalizada por ${nomeDe(p.separador)}${p.doca ? ` · doca ${p.doca}` : ""}` });
   return `<ol class="timeline">${h.sort((a, b) => Date.parse(a.t) - Date.parse(b.t)).map((x) => `<li><time>${hora(x.t)}</time>${esc(x.txt)}</li>`).join("")}</ol>`;

@@ -7,18 +7,22 @@
 // GET  /api/quadro/conferencia?setor=exp         — o quadro da Conferência (Fase 2): caixa, filas e conferentes
 // POST /api/quadro/conferencia/mover             — { setor, pedido, para, ordem }: muda o pedido de fila
 // POST /api/quadro/conferencia/pular             — { setor, pedidos }: Montagem, dispensa a conferência
+// PUT  /api/quadro/distribuicao                  — { setor: "exp", quadro: "sep" | "conf", ligada }: v112, liga ou
+//                                                  desliga a distribuição inteligente (e já distribui, se ligou)
+// Os dois GET da expedição trazem também "distribuicao": { ligada, por, porNome, em } daquele quadro.
 //
 // Só o coordenador do setor mexe: o de expedição no quadro da expedição, o de montagem no da montagem.
 // Cada mudança avisa as telas pelo canal de tempo real (evento "quadro"): as outras Gestões redesenham.
 // O coletor fica sabendo na próxima vez que baixa a lista (a cada 30 s, ou quando volta para a lista).
 import { quadroDaSeparacao, moverNoQuadro, definirRota, criarLote, desfazerLote, ErroDoQuadro } from "../consultas/quadro.js";
 import { quadroDaConferencia, moverNaConferencia, pularConferencia } from "../consultas/quadro-conferencia.js";
+import { estadoDaDistribuicao, ligarDistribuicao } from "../consultas/distribuicao.js";
 
 const SETOR_DO_PERFIL = { coord: "exp", coordmont: "mont" };
 const setor = { type: "string", enum: ["exp", "mont"] };
 const codigo = { type: "string", minLength: 1, maxLength: 40 };
 
-export function rotasDoQuadro(app, { pool, exigirLogin, tempoReal }) {
+export function rotasDoQuadro(app, { pool, exigirLogin, tempoReal, distribuidor }) {
   // roda depois do exigirLogin. O setor vem na consulta (GET) ou no corpo (POST).
   async function exigirCoordenadorDoSetor(request, reply) {
     const s = request.query?.setor ?? request.body?.setor;
@@ -43,7 +47,10 @@ export function rotasDoQuadro(app, { pool, exigirLogin, tempoReal }) {
   app.get("/api/quadro/separacao", {
     ...protegida,
     schema: { querystring: { type: "object", required: ["setor"], properties: { setor } } },
-  }, async (request) => quadroDaSeparacao(pool, request.query.setor));
+  }, async (request) => ({
+    ...await quadroDaSeparacao(pool, request.query.setor),
+    distribuicao: request.query.setor === "exp" ? (await estadoDaDistribuicao(pool)).sep : null,
+  }));
 
   app.post("/api/quadro/mover", {
     ...protegida,
@@ -77,7 +84,28 @@ export function rotasDoQuadro(app, { pool, exigirLogin, tempoReal }) {
   app.get("/api/quadro/conferencia", {
     ...protegida,
     schema: { querystring: { type: "object", required: ["setor"], properties: { setor } } },
-  }, async (request) => quadroDaConferencia(pool, request.query.setor));
+  }, async (request) => ({
+    ...await quadroDaConferencia(pool, request.query.setor),
+    distribuicao: request.query.setor === "exp" ? (await estadoDaDistribuicao(pool)).conf : null,
+  }));
+
+  // ---------- distribuição inteligente (v112): só a expedição ----------
+  app.put("/api/quadro/distribuicao", {
+    ...protegida,
+    schema: {
+      body: {
+        type: "object",
+        required: ["setor", "quadro", "ligada"],
+        properties: { setor: { type: "string", enum: ["exp"] }, quadro: { type: "string", enum: ["sep", "conf"] }, ligada: { type: "boolean" } },
+      },
+    },
+  }, async (request) => {
+    const { quadro, ligada } = request.body;
+    const estado = await ligarDistribuicao(pool, quadro, ligada, request.usuario.login);
+    tempoReal.avisar("quadro", { distribuicao: true, quadro, ligada }); // as outras Gestões mostram o botão novo
+    const feitos = ligada && distribuidor ? (await distribuidor.rodarAgora())[quadro] || [] : [];
+    return { ok: true, distribuicao: estado[quadro], distribuidos: feitos.length };
+  });
 
   app.post("/api/quadro/conferencia/mover", {
     ...protegida,

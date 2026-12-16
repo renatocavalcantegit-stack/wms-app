@@ -829,6 +829,27 @@ Aprovado em 15/12/2026 (entrega 3 da volta ao Sankhya). Regras puras em `compart
 - **No PC do servidor:** `npm run migrar` (029) e reiniciar. Depois, Rotas › "Ler do Sankhya agora" e configurar a
   Serv Luz.
 
+## Distribuição inteligente (v112)
+
+Aprovada em 16/12/2026 (entrega 4). A decisão é a da demonstração (`compartilhado/regras/distribuicao.js`); quem roda é
+o servidor (`src/distribuidor.js`), com o SQL em `src/consultas/distribuicao.js`. Migração `030`.
+
+- **Onde:** Separação e Conferência da Expedição, um interruptor por quadro (botão "Distribuição inteligente" no topo
+  do quadro; só o coordenador da expedição; `PUT /api/quadro/distribuicao`). Fica ligada até alguém desligar, mesmo
+  com a tela fechada; o botão mostra quem ligou e quando. Montagem e Faturamento não têm (decisão do user: hoje só
+  há uma faturista).
+- **O que vai sozinho:** aguardando (o cliente retira) e pedido com embarque HOJE chegado dentro do horário de corte
+  da rota. Ficam na caixa: sem rota, rota sem configuração, fora do horário e embarque em outro dia. Lote: vai só se
+  todos os pedidos dele podem ir. Ordem: aguardando, rota com o corte mais cedo, prioridade, chegada.
+- **Para quem:** quem está atuando, com a menor fila contada em **pedidos**. Atuando = sessão aberta na operação
+  (separação ou conferência) e no setor da expedição, com contato do aparelho nos últimos 15 minutos. Ninguém atuando:
+  o pedido espera na caixa.
+- **Quando roda:** ao ligar o interruptor; 2 s depois de qualquer aviso das telas (pedido novo, alguém entrou, ações
+  do coletor, o coordenador mexeu); e a cada minuto (o que muda só com o relógio).
+- **O coordenador manda:** o pedido que ele arrastar de volta para a caixa fica com ele (a distribuição não pega de
+  novo). O que a distribuição mandou aparece no histórico como "(distribuição inteligente)" (`designado_auto`).
+- **No PC do servidor:** `npm run migrar` (030) e reiniciar.
+
 ## Faturamento (v110)
 
 Aprovado em 15/12/2026 (entrega 2 da volta ao Sankhya). Regras puras em `compartilhado/regras/faturamento.js`; SQL em

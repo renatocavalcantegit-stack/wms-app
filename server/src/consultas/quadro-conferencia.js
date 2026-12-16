@@ -17,7 +17,7 @@ import { SESSAO_ATUAL, naOperacao } from "./equipe.js";
 export async function quadroDaConferencia(pool, setor) {
   const agora = (await pool.query("SELECT now() AS agora")).rows[0].agora;
   const linhas = (await pool.query(
-    `SELECT ${COLUNAS_DA_CONFERENCIA}, d.nome AS designado_por_nome, c.designado_em
+    `SELECT ${COLUNAS_DA_CONFERENCIA}, d.nome AS designado_por_nome, c.designado_em, c.designado_auto
        FROM conferencias c
        LEFT JOIN usuarios u ON u.login = c.conferente
        LEFT JOIN usuarios d ON d.login = c.designado_por
@@ -48,20 +48,22 @@ export async function quadroDaConferencia(pool, setor) {
 }
 
 const travar = async (c, setor, pedido) =>
-  (await c.query("SELECT pedido, status FROM conferencias WHERE setor = $1 AND pedido = $2 FOR UPDATE", [setor, pedido])).rows[0];
+  (await c.query("SELECT pedido, status, designado_para FROM conferencias WHERE setor = $1 AND pedido = $2 FOR UPDATE", [setor, pedido])).rows[0];
 
 // Muda o pedido de fila. para = login do conferente, null = volta para a caixa de entrada.
 // ordem = como a coluna de destino ficou na tela depois de soltar.
-export async function moverNaConferencia(pool, { setor, pedido, para, ordem = [], por }) {
+// v112: auto = quem mandou foi a distribuição inteligente (por = null): só tira da caixa de entrada.
+export async function moverNaConferencia(pool, { setor, pedido, para, ordem = [], por, auto = false }) {
   return emTransacao(pool, async (c) => {
     const conf = await travar(c, setor, pedido);
     if (!conf) throw new ErroDoQuadro("Pedido não encontrado na conferência.", 404);
+    if (auto && (conf.designado_para || conf.status !== "aguardando")) throw new ErroDoQuadro("O pedido já saiu da caixa de entrada.");
     const trava = travaParaMoverConferencia(conf, para);
     if (trava) throw new ErroDoQuadro(trava);
 
     if (!para) {
       await c.query(
-        "UPDATE conferencias SET designado_para = NULL, ordem_fila = NULL, designado_em = now(), designado_por = $2 WHERE pedido = $1",
+        "UPDATE conferencias SET designado_para = NULL, ordem_fila = NULL, designado_em = now(), designado_por = $2, designado_auto = false WHERE pedido = $1",
         [pedido, por],
       );
       await trocarResponsavel(c, { pedido, origem: "conferente", responsavel: null }); // cancelado: volta a ficar sem ninguém
@@ -81,8 +83,8 @@ export async function moverNaConferencia(pool, { setor, pedido, para, ordem = []
     )).rows.map((x) => x.pedido);
     const ordemNova = novaOrdem(fila, pedido, ordem);
     await c.query(
-      "UPDATE conferencias SET designado_para = $2, designado_em = now(), designado_por = $3 WHERE pedido = $1",
-      [pedido, para, por],
+      "UPDATE conferencias SET designado_para = $2, designado_em = now(), designado_por = $3, designado_auto = $4 WHERE pedido = $1",
+      [pedido, para, por, auto],
     );
     // pedido cancelado: quem recebe passa a ser o responsável pela entrega ao estoque (fica no histórico)
     await trocarResponsavel(c, { pedido, origem: "conferente", responsavel: para });

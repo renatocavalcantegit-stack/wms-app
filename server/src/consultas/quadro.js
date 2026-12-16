@@ -30,7 +30,7 @@ export async function quadroDaSeparacao(pool, setor) {
   const agora = (await pool.query("SELECT now() AS agora")).rows[0].agora;
   const pedidos = (await pool.query(
     `SELECT p.id, p.cliente, p.cidade, p.prioridade, p.chegada, p.status, p.separador, u.nome AS separador_nome,
-            p.inicio, p.designado_para, p.ordem_fila, p.rota, p.aguardando, p.lote, p.posicao_lote,
+            p.inicio, p.designado_para, p.designado_auto, p.ordem_fila, p.rota, p.aguardando, p.lote, p.posicao_lote,
             p.pedido_pai, p.parte_numero, p.partes_total, p.parte_ruas, p.acrescimo_de, p.nunota,
             (p.aviso_sankhya IS NOT NULL)                                AS tem_aviso_sankhya,
             (coalesce(trim(p.observacao_pedido), '') <> '')              AS tem_observacao,
@@ -79,18 +79,21 @@ async function travarUnidade(c, setor, unidade) {
 
 // Muda a unidade (pedido ou lote) de fila. para = login do separador, null = volta para a caixa de entrada.
 // ordem = como a coluna de destino ficou na tela depois de soltar (unidades: pedidos e lotes).
-export async function moverNoQuadro(pool, { setor, unidade, para, ordem = [], por }) {
+// v112: auto = quem mandou foi a distribuição inteligente (por = null): só tira da caixa de entrada; se o
+// coordenador já mexeu no pedido, desiste.
+export async function moverNoQuadro(pool, { setor, unidade, para, ordem = [], por, auto = false }) {
   return emTransacao(pool, async (c) => {
     let pedidos = await travarUnidade(c, setor, unidade);
     // pedido que está num lote anda com o lote inteiro
     if (pedidos.length === 1 && pedidos[0].lote) { unidade = pedidos[0].lote; pedidos = await travarUnidade(c, setor, unidade); }
     if (!pedidos.length) throw new ErroDoQuadro("Pedido não encontrado.", 404);
+    if (auto && pedidos.some((p) => p.designado_para || p.status !== "pendente")) throw new ErroDoQuadro("O pedido já saiu da caixa de entrada.");
     const trava = travaParaMover(pedidos.map((p) => paraRegra(p, setor)), para, setor);
     if (trava) throw new ErroDoQuadro(trava);
 
     if (!para) {
       await c.query(
-        `UPDATE pedidos SET designado_para = NULL, ordem_fila = NULL, designado_em = now(), designado_por = $3
+        `UPDATE pedidos SET designado_para = NULL, ordem_fila = NULL, designado_em = now(), designado_por = $3, designado_auto = false
           WHERE setor = $1 AND (id = $2 OR lote = $2)`,
         [setor, unidade, por],
       );
@@ -113,9 +116,9 @@ export async function moverNoQuadro(pool, { setor, unidade, para, ordem = [], po
     const ordemNova = novaOrdem(filaAtual, unidade, ordem);
 
     await c.query(
-      `UPDATE pedidos SET designado_para = $3, designado_em = now(), designado_por = $4
+      `UPDATE pedidos SET designado_para = $3, designado_em = now(), designado_por = $4, designado_auto = $5
         WHERE setor = $1 AND (id = $2 OR lote = $2)`,
-      [setor, unidade, para, por],
+      [setor, unidade, para, por, auto],
     );
     // numera a fila: 1 = o próximo (os pedidos do mesmo lote ficam com o mesmo número)
     for (const [n, u] of ordemNova.entries()) {

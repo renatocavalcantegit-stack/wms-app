@@ -42,6 +42,11 @@ export const moverNaConferencia = (sessao, setor, pedido, para, ordem, buscar) =
 export const pularConferencia = (sessao, setor, pedidos, buscar) =>
   chamar(sessao, "api/quadro/conferencia/pular", { corpo: { setor, pedidos } }, buscar);
 
+// ---------- distribuição inteligente (v112): só a expedição; quadro = "sep" ou "conf" ----------
+// Devolve { ok, distribuicao: { ligada, por, porNome, em }, distribuidos: quantos já foram para as filas }.
+export const ligarDistribuicao = (sessao, quadro, ligada, buscar) =>
+  chamar(sessao, "api/quadro/distribuicao", { metodo: "PUT", corpo: { setor: "exp", quadro, ligada } }, buscar);
+
 // ---------- Faturamento (v110) ----------
 export const buscarQuadroDoFaturamento = (sessao, buscar) => chamar(sessao, "api/faturamento/quadro", {}, buscar);
 // pedidos = os que se movem (o acréscimo vai junto do original) · faturista = código no Sankhya (null = volta para a caixa)

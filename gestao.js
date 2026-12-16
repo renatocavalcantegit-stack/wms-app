@@ -11,8 +11,9 @@ import {
 import { CLIENTES } from "./js/demo-clientes.js";
 import { telaOcorrencias, ligarOcorrencias } from "./gestao-ocorrencias.js";
 import { telaAoVivo, ligarAoVivo } from "./gestao-ao-vivo.js";
-import { ligarQuadroReal, desenhar as desenharQuadroReal, resumoDoQuadroReal, textoDaBusca } from "./gestao-separacao-real.js";
-import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDaConferenciaReal, textoDaBuscaDaConferencia } from "./gestao-conferencia-real.js";
+import { ligarQuadroReal, desenhar as desenharQuadroReal, resumoDoQuadroReal, textoDaBusca, distribuicaoReal, alternarDistribuicaoReal } from "./gestao-separacao-real.js";
+import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDaConferenciaReal, textoDaBuscaDaConferencia,
+  distribuicaoReal as distribuicaoDaConferenciaReal, alternarDistribuicaoReal as alternarDistribuicaoDaConferenciaReal } from "./gestao-conferencia-real.js";
 import { ligarQuadroDoFaturamento, desenhar as desenharFaturamentoReal, resumoDoFaturamentoReal, textoDaBuscaDoFaturamento, liberarAutomaticamente } from "./gestao-faturamento-real.js";
 import { ligarQuadroDoEmbarque, desenhar as desenharEmbarqueReal, resumoDoEmbarqueReal, textoDaBuscaDoEmbarque, ligarRetiradas, desenharRetiradas, resumoDasRetiradas } from "./gestao-embarque-real.js";
 import { abrirDispositivos } from "./gestao-dispositivos.js";
@@ -528,6 +529,14 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   const real = () => realSep() || realConf() || realFat() || realEmb() || realRet();
   let flashId = null; // id ou lista de ids destacados no próximo render
   const intelOn = (k) => !MONT && !!db.intel?.[k]; // distribuição inteligente ligada neste quadro?
+  // v112: o mesmo botão, para os quadros do servidor (dist = { ligada, porNome, em } ou null na Montagem)
+  const botaoDaDistribuicao = (dist) => {
+    if (!dist) return "";
+    const on = dist.ligada, quem = dist.porNome && dist.em ? ` · ${on ? "ligada" : "desligada"} por ${dist.porNome} às ${fmtTime(dist.em)}` : "";
+    const t = on ? "Ligada: aguardando e pedidos de hoje dentro do horário vão direto para quem está atuando e tem a menor fila, mesmo com esta tela fechada. Clique para desligar."
+      : "Clique para ligar: aguardando e pedidos de hoje dentro do horário vão direto para quem está atuando e tem a menor fila";
+    return `<button class="btn ${on ? "primary" : "ghost"} gx-intel ${on ? "on" : ""}" data-act="intel" title="${esc(t + quem)}"><i></i>Distribuição inteligente${on ? " · ligada" : ""}</button>`;
+  };
   const isFlash = (id) => flashId === id || (Array.isArray(flashId) && flashId.includes(id));
   let dragId = null, dragGroup = null, pendingRender = false;
   // seleção em lote na caixa de entrada do faturamento (expedição) / da conferência (montagem)
@@ -899,9 +908,11 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     } else if (realConf()) {
       const q = resumoDaConferenciaReal();
       k = kp(q.caixa, "na caixa de entrada") + kp(q.conferindo, "em conferência") + kp(q.naFila, "na fila") + kp(q.hoje, "conferidos hoje", "green");
+      a = botaoDaDistribuicao(distribuicaoDaConferenciaReal());
     } else if (realSep()) {
       const q = resumoDoQuadroReal();
       k = kp(q.caixa, "na caixa de entrada") + kp(q.semRota, "sem rota", "red") + kp(q.separando, "em separação") + kp(q.naFila, "na fila") + kp(q.hoje, "separados hoje", "green");
+      a = botaoDaDistribuicao(distribuicaoReal());
     } else if (board === "sep" || board === "conf") {
       const B = db[board], hojeN = BOARDS[board].people.reduce((t, x) => t + db.stats[x.id], 0);
       k = kp(B.inbox.length, "na caixa de entrada") + (board === "sep" ? kp(B.inbox.filter((id) => semRota(E(id))).length, "sem rota", "red") : "")
@@ -1499,6 +1510,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   $("#actions").addEventListener("click", (e) => {
     const a = e.target.closest("[data-act]");
     if (a && realFat() && a.dataset.act === "autoDist") return liberarAutomaticamente(); // v110: o Faturamento do servidor
+    // v112: a distribuição inteligente da expedição com servidor (quem distribui é o servidor)
+    if (a && realSep() && a.dataset.act === "intel") return alternarDistribuicaoReal();
+    if (a && realConf() && a.dataset.act === "intel") return alternarDistribuicaoDaConferenciaReal();
     if (a && !real()) action(a.dataset.act);
   });
 

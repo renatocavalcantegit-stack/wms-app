@@ -4,6 +4,7 @@ import Fastify from "fastify";
 import { usuarioDaSessao, motivoDoFim } from "./consultas/sessoes.js";
 import { MOTIVOS_DE_FIM } from "../../compartilhado/regras/login-unico.js";
 import { criarCanalTempoReal } from "./tempo-real.js";
+import { criarDistribuidor } from "./distribuidor.js";
 import { rotasDeLogin } from "./rotas-api/login.js";
 import { rotasDeCatalogo } from "./rotas-api/catalogo.js";
 import { rotasDePedidos } from "./rotas-api/pedidos.js";
@@ -29,6 +30,7 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
   const app = Fastify({ logger: registrarLog, ...(https ? { https } : {}) });
   const tempoReal = criarCanalTempoReal();
   if (integrador) integrador.tempoReal = tempoReal; // o integrador avisa as telas quando traz algo
+  const distribuidor = criarDistribuidor({ pool, tempoReal }); // v112: a distribuição inteligente roda aqui
 
   // Rotas protegidas usam esta verificação antes de rodar. O token vem no cabeçalho
   // "Authorization: Bearer <token>" ou, no canal de tempo real, em ?token=<token>.
@@ -51,7 +53,7 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
     return { ok: true, hora: new Date().toISOString() };
   });
 
-  const contexto = { pool, exigirLogin, tempoReal, integrador };
+  const contexto = { pool, exigirLogin, tempoReal, integrador, distribuidor };
   rotasDeLogin(app, contexto);
   rotasDeCatalogo(app, contexto);
   rotasDePedidos(app, contexto);
@@ -73,7 +75,8 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
 
   // ao desligar o servidor, fecha ANTES as conexões de tempo real: elas não terminam sozinhas
   // (a Gestão deixa o canal aberto) e o servidor ficaria esperando por elas para desligar
-  app.addHook("preClose", async () => tempoReal.fechar());
+  app.addHook("preClose", async () => { distribuidor.parar(); tempoReal.fechar(); });
   app.decorate("tempoReal", tempoReal);
+  app.decorate("distribuidor", distribuidor);
   return app;
 }

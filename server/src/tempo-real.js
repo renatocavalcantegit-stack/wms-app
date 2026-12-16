@@ -4,6 +4,7 @@
 
 export function criarCanalTempoReal() {
   const conectados = new Set(); // respostas HTTP abertas, uma por tela assistindo
+  const ouvintes = new Set();   // v112: quem, dentro do servidor, quer saber dos avisos (a distribuição inteligente)
 
   // a cada 25 s manda um comentário vazio, para proxies e o Wi-Fi não derrubarem a conexão parada
   const batimento = setInterval(() => {
@@ -29,13 +30,18 @@ export function criarCanalTempoReal() {
     avisar(evento, dados) {
       const mensagem = `event: ${evento}\ndata: ${JSON.stringify(dados)}\n\n`;
       for (const resposta of conectados) resposta.write(mensagem);
+      for (const ouvinte of ouvintes) ouvinte(evento, dados);
     },
+
+    // v112: o próprio servidor também ouve os avisos (ex.: chegou pedido na caixa → a distribuição inteligente roda)
+    aoAvisar(ouvinte) { ouvintes.add(ouvinte); return () => ouvintes.delete(ouvinte); },
 
     quantosConectados: () => conectados.size,
 
     // desliga tudo (usado ao parar o servidor e nos testes)
     fechar() {
       clearInterval(batimento);
+      ouvintes.clear();
       for (const resposta of conectados) resposta.end();
       conectados.clear();
     },

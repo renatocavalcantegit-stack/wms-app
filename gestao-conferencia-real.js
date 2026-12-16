@@ -11,12 +11,13 @@
 //   - clicar no card abre a mesma gaveta da demonstração (#drawer), com Separado e Conferido de cada item.
 // As travas valem no servidor (server/src/consultas/quadro-conferencia.js), com a regra pura
 // compartilhado/regras/fila-do-conferente.js. Os dados vêm de js/dados/quadro.js.
+// v112: na expedição, o interruptor da distribuição inteligente (quem distribui é o servidor).
 import { esc as escapar } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { marcaDaObservacao, secaoDaObservacao } from "./js/ui-observacao.js";
 import { temObservacao } from "./compartilhado/regras/observacao.js";
 import { temServidor } from "./js/sessao.js";
-import { buscarQuadroDaConferencia, moverNaConferencia, pularConferencia, ouvirQuadro } from "./js/dados/quadro.js";
+import { buscarQuadroDaConferencia, moverNaConferencia, pularConferencia, ouvirQuadro, ligarDistribuicao } from "./js/dados/quadro.js";
 import { situacaoNoQuadro } from "./compartilhado/regras/fila-do-separador.js";
 import { FINALIZADA } from "./compartilhado/regras/fila-do-conferente.js";
 import { AGUARDANDO, ehPrioridade } from "./compartilhado/regras/aguardando.js";
@@ -67,7 +68,7 @@ export async function ligarQuadroDaConferencia({ sess, setor, container, ativa, 
 async function recarregar() {
   const r = await buscarQuadroDaConferencia(ctx.sess, ctx.setor);
   if (r.ok) {
-    estado.quadro = { agora: r.agora, pedidos: r.pedidos, conferentes: r.conferentes };
+    estado.quadro = { agora: r.agora, pedidos: r.pedidos, conferentes: r.conferentes, distribuicao: r.distribuicao ?? null };
     estado.diferenca = Date.parse(r.agora) - Date.now();
     estado.erro = "";
     const naCaixa = new Set(r.pedidos.filter((c) => !c.designado_para && c.status === "aguardando").map((c) => c.pedido));
@@ -105,6 +106,21 @@ export function resumoDaConferenciaReal() {
     aqui: q.conferentes.filter((x) => x.conectado).length,
   };
 }
+
+// ---------- distribuição inteligente (v112): quem distribui é o servidor; aqui só o interruptor ----------
+export const distribuicaoReal = () => estado.quadro?.distribuicao ?? null; // null = Montagem (não tem)
+export async function alternarDistribuicaoReal() {
+  const atual = distribuicaoReal();
+  if (!atual) return;
+  const r = await ligarDistribuicao(ctx.sess, "conf", !atual.ligada);
+  if (!r.ok) return ctx.toast(r.erro);
+  ctx.toast(r.distribuicao.ligada
+    ? `Distribuição inteligente ligada${r.distribuidos ? ` · ${r.distribuidos} pedido(s) distribuído(s)` : ""} · sem rota, fora do horário e de outros dias continuam na caixa`
+    : "Distribuição inteligente desligada · os pedidos novos ficam na caixa de entrada");
+  await recarregar();
+  ctx.aoMudar();
+}
+
 export function textoDaBuscaDaConferencia(id) {
   const c = (estado.quadro?.pedidos || []).find((x) => x.pedido === id);
   return c ? `${c.pedido} ${c.cliente || ""} ${c.cidade || ""} ${c.aguardando ? "aguardando" : rotaPeloId(c.rota)?.nome || ""} ${c.separador_nome || ""} ${c.conferente_nome || ""} montagem` : "";
@@ -198,6 +214,7 @@ function colunaDaCaixa(caixa) {
     <header class="col-head">
       <div class="ch-row"><h3>Separados</h3><span class="count">${caixa.length}</span></div>
       <p class="ch-sub">${MONT() ? "Aguardando conferente ou conferência dispensada" : "Aguardando conferente"}</p>
+      ${distribuicaoReal()?.ligada ? '<p class="gx-intel-sub"><i></i>Distribuição inteligente ligada: aqui ficam só os que precisam de você (sem rota, fora do horário e de outros dias)</p>' : ""}
       <div class="gchips">${chips}</div>
       ${extra}
     </header>
@@ -438,7 +455,7 @@ function htmlDoPedido(c) {
 function historico(c) {
   const h = [{ t: c.chegada, txt: MONT() ? "Pedido de montagem recebido do Sankhya" : "Pedido recebido do Sankhya" }];
   if (c.separado_em) h.push({ t: c.separado_em, txt: `Separação finalizada por ${c.separador_nome || "—"}${c.doca ? ` · doca ${c.doca}` : ""}` });
-  if (c.designado_em && c.designado_para) h.push({ t: c.designado_em, txt: `Conferência atribuída a ${nomeDe(c.designado_para)}` });
+  if (c.designado_em && c.designado_para) h.push({ t: c.designado_em, txt: `Conferência atribuída a ${nomeDe(c.designado_para)}${c.designado_auto ? " (distribuição inteligente)" : ""}` });
   if (c.inicio) h.push({ t: c.inicio, txt: `Conferência iniciada por ${c.conferente_nome || "—"}` });
   if (c.fim) h.push({ t: c.fim, txt: c.status === "dispensada" ? `Conferência dispensada${c.designado_por_nome ? ` por ${c.designado_por_nome}` : ""} · entregue à montagem`
     : `Conferência finalizada por ${c.conferente_nome || "—"}${c.status === "divergente" ? " · com divergência" : ""}${MONT() ? " · entregue à montagem" : c.volumes ? ` · ${c.volumes} vol.` : ""}` });
