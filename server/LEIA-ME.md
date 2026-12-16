@@ -878,6 +878,21 @@ também lê). A regra é a dos guias do comercial (`sqlFeriados` no força-venda
   aparelho) e a distribuição inteligente também.
 - Para o WMS pular um feriado, o comercial cadastra no Sankhya (em 16/12/2026 ainda não havia nenhum dia de 2027).
 
+## Carga das planilhas e endereço do item (v116)
+
+- **Endereço do item do pedido** (`enderecoDeSeparacao` em `compartilhado/regras/integracao.js`, decisão de 16/12/2026):
+  entre os endereços ativos associados ao produto, o primeiro **picking** na ordem da separação; sem picking, o primeiro
+  **aéreo** na ordem; nenhum, `SEM PICKING`. Antes era o picking de maior saldo e nunca o aéreo.
+- **Embalagem quebrada:** migração `032` (`embalagens.qtd` numeric com 3 casas; ex.: um código que vale 0,25 da unidade).
+- **Carga das planilhas** (`db/importar-planilhas.js`, leitura em `ferramentas/ler-planilhas-carga.py`):
+  1. `python ferramentas/ler-planilhas-carga.py "<endereços.xlsx>" "<estoque.xlsx>" "<embalagens.xlsx>" "<carga.json>"`
+  2. `npm run importar-planilhas -- "<carga.json>"`: mostra a prévia, faz o backup e pede para digitar o nome do banco.
+     Com `--previa`, só mostra. Recusa com a integração ligada.
+  Regras no começo do script: a planilha é a fonte da verdade; todo endereço do estoque é padrão do produto (inclusive
+  saldo 0); o que só está no estoque entra como picking; Blocado = aéreo; GALPÃO 01 = rua + 1000 (depósito "Galpão 01");
+  as planilhas discordando, vale a de endereços; embalagens da planilha trocam as dos produtos dela; código em 2 produtos
+  fica de fora.
+
 - **No PC do servidor:** `npm run migrar` (030) e reiniciar.
 
 ## Faturamento (v110)

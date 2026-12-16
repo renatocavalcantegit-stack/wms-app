@@ -127,11 +127,16 @@ export const financeiroNoPedido = (topDoPedido, topDaNota) => incluiFinanceiro(t
 
 // ---------- endereço de separação de cada item ----------
 export const SEM_PICKING = "SEM PICKING";
-// opcoes = os pickings ATIVOS associados ao produto (endereço padrão), com o saldo: [{ codigo, saldo }]
-// Um só: ele. Dois ou mais: o de maior saldo (empate: o primeiro código). Nenhum: SEM PICKING (nunca o aéreo).
-export function enderecoDeSeparacao(opcoes = []) {
-  if (!opcoes.length) return SEM_PICKING;
-  return [...opcoes].sort((a, b) => Number(b.saldo) - Number(a.saldo) || String(a.codigo).localeCompare(String(b.codigo)))[0].codigo;
+// opcoes = os endereços ATIVOS associados ao produto (endereço padrão): [{ codigo, tipo }]
+// comparar = a ordem da separação (criarComparador da Gestão de Estoque › Ordem da separação)
+// v116 (decisão do user em 16/12/2026; todos os endereços do produto são padrão):
+//   tem picking: o primeiro picking na ordem da separação (picking e aéreo: vale sempre o picking);
+//   só tem aéreo: o primeiro aéreo na ordem (o aéreo é o picking dele). Nenhum: SEM PICKING.
+export function enderecoDeSeparacao(opcoes = [], comparar = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true })) {
+  const pickings = opcoes.filter((o) => (o.tipo || "picking") === "picking");
+  const lista = pickings.length ? pickings : opcoes.filter((o) => o.tipo === "aereo");
+  if (!lista.length) return SEM_PICKING;
+  return [...lista].sort((a, b) => comparar(a.codigo, b.codigo))[0].codigo;
 }
 
 // ---------- cliente ----------

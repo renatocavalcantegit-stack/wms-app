@@ -253,17 +253,16 @@ async function montarItens(c, linhas) {
   const itens = juntarPorProduto(linhas);
   if (!itens.length) return [];
   const opcoes = (await c.query(
-    `SELECT a.produto, e.codigo, coalesce(s.qtd, 0) AS saldo
+    `SELECT a.produto, e.codigo, e.tipo
        FROM associacoes a
-       JOIN enderecos e ON e.id = a.endereco_id AND e.ativo AND e.tipo = 'picking'
-       LEFT JOIN saldos s ON s.endereco_id = e.id AND s.produto = a.produto
+       JOIN enderecos e ON e.id = a.endereco_id AND e.ativo AND e.tipo IN ('picking', 'aereo')
       WHERE a.produto = ANY($1)`,
     [itens.map((i) => i.produto)],
   )).rows;
   const ordem = (await c.query("SELECT rua, decrescente FROM ordem_ruas ORDER BY posicao")).rows;
   const comparar = criarComparador(ordem);
   return itens
-    .map((i) => ({ ...i, endereco: enderecoDeSeparacao(opcoes.filter((o) => o.produto === i.produto)) }))
+    .map((i) => ({ ...i, endereco: enderecoDeSeparacao(opcoes.filter((o) => o.produto === i.produto), comparar) }))
     .sort((a, b) => comparar(a.endereco, b.endereco));
 }
 // troca os itens de um pedido que ninguém começou (entrada nova ou atualização)

@@ -7,6 +7,7 @@
     "migrar": "node --env-file=.env db/migrar.js",
     "semear": "node --env-file=.env db/semear.js",
     "recomecar-integracao": "node --env-file=.env db/recomecar-integracao.js",
+    "importar-planilhas": "node --env-file=.env db/importar-planilhas.js",
     "iniciar": "node --env-file=.env src/iniciar.js",
     "dev": "node --env-file=.env --watch src/iniciar.js",
     "test": "node --env-file=.env --test --test-concurrency=1",

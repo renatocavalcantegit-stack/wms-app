@@ -8,6 +8,7 @@ import {
   voltaLigada, cortesDoPedido, observacaoComBloco, incluiFinanceiro, financeiroNoPedido,
 } from "../compartilhado/regras/integracao.js";
 import { ROTAS } from "../compartilhado/regras/rotas.js";
+import { criarComparador } from "../compartilhado/regras/ordem-separacao.js";
 
 test("itens: o kit sai, as peças ficam (sem olhar o uso do produto)", () => {
   const linhas = [
@@ -43,7 +44,12 @@ test("corte: começa pela última sequência e não passa da linha", () => {
 test("endereço de separação: picking padrão; dois ou mais, o de maior saldo; nenhum, SEM PICKING", () => {
   assert.equal(enderecoDeSeparacao([]), SEM_PICKING);
   assert.equal(enderecoDeSeparacao([{ codigo: "R1-P1-A1-AP1", saldo: 0 }]), "R1-P1-A1-AP1");
-  assert.equal(enderecoDeSeparacao([{ codigo: "R1-P1-A1-AP1", saldo: 3 }, { codigo: "R2-P1-A1-AP1", saldo: 9 }]), "R2-P1-A1-AP1");
+  // v116: pela ordem da separação (não mais pelo saldo); picking vence o aéreo; só aéreo: o aéreo
+  const ordem = criarComparador([{ rua: 2, decrescente: false }, { rua: 1, decrescente: true }]);
+  assert.equal(enderecoDeSeparacao([{ codigo: "R1-P1-A1-AP1", tipo: "picking" }, { codigo: "R2-P1-A1-AP1", tipo: "picking" }], ordem), "R2-P1-A1-AP1");
+  assert.equal(enderecoDeSeparacao([{ codigo: "R1-P1-A1-AP1", tipo: "picking" }, { codigo: "R1-P3-A1-AP1", tipo: "picking" }], ordem), "R1-P3-A1-AP1");
+  assert.equal(enderecoDeSeparacao([{ codigo: "R2-P1-A100-AP101", tipo: "aereo" }, { codigo: "R1-P1-A1-AP1", tipo: "picking" }], ordem), "R1-P1-A1-AP1");
+  assert.equal(enderecoDeSeparacao([{ codigo: "R1-P2-A100-AP101", tipo: "aereo" }, { codigo: "R2-P1-A100-AP101", tipo: "aereo" }], ordem), "R2-P1-A100-AP101");
 });
 
 test("endereço e cidade do cliente por extenso", () => {
