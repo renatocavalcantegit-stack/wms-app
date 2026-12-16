@@ -16,12 +16,15 @@ const sk = {
     { codigo: 6, nome: "SERV LUZ", ativa: true }, { codigo: 9, nome: "CASCAVEL", ativa: false },
   ],
   trocas: [],
+  // v115: feriados e recessos (AD_FERIADOCOM); o dia de ontem também vem (o pedido atrasado ainda olha para ele)
+  dias: [{ dia: "2099-12-24", descricao: "Recesso comercial" }, { dia: "2099-12-25", descricao: "Recesso comercial" }],
 };
 const nada = async () => [];
 const fonte = {
   pedidos: nada, itens: nada, parceiros: nada, produtos: nada, compras: nada, producoes: nada, remessas: nada,
   pedidosPorNumero: nada, situacaoDosPedidos: nada,
   async rotas() { return sk.rotas; },
+  async diasSemOperacao() { return sk.dias; },
   async trocarRotaDoCliente(parceiro, codrota) { sk.trocas.push([parceiro, codrota]); },
   async salvarCabecalho() {},
 };
@@ -58,6 +61,7 @@ test("antes de ler o Sankhya: as rotas que o WMS já tinha, com horário e dias;
   const centro = r.corpo.rotas.find((x) => x.id === "centro");
   assert.deepEqual([centro.corte, centro.dias, centro.codigo], ["09:00", [1, 2, 3, 4, 5], null]);
   assert.equal(r.corpo.rotas.length, 13);
+  assert.deepEqual(r.corpo.diasSemOperacao, []);
 });
 
 test("ler o Sankhya: liga pelo nome, cria a rota nova sem configuração, desativa as que não estão lá", async () => {
@@ -66,6 +70,12 @@ test("ler o Sankhya: liga pelo nome, cria a rota nova sem configuração, desati
   assert.equal(r.status, 200);
   const por = Object.fromEntries(r.corpo.rotas.map((x) => [x.id, x]));
   assert.equal(por.centro.codigo, 1);
+  // v115: os dias sem operação vêm junto com a lista (e a lista do Sankhya troca a do WMS)
+  assert.deepEqual(r.corpo.diasSemOperacao.map((x) => x.dia), ["2099-12-24", "2099-12-25"]);
+  await pool.query("INSERT INTO dias_sem_operacao (dia, descricao) VALUES ('2099-01-01', 'velho')");
+  sk.dias = [{ dia: "2099-12-25", descricao: "Natal" }];
+  const r2 = await pedir("coordenador", "POST", "/api/rotas/ler");
+  assert.deepEqual(r2.corpo.diasSemOperacao, [{ dia: "2099-12-25", descricao: "Natal" }]);
   assert.equal(por.cearatransp.codigo, 4);
   assert.deepEqual([por.sk6.nome, por.sk6.ativa, por.sk6.corte, por.sk6.dias], ["Serv Luz", true, null, []]);
   assert.equal(por.cascavel.ativa, false);    // inativa no Sankhya

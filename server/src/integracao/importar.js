@@ -15,7 +15,7 @@ import {
   podeAtualizarSozinho, assinaturaDosItens, entraPeloMarco, dataHoraParaOSankhya, idDoPedido, idDaRemessa,
   TIPO_COMPRA, TIPO_PRODUCAO,
 } from "../../../compartilhado/regras/integracao.js";
-import { listarRotas, rotaDoCliente, gravarRotasDoSankhya } from "../consultas/rotas.js";
+import { listarRotas, rotaDoCliente, gravarRotasDoSankhya, gravarDiasSemOperacao } from "../consultas/rotas.js";
 import { criarComparador } from "../../../compartilhado/regras/ordem-separacao.js";
 import { regiaoDaRota, numeroDoRomaneio } from "../../../compartilhado/regras/romaneio.js";
 import { pedidosSemNota, gravarNotas, ordensPendentes, marcarOcCriada, marcarOcErro } from "../consultas/romaneios.js";
@@ -159,6 +159,8 @@ export async function atualizarRotas(pool, fonte, { forcar = false } = {}) {
     "SELECT coalesce(max(lida_em) < now() - interval '10 minutes', true) AS velha FROM rotas")).rows[0];
   if (!velha && !forcar) return null;
   const r = await gravarRotasDoSankhya(pool, await fonte.rotas());
+  // v115: os feriados e recessos (AD_FERIADOCOM) vêm junto, no mesmo ritmo
+  if (fonte.diasSemOperacao) await gravarDiasSemOperacao(pool, await fonte.diasSemOperacao());
   if (r.novas.length) await registrar(pool, "aviso", `Rota(s) nova(s) do Sankhya: ${r.novas.join(", ")}. Configure o horário de corte e os dias de saída (Gestão de Expedição › menu do usuário › Rotas).`);
   if (r.sairam.length) await registrar(pool, "aviso", `Rota(s) que não estão (ou estão inativas) no Sankhya saíram do WMS: ${r.sairam.join(", ")}.${r.semRota ? ` ${r.semRota} pedido(s) voltaram para "sem rota".` : ""}`);
   return r;

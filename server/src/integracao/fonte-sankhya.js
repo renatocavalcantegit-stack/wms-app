@@ -228,6 +228,16 @@ export function criarFonteSankhya(cliente) {
       const linhas = await q("SELECT CODROTA, DESCRROTA, ATIVO FROM TGFROT WHERE CODROTA > 0 ORDER BY CODROTA");
       return linhas.map((r) => ({ codigo: Number(r.CODROTA), nome: texto(r.DESCRROTA), ativa: texto(r.ATIVO).toUpperCase() !== "N" }));
     },
+    // v115: os dias sem operação (feriados e recessos) de uma semana atrás até um ano à frente. A regra é a dos guias do
+    // comercial (sqlFeriados no força-vendas): ativo, desconta dia útil e nacional (ou "I" sem UF e sem cidade).
+    async diasSemOperacao() {
+      const linhas = await q(`SELECT CONVERT(varchar(10), DTFERIADO, 23) AS DIA, MAX(DESCRICAO) AS DESCRICAO FROM AD_FERIADOCOM
+         WHERE DTFERIADO >= DATEADD(day, -7, CAST(GETDATE() AS date)) AND DTFERIADO < DATEADD(day, 400, CAST(GETDATE() AS date))
+           AND ATIVO = 'S' AND DESCONTAUTIL = 'S'
+           AND (ABRANGENCIA = 'N' OR (ABRANGENCIA = 'I' AND CODUF IS NULL AND CODCID IS NULL))
+         GROUP BY CONVERT(varchar(10), DTFERIADO, 23) ORDER BY 1`);
+      return linhas.map((r) => ({ dia: texto(r.DIA), descricao: texto(r.DESCRICAO) })).filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.dia));
+    },
     // v111: a rota do cliente (TGFRTP, entidade ParceirosRota). O Sankhya só deixa UMA rota por cliente ("Este parceiro já
     // se encontra na rota") e a rota faz parte da chave: a troca muda o CODROTA da linha que existe (conferido na sandbox
     // em 15/12/2026). Cliente sem rota: inclui. Já está certa: não faz nada. Depois confere lendo de novo.

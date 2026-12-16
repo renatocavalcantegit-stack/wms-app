@@ -2,7 +2,7 @@
 // Semana usada nos testes (novembro/2026): seg 09 · ter 10 · qua 11 · qui 12 · sex 13 · sáb 14 · dom 15.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rota, iso, addDays, diffDays, fmtDia, embarca, proximoEmbarque, calcEmbarque, tag, regraTexto } from "../compartilhado/regras/rotas.js";
+import { rota, iso, addDays, diffDays, fmtDia, embarca, proximoEmbarque, calcEmbarque, tag, regraTexto, usarDiasSemOperacao, diasSemOperacao, periodosSemOperacao } from "../compartilhado/regras/rotas.js";
 
 // momento de chegada do pedido, no fuso local (ex.: chegada("2026-11-09", "08:30"))
 const chegada = (dia, hora) => new Date(`${dia}T${hora}`).getTime();
@@ -127,4 +127,24 @@ test("v111: dias de saída, texto e validação da tela Rotas", () => {
   assert.match(erroDaConfiguracao({ corte: "11:00", dias: [], cor: "#2563EB" }), /dia/);
   assert.match(erroDaConfiguracao({ corte: "11:00", dias: [1], cor: "azul" }), /cor/);
   assert.ok(CORES.includes(corDaRotaNova(6)));
+});
+
+test("v115: feriados e recessos do Sankhya: nenhuma rota embarca, e o embarque vai para o próximo dia com operação", () => {
+  const recesso = [];
+  for (let d = "2026-12-19"; d <= "2026-12-31"; d = addDays(d, 1)) recesso.push({ dia: d, descricao: "Recesso comercial" });
+  usarDiasSemOperacao([{ dia: "2026-12-08", descricao: "Feriado" }, ...recesso]);
+  try {
+    assert.equal(embarca("centro", "2026-12-08"), false);   // terça, feriado
+    assert.equal(embarca("messejana", "2026-12-19"), false); // sábado da Messejana, no recesso
+    assert.equal(proximoEmbarque("centro", "2026-12-08"), "2026-12-09");
+    // sexta 18/12 depois do corte (09:00): o recesso inteiro fica de fora
+    assert.deepEqual(calcEmbarque("centro", new Date(2026, 11, 18, 12, 0).getTime()), { data: "2027-01-01", fora: false });
+    // rota semanal de quinta (Cascavel): 24/12 e 31/12 caem no recesso → 07/01
+    assert.equal(proximoEmbarque("cascavel", "2026-12-18"), "2027-01-07");
+    assert.equal(diasSemOperacao()[0].dia, "2026-12-08");
+    assert.deepEqual(periodosSemOperacao("2026-12-16"), [{ de: "2026-12-19", ate: "2026-12-31", descricao: "Recesso comercial" }]);
+  } finally {
+    usarDiasSemOperacao([]);
+  }
+  assert.equal(embarca("centro", "2026-12-08"), true);
 });

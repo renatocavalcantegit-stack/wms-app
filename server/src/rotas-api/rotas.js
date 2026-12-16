@@ -1,9 +1,10 @@
 // As ROTAS (v111). A lista vem do Sankhya; o horário de corte, os dias de saída e a cor, da tela Rotas da Gestão.
 //
 //   GET  /api/rotas        — todas (ativas e inativas): qualquer um logado (o coletor mostra o nome e a cor)
+//                            v115: + diasSemOperacao (feriados e recessos do Sankhya: nenhuma rota embarca neles)
 //   PUT  /api/rotas/:id    — { corte, dias, cor }: só o coordenador de expedição
 //   POST /api/rotas/ler    — lê de novo a lista no Sankhya (sem esperar os 10 minutos): só o coordenador
-import { listarRotas, salvarConfiguracao, ErroDasRotas } from "../consultas/rotas.js";
+import { listarRotas, salvarConfiguracao, ErroDasRotas, listarDiasSemOperacao } from "../consultas/rotas.js";
 import { atualizarRotas } from "../integracao/importar.js";
 
 export function rotasDasRotas(app, { pool, exigirLogin, tempoReal, integrador }) {
@@ -13,7 +14,8 @@ export function rotasDasRotas(app, { pool, exigirLogin, tempoReal, integrador })
     }],
   };
 
-  app.get("/api/rotas", { preHandler: exigirLogin }, async () => ({ rotas: await listarRotas(pool) }));
+  const tudo = async (rotas) => ({ rotas: rotas || await listarRotas(pool), diasSemOperacao: await listarDiasSemOperacao(pool) });
+  app.get("/api/rotas", { preHandler: exigirLogin }, async () => tudo());
 
   app.put("/api/rotas/:id", {
     ...coord,
@@ -32,7 +34,7 @@ export function rotasDasRotas(app, { pool, exigirLogin, tempoReal, integrador })
     try {
       const rotas = await salvarConfiguracao(pool, request.params.id, request.body, request.usuario.login);
       tempoReal.avisar("quadro", "rotas"); // os quadros abertos recalculam o embarque
-      return { rotas };
+      return tudo(rotas);
     } catch (erro) {
       if (erro instanceof ErroDasRotas) return reply.code(erro.status).send({ erro: erro.message });
       throw erro;
@@ -46,6 +48,6 @@ export function rotasDasRotas(app, { pool, exigirLogin, tempoReal, integrador })
       return reply.code(502).send({ erro: `Não consegui ler as rotas no Sankhya: ${e.message}` });
     }
     tempoReal.avisar("quadro", "rotas");
-    return { rotas: await listarRotas(pool) };
+    return tudo();
   });
 }

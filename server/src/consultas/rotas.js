@@ -53,6 +53,26 @@ export function rotaDoCliente(cliente, rotas) {
   return ativas.find((r) => mesmoNome(cliente?.rota, r.nome))?.id ?? null;
 }
 
+// ---------- v115: dias sem operação (AD_FERIADOCOM do Sankhya) ----------
+// os de hoje em diante (e uma semana para trás, para o pedido atrasado), em ordem: [{ dia: "2026-12-25", descricao }]
+export async function listarDiasSemOperacao(conexao) {
+  const { rows } = await conexao.query(
+    "SELECT to_char(dia, 'YYYY-MM-DD') AS dia, descricao FROM dias_sem_operacao WHERE dia >= current_date - 7 ORDER BY dia");
+  return rows;
+}
+// troca a lista inteira pela do Sankhya (lista vazia também vale: o comercial pode ter tirado todos)
+export async function gravarDiasSemOperacao(pool, lista) {
+  return emTransacao(pool, async (c) => {
+    await c.query("DELETE FROM dias_sem_operacao");
+    if (lista.length) {
+      await c.query(`INSERT INTO dias_sem_operacao (dia, descricao)
+        SELECT x.dia::date, x.descricao FROM json_to_recordset($1::json) AS x(dia text, descricao text) ON CONFLICT (dia) DO NOTHING`,
+      [JSON.stringify(lista)]);
+    }
+    return lista.length;
+  });
+}
+
 // "SERV LUZ" → "Serv Luz" (só para a rota nova; a que o WMS já tinha guarda o nome dela)
 const nomeBonito = (t) => String(t ?? "").trim().toLowerCase().replace(/\s+/g, " ")
   .replace(/(^|[\s/(-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).replace(/\b(De|Da|Do|Das|Dos|E)\b/g, (x) => x.toLowerCase());

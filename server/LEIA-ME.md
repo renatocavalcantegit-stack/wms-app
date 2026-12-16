@@ -865,6 +865,19 @@ As regras são as de `compartilhado/regras/separacao.js` (2 a 4 partes, todo ite
 - **Fim:** a conferência recebe o pedido inteiro já com a primeira parte pronta (como antes). Quando a última parte
   termina de separar, o original vira `concluido` (`concluirOriginalSeFaltaNada`, chamada em `aplicar-acoes.js`).
 
+## Dias sem operação: feriados e recessos (v115)
+
+Migração `031` (tabela `dias_sem_operacao`). O integrador lê do Sankhya junto com as rotas, a cada 10 minutos
+(`fonte.diasSemOperacao` → `gravarDiasSemOperacao`, que troca a lista inteira; "Ler do Sankhya agora" na tela Rotas
+também lê). A regra é a dos guias do comercial (`sqlFeriados` no força-vendas): `AD_FERIADOCOM` com `ATIVO = 'S'`,
+`DESCONTAUTIL = 'S'` e `ABRANGENCIA = 'N'` (ou `'I'` sem UF e sem cidade), de uma semana atrás até um ano à frente.
+
+- Nesses dias **nenhuma rota embarca** (`embarca` em `compartilhado/regras/rotas.js`). O recesso comercial vale para a
+  expedição também (decisão do user em 16/12/2026).
+- `GET /api/rotas` devolve `diasSemOperacao`; as telas chamam `usarDiasSemOperacao` (js/dados/rotas.js guarda no
+  aparelho) e a distribuição inteligente também.
+- Para o WMS pular um feriado, o comercial cadastra no Sankhya (em 16/12/2026 ainda não havia nenhum dia de 2027).
+
 - **No PC do servidor:** `npm run migrar` (030) e reiniciar.
 
 ## Faturamento (v110)

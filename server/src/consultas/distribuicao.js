@@ -16,8 +16,8 @@
 // de novo (senão o servidor e o coordenador ficariam brigando pelo pedido).
 import { vaiSozinho, ordemDaDistribuicao, menorFila } from "../../../compartilhado/regras/distribuicao.js";
 import { embarqueDoPedido, foraDoHorario } from "../../../compartilhado/regras/filtros-da-caixa.js";
-import { usarRotas, iso } from "../../../compartilhado/regras/rotas.js";
-import { listarRotas } from "./rotas.js";
+import { usarRotas, usarDiasSemOperacao, iso } from "../../../compartilhado/regras/rotas.js";
+import { listarRotas, listarDiasSemOperacao } from "./rotas.js";
 import { moverNoQuadro, ErroDoQuadro } from "./quadro.js";
 import { moverNaConferencia } from "./quadro-conferencia.js";
 
@@ -126,6 +126,7 @@ export async function distribuir(pool, quadro, agora = Date.now()) {
   const unidades = await caixaDeEntrada(pool, quadro);
   if (!unidades.length) return [];
   usarRotas(await listarRotas(pool)); // horário de corte e dias de saída da tela Rotas
+  usarDiasSemOperacao(await listarDiasSemOperacao(pool)); // v115: feriados e recessos do Sankhya
   const feitos = [];
   for (const { unidade, para } of planejarDistribuicao(unidades, pessoas, agora)) {
     try {

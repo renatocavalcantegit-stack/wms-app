@@ -34,6 +34,26 @@ export function usarRotas(lista) {
   todas = new Map(lista.map((r) => [r.id, r]));
 }
 
+// v115: os dias sem operação (feriados e recessos do Sankhya, AD_FERIADOCOM): nenhuma rota embarca neles.
+// Quem busca a lista no servidor chama usarDiasSemOperacao([{ dia: "2026-12-25", descricao }]). Na demonstração: nenhum.
+let semOperacao = new Map();
+export function usarDiasSemOperacao(lista) {
+  semOperacao = new Map((lista || []).map((x) => [x.dia, x.descricao || ""]));
+}
+// [{ dia, descricao }] em ordem (para a tela Rotas)
+export const diasSemOperacao = () => [...semOperacao].map(([dia, descricao]) => ({ dia, descricao })).sort((a, b) => a.dia.localeCompare(b.dia));
+export const diaSemOperacao = (dia) => semOperacao.has(dia);
+// os próximos (de "hoje" em diante), juntando dias seguidos com a mesma descrição: [{ de, ate, descricao }]
+export function periodosSemOperacao(hoje) {
+  const out = [];
+  for (const { dia, descricao } of diasSemOperacao().filter((x) => x.dia >= hoje)) {
+    const ult = out[out.length - 1];
+    if (ult && ult.descricao === descricao && addDays(ult.ate, 1) === dia) ult.ate = dia;
+    else out.push({ de: dia, ate: dia, descricao });
+  }
+  return out;
+}
+
 // as cores que a rota nova do Sankhya recebe (a do código; o coordenador troca na tela Rotas)
 export const CORES = ["#2563EB", "#7C3AED", "#0891B2", "#16A34A", "#65A30D", "#EA580C", "#DB2777", "#A16207",
   "#475569", "#BE123C", "#0D9488", "#9333EA", "#CA8A04", "#0E7490", "#B45309", "#4F46E5"];
@@ -86,15 +106,16 @@ export function erroDaConfiguracao({ corte, dias, cor }) {
   return null;
 }
 
-// a rota tem embarque neste dia?
+// a rota tem embarque neste dia? (v115: feriado ou recesso do Sankhya: nenhuma rota embarca)
 export function embarca(r, dia) {
-  return diasDaRota(r).includes(parse(dia).getDay());
+  return diasDaRota(r).includes(parse(dia).getDay()) && !semOperacao.has(dia);
 }
 
 // próximo dia de embarque da rota a partir de "dia" (incluindo o próprio dia, ou só depois dele)
 export function proximoEmbarque(r, dia, incluirDia = true) {
   let d = incluirDia ? dia : addDays(dia, 1);
-  for (let i = 0; i < 14 && !embarca(r, d); i++) d = addDays(d, 1);
+  // v115: 60 dias, porque um recesso (19 a 31/12) somado a uma rota semanal passa de duas semanas
+  for (let i = 0; i < 60 && !embarca(r, d); i++) d = addDays(d, 1);
   return d;
 }
 

@@ -7,7 +7,7 @@
 // As regras estão em compartilhado/regras/rotas.js; a tabela, no servidor (server/src/consultas/rotas.js).
 import { esc as escapar } from "./js/util.js";
 import { atualizarRotas, salvarRota, lerRotasDoSankhya } from "./js/dados/rotas.js";
-import { DIAS3, CORES, configurada, textoDosDias, erroDaConfiguracao } from "./compartilhado/regras/rotas.js";
+import { DIAS3, CORES, configurada, textoDosDias, erroDaConfiguracao, periodosSemOperacao, fmtDia, iso } from "./compartilhado/regras/rotas.js";
 
 const esc = (s) => escapar(s ?? "");
 let ctx = null; // { sess, abrirJanela, fecharJanela, toast, aoMudar }
@@ -54,6 +54,14 @@ function linhas() {
   }).join("") || `<tr><td colspan="5">Nenhuma rota ativa.</td></tr>`;
 }
 
+// v115: os próximos feriados e recessos do Sankhya (AD_FERIADOCOM): nenhuma rota embarca neles
+function diasSemExpedicao() {
+  const p = periodosSemOperacao(iso(new Date())).slice(0, 6);
+  const quando = (x) => x.de === x.ate ? fmtDia(x.de) : `${fmtDia(x.de)} a ${fmtDia(x.ate)}`;
+  return `<p class="gq-rt-fora"><b>Próximos dias sem expedição</b> (feriados e recessos do Sankhya; nenhuma rota embarca):
+    ${p.length ? p.map((x) => `${esc(quando(x))}${x.descricao ? ` · ${esc(x.descricao)}` : ""}`).join("; ") : "nenhum cadastrado"}.</p>`;
+}
+
 function desenharLista() {
   const faltam = lista.filter((r) => r.ativa && !configurada(r)).length;
   const inativas = lista.filter((r) => !r.ativa);
@@ -65,6 +73,7 @@ function desenharLista() {
       <thead><tr><th>Rota</th><th>Horário de corte</th><th>Dias de saída</th><th>Situação</th><th></th></tr></thead>
       <tbody>${linhas()}</tbody>
     </table></div>
+    ${diasSemExpedicao()}
     ${inativas.length ? `<p class="gq-rt-fora">Fora do WMS (não estão ativas no Sankhya): ${inativas.map((r) => esc(r.nome)).join(", ")}.</p>` : ""}
     <div class="m-act"><button class="btn ghost" data-rtler>Ler do Sankhya agora</button><button class="btn primary" data-rtfechar>Fechar</button></div>`);
   larga(); ligar();
