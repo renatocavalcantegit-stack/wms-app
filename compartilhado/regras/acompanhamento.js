@@ -107,3 +107,34 @@ export function erroDaDataDeEmbarque(p, data, hoje) {
   if (data < hoje) return "A data de embarque não pode ser antes de hoje.";
   return null;
 }
+
+// v122 (gaveta): o histórico do pedido com o que o servidor guarda (a demonstração anota cada passo; aqui são as horas
+// de cada etapa). p = o pedido do Acompanhamento. Devolve [{ t, txt }] em ordem de hora.
+export function historicoDoPedido(p) {
+  const h = [], add = (t, txt) => { if (t) h.push({ t, txt }); };
+  const s = p.sep || {}, c = p.conf, r = p.romaneio;
+  add(p.chegada, "Pedido recebido do Sankhya");
+  if (s.partes?.length) {
+    for (const x of s.partes) {
+      add(x.inicio, `Parte ${x.numero}/${x.de}: separação iniciada${x.separador ? ` por ${x.separador}` : ""}`);
+      add(x.fim, `Parte ${x.numero}/${x.de}: separada${x.doca ? ` · doca ${x.doca}` : ""}`);
+    }
+  } else {
+    if (s.designadoEm && s.designado) add(s.designadoEm, `Separação atribuída a ${s.designado}`);
+    add(s.inicio, `Separação iniciada${s.separador ? ` por ${s.separador}` : ""}`);
+    add(s.fim, `Separação finalizada${s.separador ? ` por ${s.separador}` : ""}${p.doca ? ` · doca ${p.doca}` : ""}`);
+  }
+  if (c) {
+    add(c.inicio, `Conferência iniciada${c.conferente ? ` por ${c.conferente}` : ""}`);
+    if (c.status === "conferido" || c.status === "divergente") add(c.fim, `Conferido${c.volumes ? ` · ${c.volumes} volume(s)` : ""}${c.status === "divergente" ? " · com divergência" : ""}`);
+  }
+  if (p.fat) add(p.fat.liberadoEm, `Liberado para faturamento${p.fat.faturista ? ` · faturista ${p.fat.faturista}` : ""}${p.fat.liberadoPor ? ` · por ${p.fat.liberadoPor}` : ""}`);
+  add(p.faturadoEm, `Faturado${p.nota ? ` · NF ${p.nota}` : ""}`);
+  if (r) {
+    add(r.criadoEm, `Entrou no romaneio ${r.numero}`);
+    add(r.fechadoEm, `Romaneio ${r.numero} fechado${r.motorista ? ` · ${r.motorista}` : ""}${r.oc ? ` · OC ${r.oc}` : ""}`);
+  }
+  add(p.retiradoEm, `Retirado pelo cliente${p.retiradoPor ? ` · baixa por ${p.retiradoPor}` : ""}`);
+  if (p.cancelado) add(p.cancelado.quando, `Cancelado${p.cancelado.motivo ? `: ${p.cancelado.motivo}` : ""}${p.cancelado.usuario ? ` · ${p.cancelado.usuario}` : ""}`);
+  return h.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+}

@@ -2,7 +2,7 @@
 // data de embarque que o coordenador define.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { situacaoDoPedido, naAba, filtrosDaAba, passaNoFiltro, ordenar, erroDaDataDeEmbarque } from "../compartilhado/regras/acompanhamento.js";
+import { situacaoDoPedido, naAba, filtrosDaAba, passaNoFiltro, ordenar, erroDaDataDeEmbarque, historicoDoPedido } from "../compartilhado/regras/acompanhamento.js";
 
 // quarta-feira, 16/12/2026
 const em = (hhmm) => new Date(`2026-12-16T${hhmm}:00`).toISOString();
@@ -74,4 +74,19 @@ test("data de embarque definida pelo coordenador: de hoje em diante, com rota, e
   assert.match(erroDaDataDeEmbarque({ rota: "centro", saiu: true }, "2026-12-18", "2026-12-16"), /já embarcou/);
   assert.match(erroDaDataDeEmbarque({ rota: "centro", cancelado: {} }, "2026-12-18", "2026-12-16"), /cancelado/);
   assert.match(erroDaDataDeEmbarque(null, null, "2026-12-16"), /não encontrado/);
+});
+
+test("gaveta: o histórico pelas horas de cada etapa, em ordem", () => {
+  const h = historicoDoPedido({
+    chegada: em("08:00"), doca: "D-02", nota: 238512, faturadoEm: em("11:00"),
+    sep: { status: "concluido", separador: "Davi", inicio: em("08:10"), fim: em("08:40") },
+    conf: { status: "conferido", conferente: "Ana", inicio: em("09:00"), fim: em("09:20"), volumes: 2 },
+    fat: { liberadoEm: em("10:00"), faturista: "ERIKA" },
+    romaneio: { numero: "R-0001", criadoEm: em("12:00"), fechadoEm: em("13:00"), motorista: "ANDREI", oc: 4853 },
+  }).map((x) => x.txt);
+  assert.deepEqual(h, ["Pedido recebido do Sankhya", "Separação iniciada por Davi", "Separação finalizada por Davi · doca D-02",
+    "Conferência iniciada por Ana", "Conferido · 2 volume(s)", "Liberado para faturamento · faturista ERIKA", "Faturado · NF 238512",
+    "Entrou no romaneio R-0001", "Romaneio R-0001 fechado · ANDREI · OC 4853"]);
+  const partes = historicoDoPedido({ chegada: em("08:00"), sep: { partes: [{ numero: 1, de: 2, inicio: em("08:30"), separador: "Davi" }, { numero: 2, de: 2, inicio: em("08:20"), fim: em("08:50"), doca: "D-01" }] } });
+  assert.deepEqual(partes.map((x) => x.txt), ["Pedido recebido do Sankhya", "Parte 2/2: separação iniciada", "Parte 1/2: separação iniciada por Davi", "Parte 2/2: separada · doca D-01"]);
 });

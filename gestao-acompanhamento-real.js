@@ -9,11 +9,12 @@
 import { esc as escapar } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { temServidor } from "./js/sessao.js";
-import { buscarAcompanhamento, definirDataDeEmbarque, ouvirQuadro } from "./js/dados/quadro.js";
+import { buscarAcompanhamento, definirDataDeEmbarque, ouvirQuadro, buscarPedido } from "./js/dados/quadro.js";
+import { secaoDaObservacao } from "./js/ui-observacao.js";
 import { AGUARDANDO } from "./compartilhado/regras/aguardando.js";
 import { ROTAS, rota as rotaPeloId, tag as tagDoEmbarque, iso, fmtDia, proximoEmbarque, regraTexto } from "./compartilhado/regras/rotas.js";
 import { embarqueDoPedido } from "./compartilhado/regras/filtros-da-caixa.js";
-import { situacaoDoPedido, naAba, filtrosDaAba, passaNoFiltro, ordenar, foraPendente } from "./compartilhado/regras/acompanhamento.js";
+import { situacaoDoPedido, naAba, filtrosDaAba, passaNoFiltro, ordenar, foraPendente, historicoDoPedido } from "./compartilhado/regras/acompanhamento.js";
 
 const esc = (s) => escapar(s ?? "");
 const RESERVA_MS = 60_000;
@@ -23,6 +24,7 @@ const CHAVE_ABA = "wms-bb-gx-acrota";
 const estado = { dados: null, diferenca: 0, erro: "", aba: localStorage.getItem(CHAVE_ABA) || "todas", filtro: "todos" };
 let ctx = null; // { sess, container, ativa, toast, aoMudar }
 let pop = null, popId = null;
+let aberto = null; // o pedido aberto na gaveta (id)
 
 const agora = () => Date.now() + estado.diferenca;
 const hojeIso = () => iso(new Date(agora()));
@@ -53,6 +55,7 @@ async function recarregar() {
     estado.erro = "";
   } else estado.erro = r.erro;
   if (ctx.ativa() && !popId) desenhar();
+  if (aberto && !popId) desenharGaveta();
   ctx.aoMudar();
 }
 
@@ -148,6 +151,85 @@ export function desenhar() {
       </section>`;
 }
 
+// ---------- gaveta do pedido (clique na linha) ----------
+const gaveta = () => document.querySelector("#drawer");
+const ESTAGIO = { work: "live", wait: "wait", next: "wait", erp: "wait" };
+
+function abrirGaveta(id) {
+  aberto = id;
+  gaveta().hidden = false; document.querySelector("#drScrim").hidden = false; gaveta().scrollTop = 0;
+  desenharGaveta();
+}
+function fecharGaveta() { aberto = null; gaveta().hidden = true; document.querySelector("#drScrim").hidden = true; }
+
+// os itens vêm do pedido (GET /api/pedidos/:id); num pedido dividido, de cada parte
+async function itensDoPedido(p) {
+  const ids = p.sep.partes?.length ? p.sep.partes.map((x) => x.id) : [p.id];
+  const rs = await Promise.all(ids.map((x) => buscarPedido(ctx.sess, x)));
+  const falhou = rs.find((r) => !r.ok);
+  if (falhou) return { erro: falhou.erro };
+  const parte = (r) => (r.parte_numero ? `${r.parte_numero}/${r.partes_total}` : "");
+  return { itens: rs.flatMap((r) => r.itens.map((i) => ({ ...i, parte: parte(r) }))), ciencias: rs[0].ciencias || [] };
+}
+
+async function desenharGaveta() {
+  const id = aberto, p = estado.dados?.pedidos.find((x) => x.id === id);
+  if (!p) return fecharGaveta(); // saiu do Acompanhamento (embarcou em outro dia, foi apagado)
+  const extra = await itensDoPedido(p);
+  if (aberto !== id) return; // fechou ou abriu outro enquanto buscava
+  gaveta().innerHTML = htmlDaGaveta(p, extra);
+}
+
+function htmlDaGaveta(p, { itens = [], ciencias = [], erro = "" }) {
+  const sit = situacaoDoPedido(p), r = rotaPeloId(p.rota), e = embarqueDoPedido(p), rom = p.romaneio;
+  const un = itens.reduce((t, i) => t + Number(i.qtd), 0);
+  const temParte = itens.some((i) => i.parte);
+  const linhasItens = itens.map((i) => `<tr>
+      <td>${i.status === "pendente" ? `<span class="sdot"></span>` : `<span class="sdot ok"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-11"/></svg></span>`}</td>
+      <td><span class="gaddr">${esc(i.endereco_codigo)}</span>${temParte ? `<small>parte ${esc(i.parte)}</small>` : ""}</td>
+      <td>${esc(i.descricao)}<small>${esc(i.produto)}${i.status === "falta" ? ` · falta${i.motivo ? `: ${esc(i.motivo)}` : ""}` : ""}</small></td>
+      <td class="r">${i.qtd}</td><td class="r">${i.status === "pendente" && !i.qtd_separada ? 0 : i.qtd_separada}</td></tr>`).join("");
+  const partes = p.sep.partes || [];
+  const sepInfo = partes.length ? `<div class="dr-f"><small>Pedido dividido</small><b>${partes.length} partes</b><span>${partes.map((x) =>
+      `${x.numero}/${x.de} ${esc(x.ruas || "")} · ${x.status === "concluido" ? `pronta${x.doca ? ` · doca ${esc(x.doca)}` : ""}` : x.status === "andamento" ? `separando · ${esc(primeiroNome(x.separador))}` : "na caixa"}`).join("<br>")}</span></div>`
+    : p.doca ? `<div class="dr-f"><small>Doca de expedição</small><b class="dr-docas"><span class="dchip">${esc(p.doca)}</span></b><span>lida pelo separador ao terminar</span></div>` : "";
+  const quem = [p.sep.separador || p.sep.designado ? `<div class="dr-f"><small>Separação</small><b>${esc(p.sep.separador || p.sep.designado)}</b><span>${p.sep.status === "concluido" ? "separado" : p.sep.status === "andamento" ? `${p.sep.feitos}/${p.sep.itens} itens` : "na fila"}</span></div>` : "",
+    p.conf ? `<div class="dr-f"><small>Conferência</small><b>${esc(p.conf.conferente || p.conf.designado || "—")}</b><span>${p.conf.status === "conferido" ? "conferido" : p.conf.status === "divergente" ? "conferido com divergência" : p.conf.status === "andamento" ? "conferindo" : "aguardando conferência"}</span></div>` : "",
+    p.fat ? `<div class="dr-f"><small>Faturamento</small><b>${esc(p.fat.faturista || "—")}</b><span>liberado às ${hora(p.fat.liberadoEm)}${p.fat.liberadoPor ? ` por ${esc(p.fat.liberadoPor)}` : ""}</span></div>` : ""].join("");
+  return `
+    <header class="dr-head">
+      <div><p class="dr-k">${p.acrescimoDe ? `Acréscimo${p.acrescimoN ? ` ${p.acrescimoN}` : ""} de ${esc(nP(p.acrescimoDe))}` : "Pedido"}</p><h2>${esc(nP(p.id))}</h2></div>
+      <span class="stage ${ESTAGIO[sit.cls] || ""}">${esc(sit.txt)}</span>
+      <button class="dr-x" data-acfechar="1" aria-label="Fechar">×</button>
+    </header>
+    <div class="dr-body">
+      ${p.cancelado ? `<p class="dr-sankhya"><b>Cancelado.</b> ${esc(p.cancelado.motivo || "")}</p>` : ""}
+      ${secaoDaObservacao({ texto: p.observacao, para: p.observacaoPara, ciencias })}
+      <div class="dr-grid">
+        <div class="dr-f"><small>Cliente</small><b>${p.clienteCodigo ? `${esc(p.clienteCodigo)} · ` : ""}${esc(p.cliente)}</b><span>${esc([p.cidade, p.bairro || p.endereco].filter(Boolean).join(" · "))}</span></div>
+        <div class="dr-f"><small>Vendedor</small><b>${esc(p.vendedor || "—")}</b><span>Chegou às ${hora(p.chegada)}</span></div>
+        ${p.aguardando ? `
+        <div class="dr-f"><small>Rota</small><b>${agTag}</b><span>o cliente retira na empresa</span></div>
+        <div class="dr-f"><small>Retirada</small><b>${p.retiradoEm ? `Retirado às ${hora(p.retiradoEm)}` : sit.grp === "emb" ? "Aguardando o cliente" : "—"}</b><span>${p.retiradoEm && p.retiradoPor ? `baixa por ${esc(p.retiradoPor)}` : "não entra em romaneio · depois do faturamento"}</span></div>` : `
+        <div class="dr-f"><small>Rota</small><b>${r ? rotaTag(r.id) : "—"}</b><span>${r ? "a rota se altera na Separação" : "defina a rota na Separação"}</span></div>
+        <div class="dr-f"><small>Embarque</small>${e ? `<div class="dr-emb">${etiquetaDoEmbarque(p, sit)}<span>${fmtDia(e.data)}${e.definido ? ` · definido por ${esc(p.embarqueDefinidoPor || "coordenador")}` : ""}</span></div><span>${r ? `Corte ${esc(r.corte)}` : ""}</span>` : `<b>—</b><span>Defina a rota</span>`}</div>
+        <div class="dr-f"><small>Romaneio</small>${rom ? `<b>${esc(rom.numero)}${rom.oc ? ` · OC ${esc(rom.oc)}` : ""}</b><span>${rom.situacao === "fechado" ? esc([rom.motorista, rom.veiculo, rom.saida ? `saída ${hora(rom.saida)}` : ""].filter(Boolean).join(" · ")) : rom.operador ? `operador ${esc(rom.operador)}` : "sem operador"}</span>` : `<b>—</b><span>${p.nota ? "faturado · aguardando romaneio" : "ainda não faturado"}</span>`}</div>`}
+      </div>
+      ${quem || sepInfo ? `<div class="dr-grid">${quem}${sepInfo}</div>` : ""}
+      <div class="dr-nums">
+        <div><b>${itens.length || "—"}</b><small>SKUs</small></div>
+        <div><b>${un || "—"}</b><small>unidades</small></div>
+        <div><b>${p.conf?.volumes || "—"}</b><small>volumes</small></div>
+        <div><b>${esc(p.nota || "—")}</b><small>nota fiscal</small></div>
+      </div>
+      <section>
+        <h4 class="dr-h">Itens · ordem de coleta</h4>
+        ${erro ? `<p class="muted">${esc(erro)}</p>` : `<table class="dr-items"><thead><tr><th></th><th>Endereço</th><th>Produto</th><th class="r">Pedido</th><th class="r">Separado</th></tr></thead><tbody>${linhasItens}</tbody></table>`}
+      </section>
+      <section><h4 class="dr-h">Histórico</h4><ol class="timeline">${historicoDoPedido(p).map((x) => `<li><time>${hora(x.t)}</time>${esc(x.txt)}</li>`).join("")}</ol></section>
+    </div>`;
+}
+
 // ---------- janelinha da data de embarque ----------
 function abrirJanela(id, el) {
   const p = estado.dados?.pedidos.find((x) => x.id === id);
@@ -193,6 +275,17 @@ function ligarEventos() {
     const a = e.target.closest("[data-acaba]");
     if (a) { estado.aba = a.dataset.acaba; estado.filtro = "todos"; localStorage.setItem(CHAVE_ABA, estado.aba); desenhar(); ctx.aoMudar(); return; }
     const f = e.target.closest("[data-acfiltro]");
-    if (f) { estado.filtro = f.dataset.acfiltro; desenhar(); ctx.aoMudar(); }
+    if (f) { estado.filtro = f.dataset.acfiltro; desenhar(); ctx.aoMudar(); return; }
+    const linha = e.target.closest(".ac-row");
+    if (linha) abrirGaveta(linha.dataset.id);
   });
+  // a gaveta é do quadro todo (#drawer): só responde quando foi o Acompanhamento que abriu
+  gaveta().addEventListener("click", (e) => {
+    if (!aberto) return;
+    if (e.target.closest("[data-acfechar]")) return fecharGaveta();
+    const et = e.target.closest("[data-acetag]");
+    if (et) { e.stopPropagation(); abrirJanela(et.dataset.acetag, et); }
+  });
+  document.querySelector("#drScrim").addEventListener("click", () => { if (aberto) fecharGaveta(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && aberto) { if (popId) fecharJanela(); else fecharGaveta(); } });
 }

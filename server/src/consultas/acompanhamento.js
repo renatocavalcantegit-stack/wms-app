@@ -19,8 +19,11 @@ export async function acompanhamento(pool) {
             p.status, us.nome AS separador_nome, coalesce(ud.nome, p.designado_para) AS designado_nome, p.doca,
             (SELECT count(*)::int FROM itens_pedido i WHERE i.pedido_id = p.id) AS itens,
             (SELECT count(*)::int FROM itens_pedido i WHERE i.pedido_id = p.id AND i.status <> 'pendente') AS feitos,
-            p.cancelado, p.retirado_em AS "retiradoEm", p.nota_numero AS nota,
-            p.fat_liberado_em, f.nome AS faturista_nome,
+            p.cancelado, p.retirado_em AS "retiradoEm", coalesce(ur.nome, p.retirado_por) AS retirado_por_nome, p.nota_numero AS nota,
+            p.fat_liberado_em, f.nome AS faturista_nome, coalesce(ul.nome, p.fat_liberado_por) AS liberado_por_nome, p.faturado_em,
+            p.inicio AS sep_inicio, p.fim AS sep_fim, p.designado_em AS sep_designado_em, p.observacao_pedido, p.observacao_para,
+            c.inicio AS conf_inicio, c.fim AS conf_fim, c.volumes AS conf_volumes, c.chegou_em AS conf_chegou_em,
+            r.fechado_em AS rom_fechado_em, r.saida AS rom_saida, r.veiculo_nome AS rom_veiculo, r.criado_em AS rom_criado_em,
             to_char(p.embarque_definido, 'YYYY-MM-DD') AS "embarqueDefinido", coalesce(ue.nome, p.embarque_definido_por) AS "embarqueDefinidoPor",
             c.status AS conf_status, coalesce(uc.nome, c.conferente) AS conferente_nome, coalesce(ucd.nome, c.designado_para) AS conf_designado,
             r.id AS rom_id, r.situacao AS rom_situacao, coalesce(uo.nome, r.operador) AS rom_operador, r.ordem_carga, r.motorista_nome
@@ -29,6 +32,8 @@ export async function acompanhamento(pool) {
        LEFT JOIN usuarios ud ON ud.login = p.designado_para
        LEFT JOIN usuarios ue ON ue.login = p.embarque_definido_por
        LEFT JOIN faturistas f ON f.codigo = p.fat_faturista
+       LEFT JOIN usuarios ul ON ul.login = p.fat_liberado_por
+       LEFT JOIN usuarios ur ON ur.login = p.retirado_por
        LEFT JOIN conferencias c ON c.pedido = p.id
        LEFT JOIN usuarios uc ON uc.login = c.conferente
        LEFT JOIN usuarios ucd ON ucd.login = c.designado_para
@@ -43,7 +48,7 @@ export async function acompanhamento(pool) {
 
   const ids = linhas.filter((p) => p.status === "dividido").map((p) => p.id);
   const partes = ids.length ? (await pool.query(
-    `SELECT p.pedido_pai, p.parte_numero, p.partes_total, p.status, p.doca,
+    `SELECT p.id, p.pedido_pai, p.parte_numero, p.partes_total, p.status, p.doca, p.inicio, p.fim, p.parte_ruas,
             coalesce(us.nome, ud.nome, p.separador, p.designado_para) AS separador_nome
        FROM pedidos p LEFT JOIN usuarios us ON us.login = p.separador LEFT JOIN usuarios ud ON ud.login = p.designado_para
       WHERE p.pedido_pai = ANY($1) ORDER BY p.pedido_pai, p.parte_numero`, [ids])).rows : [];
@@ -57,17 +62,22 @@ export async function acompanhamento(pool) {
       endereco: p.endereco, vendedor: p.vendedor, rota: p.rota, aguardando: !!p.aguardando, chegada: p.chegada,
       prioridade: p.prioridade, acrescimoDe: p.acrescimoDe, acrescimoN: p.acrescimoDe ? acrescimos.get(p.id) ?? null : null,
       embarqueDefinido: p.embarqueDefinido, embarqueDefinidoPor: p.embarqueDefinidoPor,
-      cancelado: p.cancelado ? { quando: p.cancelado.quando ?? null, motivo: p.cancelado.motivo ?? "" } : null,
-      retiradoEm: p.retiradoEm, nota: p.nota,
+      cancelado: p.cancelado ? { quando: p.cancelado.quando ?? null, motivo: p.cancelado.motivo ?? "", usuario: p.cancelado.usuario ?? null } : null,
+      retiradoEm: p.retiradoEm, retiradoPor: p.retirado_por_nome, nota: p.nota, faturadoEm: p.faturado_em,
+      // v122 (gaveta): a observação do vendedor e as horas de cada etapa, para o histórico
+      observacao: p.observacao_pedido ?? null, observacaoPara: p.observacao_para ?? null,
       sep: {
         status: p.status, separador: p.separador_nome, designado: p.status === "pendente" ? p.designado_nome : null,
-        itens: p.itens, feitos: p.feitos,
-        partes: ps.map((x) => ({ numero: x.parte_numero, de: x.partes_total, status: x.status, separador: x.separador_nome, doca: x.doca })),
+        itens: p.itens, feitos: p.feitos, inicio: p.sep_inicio, fim: p.sep_fim, designadoEm: p.sep_designado_em,
+        partes: ps.map((x) => ({ id: x.id, numero: x.parte_numero, de: x.partes_total, status: x.status, separador: x.separador_nome, doca: x.doca,
+          inicio: x.inicio, fim: x.fim, ruas: x.parte_ruas })),
       },
       doca: ps.length ? null : p.doca,
-      conf: p.conf_status ? { status: p.conf_status, conferente: p.conferente_nome, designado: p.conf_status === "aguardando" ? p.conf_designado : null } : null,
-      fat: p.fat_liberado_em ? { liberadoEm: p.fat_liberado_em, faturista: p.faturista_nome } : null,
-      romaneio: p.rom_id ? { numero: numeroDoRomaneio(p.rom_id), situacao: p.rom_situacao, operador: p.rom_operador, oc: p.ordem_carga, motorista: p.motorista_nome } : null,
+      conf: p.conf_status ? { status: p.conf_status, conferente: p.conferente_nome, designado: p.conf_status === "aguardando" ? p.conf_designado : null,
+        inicio: p.conf_inicio, fim: p.conf_fim, volumes: p.conf_volumes, chegouEm: p.conf_chegou_em } : null,
+      fat: p.fat_liberado_em ? { liberadoEm: p.fat_liberado_em, faturista: p.faturista_nome, liberadoPor: p.liberado_por_nome } : null,
+      romaneio: p.rom_id ? { numero: numeroDoRomaneio(p.rom_id), situacao: p.rom_situacao, operador: p.rom_operador, oc: p.ordem_carga, motorista: p.motorista_nome,
+        veiculo: p.rom_veiculo, saida: p.rom_saida, fechadoEm: p.rom_fechado_em, criadoEm: p.rom_criado_em } : null,
     };
   });
   return { agora, pedidos };

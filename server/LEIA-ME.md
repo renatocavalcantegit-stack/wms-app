@@ -985,6 +985,8 @@ Migração `034`.
   `_por` e `_em` (e nas partes de um dividido). `null` volta para a regra da rota. Fica só no WMS.
 - A regra `embarqueDoPedido` (`compartilhado/regras/filtros-da-caixa.js`) usa a data definida antes do horário de
   corte: os filtros Fora do horário/Hoje e a etiqueta de embarque da Separação, Conferência e Faturamento seguem a data.
+- A gaveta (clique na linha) usa o próprio `GET /api/acompanhamento` (horas de cada etapa, observação) e os itens de
+  `GET /api/pedidos/:id` (de cada parte, num dividido). O histórico sai de `historicoDoPedido` (regra).
 - `pedidos.bairro_cliente`: gravado pela importação. Pedidos que já estavam no banco ficam sem; a tela mostra o endereço.
 
 ## Romaneio do embarque (v105)
