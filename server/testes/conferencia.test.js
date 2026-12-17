@@ -46,6 +46,13 @@ test("o posto mostra só a fila do conferente, na ordem do quadro, com os itens 
   assert.deepEqual((await lista("conferente", "mont")).map((c) => c.pedido), ["OP-3208"]);
 });
 
+test("v124: o posto recebe o endereço do cliente e o bairro à parte, para a etiqueta de volume", async () => {
+  await pool.query("UPDATE pedidos SET endereco_cliente = 'Rua ALICE VIEIRA, 21 · PATOS · CEP 60130-410', bairro_cliente = 'PATOS' WHERE id = 'PV-10401'");
+  const p = (await lista("conferente")).find((c) => c.pedido === "PV-10401");
+  assert.equal(p.endereco_cliente, "Rua ALICE VIEIRA, 21 · PATOS · CEP 60130-410");
+  assert.equal(p.bairro_cliente, "PATOS");
+});
+
 test("conferir de ponta a ponta: iniciar, contar, finalizar com volumes; divergência decidida no servidor", async () => {
   const [p] = await lista("conferente");
   const contagens = p.itens.map((i) => ({ produto: i.produto, qtd: i.qtd_separada }));

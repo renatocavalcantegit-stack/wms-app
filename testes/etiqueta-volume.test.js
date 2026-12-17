@@ -1,7 +1,7 @@
 // Etiqueta de volume: o texto do QR impresso na conferência e a leitura dele no embarque.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { qrText, parseVolume, enderecoDaEtiqueta } from "../compartilhado/regras/etiqueta-volume.js";
+import { qrText, parseVolume, enderecoDaEtiqueta, entregaDoEndereco } from "../compartilhado/regras/etiqueta-volume.js";
 
 test("qrText: pedido | volume/total | cliente | cidade-UF, sem acentos e em maiúsculas", () => {
   const pedido = { id: "PV-10404", cliente: "Trilha Livre Bike Shop", cidade: "Petrolina · PE" };
@@ -64,4 +64,27 @@ test("enderecoDaEtiqueta: pedido aguardando (o cliente retira) imprime AGUARDAND
   const e = enderecoDaEtiqueta({ cidade: "Fortaleza · CE", aguardando: true }, { rota: "centro", bairro: "Centro" }, () => "Centro");
   assert.equal(e.rota, "AGUARDANDO");
   assert.equal(e.bairro, "Centro");
+});
+
+// v124: com o servidor, o endereço vem do texto do pedido (integração com o Sankhya)
+test("entregaDoEndereco: rua, número e bairro do texto do pedido; complemento e CEP ficam fora", () => {
+  assert.deepEqual(entregaDoEndereco("Rua ALICE VIEIRA, 21 · PATOS · CEP 60130-410"),
+    { rua: "Rua ALICE VIEIRA", numero: "21", bairro: "PATOS", rota: null });
+  assert.deepEqual(entregaDoEndereco("AVENIDA DEDE BRASIL, 2797 · A · SERRINHA · CEP 60741-005"),
+    { rua: "AVENIDA DEDE BRASIL", numero: "2797", bairro: "SERRINHA", rota: null });
+  // o bairro guardado à parte vale mais que o do texto
+  assert.equal(entregaDoEndereco("Avenida C, 1341 · PARQUE DOM PEDRO · CEP 61888-255", "Parque Dom Pedro").bairro, "Parque Dom Pedro");
+  // sem número, sem bairro, sem nada
+  assert.deepEqual(entregaDoEndereco("RUA PROJETADA"), { rua: "RUA PROJETADA", numero: "", bairro: "", rota: null });
+  assert.deepEqual(entregaDoEndereco(null), { rua: "", numero: "", bairro: "", rota: null });
+});
+
+test("entregaDoEndereco: o cadastro de demonstração não completa a etiqueta de um pedido de verdade", () => {
+  const cadastro = { bairro: "Bairro Horizonte", rua: "Rua das Acácias", numero: "1250", rota: "centro" };
+  const pedido = { cidade: "Morada Nova · CE", rota: null, entrega: entregaDoEndereco("Rua ALICE VIEIRA, 21 · PATOS · CEP 60130-410") };
+  assert.deepEqual(enderecoDaEtiqueta(pedido, cadastro, nomeDaRota),
+    { cidade: "Morada Nova · CE", bairro: "PATOS", rua: "Rua ALICE VIEIRA", numero: "21", rota: "SEM ROTA" });
+  const semEndereco = { cidade: "Sobral · CE", rota: "centro", entrega: entregaDoEndereco(null) };
+  assert.deepEqual(enderecoDaEtiqueta(semEndereco, cadastro, nomeDaRota),
+    { cidade: "Sobral · CE", bairro: "", rua: "", numero: "", rota: "Centro" });
 });

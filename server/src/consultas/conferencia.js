@@ -49,6 +49,8 @@ async function montar(pool, conferencias) {
       ...c,
       cliente: base.cliente, cidade: base.cidade, prioridade: base.prioridade, chegada: base.chegada,
       rota: base.rota ?? null, aguardando: !!base.aguardando,
+      // v124: o endereço de entrega do cliente (texto da integração) e o bairro à parte (v122), para a etiqueta de volume
+      endereco_cliente: base.endereco_cliente ?? null, bairro_cliente: base.bairro_cliente ?? null,
       embarque_definido: base.embarque_definido_txt ?? null, // v122: a data definida pelo coordenador (Acompanhamento)
       // v76: a observação do vendedor (cada parte leva o texto do pedido original) e quem já leu
       observacao_pedido: base.observacao_pedido ?? null, observacao_para: base.observacao_para ?? null,

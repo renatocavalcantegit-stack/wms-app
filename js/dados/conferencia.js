@@ -5,6 +5,7 @@
 import { seedConferencia, seedConferenciaMont } from "../demo-dados.js";
 import { lerPedidosSalvos as lerPedidosDaSeparacao } from "./separacao.js";
 import { algumaParteConcluida, juntarPartes } from "../../compartilhado/regras/separacao.js";
+import { entregaDoEndereco } from "../../compartilhado/regras/etiqueta-volume.js";
 
 // v4: doca de expedição e pedidos divididos (a versão nova da chave descarta os pedidos antigos)
 // cada setor tem a sua fila: Expedição (pedidos de venda) ou Montagem (pedidos OP)
@@ -124,7 +125,9 @@ export function conferenciaDoServidor(c) {
   const doca = (codigo) => (codigo ? { codigo } : null);
   return {
     id: c.pedido, cliente: c.cliente, cidade: c.cidade, prio: c.prioridade, hora: horaCurta(c.chegada), aguardando: !!c.aguardando,
-    rota: c.rota || null, status: "concluido", operador: c.separador_nome || null, fim: ms(c.separado_em),
+    rota: c.rota || null, status: "concluido",
+    // v124: rua, número e bairro da etiqueta de volume, do endereço que veio do Sankhya (nunca o cadastro de demonstração)
+    entrega: entregaDoEndereco(c.endereco_cliente, c.bairro_cliente), operador: c.separador_nome || null, fim: ms(c.separado_em),
     doca: doca(c.doca),
     partes: (c.partes || []).map((p) => ({ n: p.numero, de: p.de, operador: p.separador_nome, doca: doca(p.doca), fim: ms(p.fim), pronta: p.pronta !== false })),
     ordem: c.ordem_fila ?? null,

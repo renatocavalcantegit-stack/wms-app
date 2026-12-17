@@ -15,6 +15,24 @@ export const parseVolume = (raw) => {
   return m ? { id: "PV-" + m[1], vol: +m[2], total: m[3] ? +m[3] : null } : null;
 };
 
+// v124 (17/12/2026): com o servidor, o endereço de entrega vem do pedido, no texto que a integração monta
+// (compartilhado/regras/integracao.js › enderecoDoCliente): "RUA X, 21 · COMPLEMENTO · BAIRRO · CEP 60130-410".
+// entregaDoEndereco separa rua, número e bairro para a etiqueta; o bairro guardado à parte (bairro_cliente, v122)
+// vale mais que o do texto. Devolve sempre os quatro campos (vazios quando faltam) e rota null: assim o cadastro de
+// demonstração (js/dados/clientes.js) nunca completa a etiqueta de um pedido de verdade com rua ou rota inventadas.
+export function entregaDoEndereco(endereco, bairro = null) {
+  const limpo = (x) => String(x ?? "").replace(/\s+/g, " ").trim();
+  const partes = limpo(endereco).split(" · ").map(limpo).filter((x) => x && !/^CEP\b/i.test(x));
+  const [primeira = "", ...resto] = partes;
+  const m = /^(.*\S),\s*(\S+)$/.exec(primeira); // "RUA X, 21" → rua "RUA X", número "21"
+  return {
+    rua: m ? m[1] : primeira,
+    numero: m ? m[2] : "",
+    bairro: limpo(bairro) || (resto.length ? resto[resto.length - 1] : ""),
+    rota: null,
+  };
+}
+
 // ---------- endereço e rota impressos na etiqueta ----------
 // O endereço de entrega vem do pedido (o.entrega, quando o Sankhya mandar) ou, sem ele, do cadastro do cliente.
 // Saída já pronta para a etiqueta, na ordem pedida pela operação: cidade · UF, bairro, rua + número.
