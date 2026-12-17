@@ -966,6 +966,8 @@ Migração `026`.
 
 - **Faturado:** a cada ciclo, o integrador procura a nota de venda (TGFVAR → destino com `TIPMOV = 'V'`) dos pedidos já
   conferidos e grava `pedidos.nota_nunota`, `nota_numero` e `faturado_em`. Só pedido faturado entra em romaneio.
+  **v118:** só vale a nota **confirmada** (`STATUSNOTA = 'L'`, já com número); a nota em aberto espera. A migração `033`
+  devolve para "sem nota" quem tinha nota sem número e ainda não entrou em romaneio.
 - **Gestão › Embarque** (`gestao-embarque-real.js`): coluna Romaneios ("+ Novo romaneio": rota e pedido ou NF na ordem
   de entrega; o acréscimo vai junto do original), uma coluna por operador de embarque (perfil `emb`) e os fechados hoje.
   Arrastar entrega ao operador; romaneio que começou a carregar não muda nem é desfeito.

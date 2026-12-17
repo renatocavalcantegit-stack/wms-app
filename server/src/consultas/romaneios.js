@@ -289,7 +289,7 @@ export function marcarRetirado(pool, { pedido, por }) {
 }
 
 // ---------- o integrador ----------
-// pedidos conferidos que ainda não têm a nota de venda (o integrador procura no Sankhya)
+// pedidos conferidos que ainda não têm a nota de venda CONFIRMADA (o integrador procura no Sankhya; v118: em aberto não vale)
 export async function pedidosSemNota(pool, limite = 300) {
   return (await pool.query(
     `SELECT p.id, p.nunota FROM pedidos p JOIN conferencias c ON c.pedido = p.id

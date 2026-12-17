@@ -194,7 +194,7 @@ export function criarFonteSankhya(cliente) {
              WHERE V1.NUNOTAORIG IN (${lista(nunotas)})) X
           JOIN TGFCAB D ON D.NUNOTA = X.DESTINO
           JOIN TGFCAB P ON P.NUNOTA = X.ORIGEM
-         WHERE D.TIPMOV = 'V'`);
+         WHERE D.TIPMOV = 'V' AND D.STATUSNOTA = 'L'`); // v118: só a nota confirmada (em aberto ainda não tem número)
       const top = (v) => { const [atualFin, tipAtualFin] = String(v ?? "").split("|"); return { atualFin, tipAtualFin }; };
       // um pedido com mais de uma nota: fica a primeira (a de menor NUNOTA)
       const porPedido = new Map();
