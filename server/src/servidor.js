@@ -45,9 +45,27 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
       const motivo = token ? await motivoDoFim(pool, token) : null;
       return reply.code(401).send({ erro: MOTIVOS_DE_FIM[motivo] || "Faça login novamente.", motivo });
     }
+    // v127: o Gestor Logístico só vê. Toda gravação dele é recusada aqui, antes de qualquer rota (sair é a exceção)
+    if (usuario.perfil === "glog" && request.method !== "GET" && request.method !== "HEAD" && request.routeOptions?.url !== "/api/logout") {
+      return reply.code(403).send({ erro: "O Gestor Logístico só visualiza." });
+    }
     request.usuario = usuario; // as rotas sabem quem está chamando
     request.token = token;     // e de qual sessão (aparelho): usado para gravar o último contato
   }
+
+  // v127: o Gestor Logístico só vê. Toda gravação dele (qualquer método que não seja GET) é recusada antes da validação
+  // e de qualquer rota; sair (/api/logout) é a exceção. A lista das rotas fica guardada para o teste conferir todas.
+  const SO_LEITURA = new Set(["GET", "HEAD", "OPTIONS"]);
+  app.addHook("preValidation", async (request, reply) => {
+    if (SO_LEITURA.has(request.method) || !request.url.startsWith("/api/") || request.routeOptions?.url === "/api/logout") return;
+    const cabecalho = request.headers.authorization || "";
+    if (!cabecalho.startsWith("Bearer ")) return;
+    const usuario = await usuarioDaSessao(pool, cabecalho.slice(7));
+    if (usuario?.perfil === "glog") return reply.code(403).send({ erro: "O Gestor Logístico só visualiza." });
+  });
+  const rotas = [];
+  app.addHook("onRoute", (r) => rotas.push({ metodo: r.method, url: r.url }));
+  app.decorate("rotasDoServidor", rotas);
 
   // GET /api/saude — o servidor e o banco estão no ar?
   app.get("/api/saude", async () => {

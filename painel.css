@@ -50,3 +50,33 @@
 .pl-setor h4 { margin: 0 0 6px; font-size: 13.5px; }
 .pl-setor p { margin: 2px 0; font-size: 13px; color: var(--ink-2); }
 .pl-setor p b { color: var(--ink); font-size: 15px; }
+
+/* ===== v127: aba Quadros do Gestor Logístico (painel-quadros.js) — prefixo plq- ===== */
+.plq-nav { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.plq-areas, .plq-abas { display: flex; gap: 4px; background: var(--paper); padding: 4px; border-radius: 10px; }
+.plq-areas button, .plq-abas button { border: 0; background: none; padding: 7px 12px; border-radius: 8px; font: 600 13px Inter, sans-serif; color: var(--ink-2); cursor: pointer; }
+.plq-areas button.on, .plq-abas button.on { background: var(--ink); color: #fff; }
+.plq-so { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-3); }
+.plq-so svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.plq-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); gap: 10px; overflow-x: auto; align-items: start; padding-bottom: 6px; }
+.plq-col { background: var(--paper); border-radius: var(--radius); padding: 10px; max-height: 62vh; overflow-y: auto; }
+.plq-col h4 { margin: 0 0 8px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.plq-col h4 span { margin-left: auto; color: var(--ink-3); font-weight: 500; font-size: 12px; }
+.plq-on { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
+.plq-card { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin: 0 0 6px; font: 13px Inter, sans-serif; color: var(--ink); cursor: pointer; text-align: left; }
+.plq-card:hover { border-color: var(--ink-3); }
+.plq-card.plq-sem { cursor: default; }
+.plq-id { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.plq-id small { color: var(--ink-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plq-rt { width: 8px; height: 8px; border-radius: 50%; background: var(--rc); flex: none; }
+.plq-viva { display: inline-flex; align-items: center; gap: 6px; }
+.plq-pc { display: block; width: 56px; height: 4px; border-radius: 2px; background: var(--line); }
+.plq-pc s { display: block; height: 4px; border-radius: 2px; background: var(--ok); }
+.plq-tag { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: var(--bg); color: var(--ink-2); white-space: nowrap; }
+.plq-tag.ok { background: var(--ok-soft); color: var(--ok); }
+.plq-tag.aten { background: var(--warn-soft); color: #8A5A00; }
+.plq-tag.mal { background: var(--red-soft); color: var(--red); }
+.plq-cinza { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.plq-nada { margin: 6px 0; text-align: center; color: var(--ink-3); font-size: 12px; }
+.plq-ac { min-width: 0; }
+.pl-kpi.aten b { color: #8A5A00; }

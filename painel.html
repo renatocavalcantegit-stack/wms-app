@@ -13,10 +13,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=126">
-  <link rel="stylesheet" href="gestao.css?v=126">
-  <link rel="stylesheet" href="gestao-estoque.css?v=126">
-  <link rel="stylesheet" href="painel.css?v=126">
+  <link rel="stylesheet" href="styles.css?v=127">
+  <link rel="stylesheet" href="gestao.css?v=127">
+  <link rel="stylesheet" href="gestao-estoque.css?v=127">
+  <link rel="stylesheet" href="painel.css?v=127">
 </head>
 <body class="ge pl">
 
@@ -28,6 +28,10 @@
       <button class="gx-tab" data-aba="hoje">
         <svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
         Hoje
+      </button>
+      <button class="gx-tab" data-aba="quadros">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="7" rx="1"/></svg>
+        Quadros
       </button>
       <button class="gx-tab" data-aba="produtividade">
         <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
@@ -48,10 +52,13 @@
 
   <main id="tela" class="ge-main"></main>
 
+  <!-- v127: a gaveta do pedido (aba Quadros, só leitura) -->
+  <div id="drScrim" class="gx-scrim" hidden></div>
+  <aside id="drawer" class="gx-drawer" hidden></aside>
   <div id="mScrim" class="gx-scrim top" hidden></div>
   <div id="modal" class="gx-modal" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="painel.js?v=126"></script>
+  <script type="module" src="painel.js?v=127"></script>
 </body>
 </html>

@@ -988,6 +988,15 @@ SQL em `src/consultas/relatorios.js`; rotas em `src/rotas-api/relatorios.js` (to
 - Horas de Fortaleza (`America/Fortaleza`). No prazo = saiu (romaneio fechado ou retirado) até a data de embarque
   prevista (`embarqueDoPedido`: regra da rota, feriados, data definida no Acompanhamento); retirada não entra no prazo.
 
+## Quadros do Gestor Logístico (v127)
+
+- **Só leitura de verdade:** um gancho `preValidation` em `src/servidor.js` recusa (403, "O Gestor Logístico só visualiza.")
+  qualquer método que não seja GET/HEAD/OPTIONS vindo de uma sessão `glog`, antes da validação e de qualquer rota; sair
+  (`/api/logout`) é a exceção. `exigirLogin` faz a mesma checagem de reserva. O teste `testes/gestor-logistico.test.js`
+  percorre **todas** as rotas de gravação cadastradas (`app.rotasDoServidor`) e confere o 403 em cada uma.
+- **Leitura liberada** para `glog`: `GET /api/quadro/separacao` e `/api/quadro/conferencia` (exp e mont),
+  `/api/faturamento/quadro`, `/api/embarque/quadro` e `/api/acompanhamento`. A tela é `painel-quadros.js`.
+
 ## Remessa excluída no Sankhya (v126)
 
 A cada ciclo, `conferirRemessas` (em `integracao/importar.js`) pergunta ao Sankhya (`fonte.notasQueExistem`) se as notas

@@ -12,6 +12,7 @@ import { buscarHoje, buscarSetores, buscarProdutividade, buscarIndicadores } fro
 import { atualizarRotas } from "./js/dados/rotas.js";
 import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
 import { baixarExcel } from "./js/excel.js";
+import { ligarQuadros, mostrarQuadros, desenharQuadros } from "./painel-quadros.js";
 import { hms, duracao, fracao, porcento, periodoRapido, tabelasDaProdutividade, tabelasDosIndicadores, tabelasDeHoje } from "./compartilhado/regras/relatorios.js";
 
 const sess = session();
@@ -81,6 +82,7 @@ function desenhar() {
     tela.innerHTML = `<section class="pl-cartao"><p class="pl-vazio">O painel do Gestor Logístico usa os dados guardados no servidor. Entre pelo endereço do servidor do WMS.</p></section>`;
     return;
   }
+  if (estado.aba === "quadros") return desenharQuadros(); // v127: os quadros só leitura (painel-quadros.js)
   tela.innerHTML = estado.aba === "hoje" ? telaHoje() : estado.aba === "produtividade" ? telaProdutividade() : telaIndicadores();
 }
 
@@ -176,7 +178,7 @@ async function carregarIndicadores() {
   if (x.ok) { r.dados = x; r.erro = ""; } else { r.erro = x.erro; }
   if (estado.aba === "indicadores") desenhar();
 }
-const carregarDaAba = () => (estado.aba === "hoje" ? carregarHoje() : estado.aba === "produtividade" ? carregarProdutividade() : carregarIndicadores());
+const carregarDaAba = () => (estado.aba === "quadros" ? mostrarQuadros() : estado.aba === "hoje" ? carregarHoje() : estado.aba === "produtividade" ? carregarProdutividade() : carregarIndicadores());
 
 // ---------- eventos ----------
 $("#tabs").addEventListener("click", (e) => {
@@ -236,6 +238,7 @@ $("#mScrim").addEventListener("click", fecharModal);
   estado.servidor = !!sess?.token && (await temServidor());
   desenhar();
   if (!estado.servidor) return;
+  ligarQuadros({ sess, tela: $("#tela"), ativa: () => estado.aba === "quadros", toast });
   await carregarHoje();
   Object.assign(estado.prod, periodoRapido("hoje", diaDeHoje()));
   Object.assign(estado.ind, periodoRapido("7dias", diaDeHoje()));

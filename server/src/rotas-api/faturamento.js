@@ -17,7 +17,8 @@ const codigo = { type: "string", minLength: 1, maxLength: 40 };
 export function rotasDoFaturamento(app, { pool, exigirLogin, tempoReal, integrador }) {
   const coord = {
     preHandler: [exigirLogin, async (request, reply) => {
-      if (request.usuario.perfil !== "coord") return reply.code(403).send({ erro: "Só a Gestão de Expedição libera para faturamento." });
+      // v127: o Gestor Logístico também vê (gravar ele não grava: servidor.js)
+      if (request.usuario.perfil !== "coord" && request.usuario.perfil !== "glog") return reply.code(403).send({ erro: "Só a Gestão de Expedição libera para faturamento." });
     }],
   };
   async function executar(reply, fn) {

@@ -38,7 +38,7 @@ export function rotasDoEmbarque(app, { pool, exigirLogin, tempoReal, integrador 
   const so = (...perfis) => async (request, reply) => {
     if (!perfis.includes(request.usuario.perfil)) return reply.code(403).send({ erro: "Seu perfil não mexe no embarque." });
   };
-  const coord = { preHandler: [exigirLogin, so("coord")] };
+  const coord = { preHandler: [exigirLogin, so("coord", "glog")] }; // v127: glog só vê (gravar ele não grava: servidor.js)
   const operador = { preHandler: [exigirLogin, so("emb")] };
   const retiradas = { preHandler: [exigirLogin, so("ret", "coord")] };
 

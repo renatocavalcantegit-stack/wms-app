@@ -9,7 +9,8 @@ import { acompanhamento, definirEmbarque, ErroDoAcompanhamento } from "../consul
 export function rotasDoAcompanhamento(app, { pool, exigirLogin, tempoReal }) {
   const coord = {
     preHandler: [exigirLogin, async (request, reply) => {
-      if (request.usuario.perfil !== "coord") return reply.code(403).send({ erro: "Só a Gestão de Expedição vê o Acompanhamento." });
+      // v127: o Gestor Logístico também vê (gravar ele não grava: servidor.js)
+      if (request.usuario.perfil !== "coord" && request.usuario.perfil !== "glog") return reply.code(403).send({ erro: "Só a Gestão de Expedição vê o Acompanhamento." });
     }],
   };
 

@@ -33,9 +33,10 @@ const primeiroNome = (n) => String(n || "").split(/\s+/)[0] || "";
 const rotaTag = (id) => { const r = rotaPeloId(id); return r ? `<span class="rt" style="--rc:${r.cor}"><i></i>${esc(r.nome)}</span>` : `<span class="rt none">SEM ROTA</span>`; };
 const agTag = `<span class="rt aguard" style="--rc:${AGUARDANDO.cor}"><i></i>AGUARDANDO</span>`;
 
-export async function ligarAcompanhamento({ sess, container, ativa, toast, aoMudar = () => {} }) {
+// v127: soLeitura = o painel do Gestor Logístico (a mesma tela, sem trocar a data de embarque)
+export async function ligarAcompanhamento({ sess, container, ativa, toast, aoMudar = () => {}, soLeitura = false }) {
   if (!sess?.token || !(await temServidor())) return false;
-  ctx = { sess, container, ativa, toast, aoMudar };
+  ctx = { sess, container, ativa, toast, aoMudar, soLeitura };
   await recarregar();
   let espera = null;
   ouvirQuadro(sess, (evento) => {
@@ -89,7 +90,7 @@ function etiquetaDoEmbarque(p, sit) {
   const info = foraPendente(p, sit, agora()) ? { label: "Fora do horário", cls: "fora" }
     : saiu ? { label: t.cls === "atrasado" ? fmtDia(e.data) : t.label, cls: "done" } : t;
   const titulo = `Embarque: ${fmtDia(e.data)}${e.definido ? ` · definido por ${p.embarqueDefinidoPor || "coordenador"}` : ""}`;
-  if (saiu || p.aguardando) return `<span class="etag ${info.cls}" title="${esc(titulo)}">${esc(info.label)}</span>`;
+  if (saiu || p.aguardando || ctx?.soLeitura) return `<span class="etag ${info.cls}" title="${esc(titulo)}">${esc(info.label)}</span>`;
   return `<button class="etag ${info.cls}" data-acetag="${esc(p.id)}" title="${esc(titulo)} · clique para alterar">${esc(info.label)}${CARET}</button>`;
 }
 
@@ -155,6 +156,12 @@ export function desenhar() {
 const gaveta = () => document.querySelector("#drawer");
 const ESTAGIO = { work: "live", wait: "wait", next: "wait", erp: "wait" };
 
+// v127: o painel do Gestor Logístico abre o pedido da Expedição nesta gaveta (false = não está no Acompanhamento)
+export function abrirPedidoNoAcompanhamento(id) {
+  if (!estado.dados?.pedidos.some((x) => x.id === id)) return false;
+  abrirGaveta(id);
+  return true;
+}
 function abrirGaveta(id) {
   aberto = id;
   gaveta().hidden = false; document.querySelector("#drScrim").hidden = false; gaveta().scrollTop = 0;

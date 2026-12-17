@@ -28,6 +28,7 @@ const codigo = { type: "string", minLength: 1, maxLength: 40 };
 export function rotasDoQuadro(app, { pool, exigirLogin, tempoReal, distribuidor }) {
   // roda depois do exigirLogin. O setor vem na consulta (GET) ou no corpo (POST).
   async function exigirCoordenadorDoSetor(request, reply) {
+    if (request.usuario.perfil === "glog") return; // v127: o Gestor Logístico vê os quadros (gravar ele não grava: servidor.js)
     const s = request.query?.setor ?? request.body?.setor;
     if (SETOR_DO_PERFIL[request.usuario.perfil] !== s) {
       return reply.code(403).send({ erro: "Só o coordenador do setor mexe no quadro." });
