@@ -53,6 +53,8 @@ const agora = () => Date.now() + estado.diferenca;
 const doServidor = (iso) => Date.parse(iso) - estado.diferenca; // hora do servidor no relógio deste computador
 const iniciais = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join("");
 const MONT = () => ctx.setor === "mont";
+// v125: o montador da remessa (o parceiro no Sankhya); remessa antiga, sem o nome ainda, mostra o tipo
+const montador = (p) => (!p.cliente || p.cliente === "Remessa de produção" || p.cliente === "Produção avulsa" ? "Montador não informado" : p.cliente);
 const semRota = (p) => !MONT() && precisaDeRota(p);
 const haQuanto = (ms) => { const m = Math.floor(Math.max(0, ms) / 60_000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`; };
 
@@ -154,7 +156,8 @@ function card(u, { col, pos = "", primeiro = false }) {
   const titulo = u.ehLote ? `${esc(u.id)} · ${u.pedidos.length} pedidos` : esc(p.pedido_pai ? `${nP(p.pedido_pai)} · ${p.parte_numero}/${p.partes_total}` : nP(p.id));
   const corpo = u.ehLote
     ? `<div class="c-peds">${u.pedidos.map((x) => `<span><b class="lpos">${esc(x.posicao_lote)}</b>${esc(nP(x.id))}</span>`).join("")}</div>`
-    : `<p class="c-cli">${esc(p.cliente)}</p><p class="c-vend">${esc(p.cidade)}</p>`;
+    // v125: na Montagem, o cliente é o montador (o parceiro da remessa de produção no Sankhya)
+    : MONT() ? `<p class="c-cli">${esc(montador(p))}</p><p class="c-vend">montador</p>` : `<p class="c-cli">${esc(p.cliente)}</p><p class="c-vend">${esc(p.cidade)}</p>`;
   let vivoHtml = "";
   if (vivo) {
     const pc = itens ? Math.round((100 * feitos) / itens) : 0;
@@ -450,6 +453,7 @@ function htmlDoPedido(p) {
   const emb = embarqueParaMostrar({ rota: p.rota, aguardando: p.aguardando, chegada: doServidor(p.chegada), embarqueDefinido: p.embarque_definido }, Date.now());
   const grade = MONT() ? `
       <div class="dr-f"><small>Tipo de operação</small><b>${p.top === 1224 ? "Produção avulsa" : "Remessa de produção"}</b><span>${p.top === 1224 ? `nota 1224 nº ${p.nunota}, sem remessa` : p.nunota ? `Remessa ${p.nunota} no Sankhya` : "Pedido do Sankhya"} · não entra na expedição</span></div>
+      <div class="dr-f"><small>Montador</small><b>${esc(montador(p))}</b><span>parceiro da remessa no Sankhya</span></div>
       <div class="dr-f"><small>Chegou</small><b>${hora(p.chegada)}</b><span>${ha(p.chegada)}${p.prioridade === "alta" ? " · prioridade" : ""}</span></div>` : `
       <div class="dr-f"><small>Cliente</small><b>${esc(p.cliente)}</b><span>${esc(p.cidade)}${p.cliente_codigo ? ` · parceiro ${p.cliente_codigo}` : ""}</span></div>
       <div class="dr-f"><small>Vendedor</small><b>${esc(p.vendedor || "—")}</b><span>Chegou ${ha(p.chegada)} · ${hora(p.chegada)}</span></div>
@@ -528,7 +532,7 @@ function htmlDoLote(id, membros) {
     : onde && onde.col !== "inbox" ? { txt: `Na fila de ${nomeDe(onde.col)} · ${posicaoNaFila(onde, id)}º`, cls: "wait" } : { txt: "Aguardando separador", cls: "wait" };
   const pedidos = membros.map((p) => {
     const t = p.itens.reduce((s, i) => s + i.qtd, 0), f = p.itens.reduce((s, i) => s + (i.status !== "pendente" ? i.qtd_separada : 0), 0);
-    return `<tr class="click" data-gqgoto="${esc(p.id)}"><td><b class="lpos">${esc(p.posicao_lote)}</b></td><td><b>${esc(p.id)}</b><small>${MONT() ? "Remessa de produção" : esc(p.cliente)}</small></td>
+    return `<tr class="click" data-gqgoto="${esc(p.id)}"><td><b class="lpos">${esc(p.posicao_lote)}</b></td><td><b>${esc(p.id)}</b><small>${esc(MONT() ? montador(p) : p.cliente)}</small></td>
       <td>${MONT() ? "—" : destinoTag(p)}</td><td class="r">${p.itens.length}</td><td class="r">${f}/${t}</td></tr>`;
   }).join("");
   const paradas = montarParadas(membros.map((p) => ({ id: p.id, itens: p.itens.map((i) => ({ end: i.endereco_codigo, sku: i.produto, desc: i.descricao, qtd: i.qtd, sep: i.status !== "pendente" ? i.qtd_separada : 0, status: i.status })) })), posicoes, criarComparador(ordemRuas));

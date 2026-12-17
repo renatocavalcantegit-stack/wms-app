@@ -15,6 +15,7 @@ import {
   TIPOS_ENDERECO, MSG_ENDERECO_EM_USO, MSG_DIRECAO_INVALIDA,
 } from "../../../compartilhado/regras/enderecos.js";
 import { validarEmbalagem } from "../../../compartilhado/regras/embalagens.js";
+import { enderecarItensSemPicking } from "./sem-picking.js";
 
 export class ErroDoCadastro extends Error {
   constructor(mensagem, status = 400) { super(mensagem); this.status = status; }
@@ -172,7 +173,8 @@ export async function associar(conexao, produto, enderecoId) {
   const r = podeAssociar(associacoes, produto, endereco);
   if (!r.ok) recusar(r.msg);
   await conexao.query("INSERT INTO associacoes (produto, endereco_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [produto, enderecoId]);
-  return { ok: true };
+  // v125: os pedidos abertos com este produto "SEM PICKING" passam a ter o endereço
+  return { ok: true, itensEnderecados: await enderecarItensSemPicking(conexao, [produto]) };
 }
 export async function removerAssociacao(conexao, produto, enderecoId) {
   await conexao.query("DELETE FROM associacoes WHERE produto = $1 AND endereco_id = $2", [produto, enderecoId]);

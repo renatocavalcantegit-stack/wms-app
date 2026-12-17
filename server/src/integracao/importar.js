@@ -22,6 +22,7 @@ import { pedidosSemNota, gravarNotas, ordensPendentes, marcarOcCriada, marcarOcE
 import { pedirEscrita } from "../consultas/volta-sankhya.js";
 import { acertarAcrescimos, acertarFilas } from "../consultas/faturamento.js";
 import { observacaoComBloco } from "../../../compartilhado/regras/integracao.js";
+import { enderecarItensSemPicking } from "../consultas/sem-picking.js";
 
 const ESCRITAS_POR_CICLO = 20;
 // v122: texto do Sankhya sem espaços sobrando; vazio vira null
@@ -84,6 +85,9 @@ export async function ciclo(pool, fonte) {
   if (fonte.rotas) await parte("rotas", () => atualizarRotas(pool, fonte));
   await parte("pedidos", () => trazerPedidos(pool, fonte, marco, resumo));
   await parte("remessas de produção", () => trazerRemessas(pool, fonte, marco, resumo));
+  if (fonte.parceirosDasNotas) await parte("montador das remessas", () => completarMontadores(pool, fonte));
+  // v125: o item "SEM PICKING" de pedido aberto ganha o endereço assim que o produto tiver um (inclusive os de antes)
+  await parte("itens sem picking", () => enderecarItensSemPicking(pool));
   await parte("notas de compra", () => trazerNotas(pool, fonte, marco, "compra", resumo));
   await parte("notas de produção", () => trazerNotas(pool, fonte, marco, "producao", resumo));
   await parte("pedidos alterados", () => conferirAlteracoes(pool, fonte, resumo));
@@ -339,6 +343,17 @@ async function trazerPedidos(pool, fonte, marco, resumo) {
 }
 
 // ---------- 2) remessas de produção ----------
+// v125: o cliente da remessa é o montador (parceiro da nota no Sankhya). As que entraram antes da v125 ficaram com o
+// tipo no lugar do nome: completarMontadores busca o parceiro delas (só enquanto houver alguma assim).
+const SEM_MONTADOR = "'Remessa de produção', 'Produção avulsa'";
+async function completarMontadores(pool, fonte) {
+  const faltam = (await pool.query(`SELECT id, nunota FROM pedidos WHERE setor = 'mont' AND nunota IS NOT NULL AND cliente IN (${SEM_MONTADOR})`)).rows;
+  if (!faltam.length) return;
+  const nomes = new Map((await fonte.parceirosDasNotas([...new Set(faltam.map((p) => p.nunota))])).filter((x) => x.nome).map((x) => [x.nunota, x.nome]));
+  for (const p of faltam) {
+    if (nomes.has(p.nunota)) await pool.query(`UPDATE pedidos SET cliente = $2 WHERE id = $1 AND cliente IN (${SEM_MONTADOR})`, [p.id, nomes.get(p.nunota)]);
+  }
+}
 // As notas 1224 (uma por OP) entram no pedido da remessa 1231 (RP-<1231>). Se a remessa ainda não começou, a nota nova
 // soma nela; se já começou, vira uma parte nova (RP-<1231>-2...).
 // Exceção: OP lançada avulsa pelo coordenador de produção (nota 1224 sem remessa 1231) é um documento único: entra
@@ -378,12 +393,14 @@ async function trazerRemessas(pool, fonte, marco, resumo) {
         const antes = (await c.query("SELECT nunota, sequencia, produto, qtd FROM itens_origem WHERE pedido_id = $1", [id])).rows;
         await gravarItens(c, id, await montarItens(c, [...antes, ...suas]));
         await c.query("UPDATE pedidos SET dtmov = coalesce(dtmov, $2) WHERE id = $1", [id, n.dtmov]);
+        if (n.parceiroNome) await c.query(`UPDATE pedidos SET cliente = $2 WHERE id = $1 AND cliente IN (${SEM_MONTADOR})`, [id, n.parceiroNome]);
       } else {
         id = idDaRemessa(numero, partes.length + 1);
         await c.query(
           `INSERT INTO pedidos (id, setor, cliente, cidade, prioridade, chegada, status, nunota, top, dtmov, dtneg, importado_em)
            VALUES ($1, 'mont', $6, '', 'normal', now(), 'pendente', $2, $3, $4, $5, now())`,
-          [id, numero, avulsa ? n.top : 1231, n.dtmov, n.dtneg, avulsa ? "Produção avulsa" : "Remessa de produção"],
+          // v125: o cliente da remessa é o montador (o parceiro no Sankhya); sem parceiro, o tipo como antes
+          [id, numero, avulsa ? n.top : 1231, n.dtmov, n.dtneg, n.parceiroNome || (avulsa ? "Produção avulsa" : "Remessa de produção")],
         );
         await gravarItens(c, id, await montarItens(c, suas));
       }

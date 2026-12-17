@@ -155,9 +155,10 @@ export function criarFonteSankhya(cliente) {
 
     // notas 1224 (uma por OP), com o pedido 1231 de onde a OP nasceu (TGFCAB.IDIPROC → TPRIPROC.NUNOTA)
     async remessas(acimaDe) {
+      // v125: o parceiro da nota é o montador (o mesmo da remessa 1231)
       const linhas = await q(`SELECT TOP ${LIMITE} C.NUNOTA, C.NUMNOTA, C.CODTIPOPER, C.DTMOV, C.DTNEG, C.DTALTER, C.CODPARC, C.IDIPROC,
-               OP.NUNOTA AS REMESSA
-          FROM TGFCAB C LEFT JOIN TPRIPROC OP ON OP.IDIPROC = C.IDIPROC
+               OP.NUNOTA AS REMESSA, P.NOMEPARC
+          FROM TGFCAB C LEFT JOIN TPRIPROC OP ON OP.IDIPROC = C.IDIPROC LEFT JOIN TGFPAR P ON P.CODPARC = C.CODPARC
          WHERE C.CODTIPOPER = ${TOP_REMESSA_OP} AND C.NUNOTA > ${inteiro(acimaDe)} AND ${naoImportado}
          ORDER BY C.NUNOTA`);
       return linhas.map((r) => ({ ...cabecalho(r), op: r.IDIPROC == null ? null : Number(r.IDIPROC), remessa: r.REMESSA == null ? null : Number(r.REMESSA) }));
@@ -175,6 +176,13 @@ export function criarFonteSankhya(cliente) {
     salvarCabecalho: (nunota, campos) => cliente.salvarCabecalho(nunota, campos),
     // v108: a volta ao Sankhya — o corte em cada linha e a observação atual (para trocar só o bloco [WMS])
     salvarItem: (nunota, sequencia, campos) => cliente.salvarItem(nunota, sequencia, campos),
+    // v125: o nome do parceiro de cada nota (o montador das remessas que entraram antes da v125)
+    async parceirosDasNotas(nunotas) {
+      if (!nunotas.length) return [];
+      const linhas = await q(`SELECT C.NUNOTA, P.NOMEPARC FROM TGFCAB C JOIN TGFPAR P ON P.CODPARC = C.CODPARC
+         WHERE C.NUNOTA IN (${nunotas.map(inteiro).join(",")})`);
+      return linhas.map((r) => ({ nunota: Number(r.NUNOTA), nome: texto(r.NOMEPARC) }));
+    },
     async observacao(nunota) {
       const [r] = await q(`SELECT CONVERT(varchar(4000), OBSERVACAO) AS OBSERVACAO FROM TGFCAB WHERE NUNOTA = ${inteiro(nunota)}`);
       if (!r) throw new Error(`NUNOTA ${nunota} não existe no Sankhya`);

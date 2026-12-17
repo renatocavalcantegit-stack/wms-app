@@ -46,6 +46,8 @@ const agora = () => Date.now() + estado.diferenca;
 const doServidor = (iso) => Date.parse(iso) - estado.diferenca;
 const iniciais = (n) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((x) => x[0].toUpperCase()).join("");
 const MONT = () => ctx.setor === "mont";
+// v125: o montador da remessa (o parceiro no Sankhya); remessa antiga, sem o nome ainda, mostra o tipo
+const montador = (c) => (!c.cliente || c.cliente === "Remessa de produção" || c.cliente === "Produção avulsa" ? "Montador não informado" : c.cliente);
 const haQuanto = (ms) => { const m = Math.floor(Math.max(0, ms) / 60_000); return m < 1 ? "agora" : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`; };
 const numero = (n) => Number(n).toLocaleString("pt-BR");
 const finalizada = (c) => FINALIZADA.includes(c.status);
@@ -176,7 +178,7 @@ function card(c, { col, pos = "", primeiro = false }) {
   return `<article class="${cls}" draggable="${!vivo}" data-id="${esc(c.pedido)}" style="--rc:${MONT() ? "var(--ink)" : corDe(c) || "var(--red-brand)"}">
     <div class="c-top">${topo}</div>
     <div class="c-main"><p class="c-id">${esc(nP(c.pedido))}</p>${MONT() ? `<span class="c-age">chegou ${hora(c.chegada)}</span>` : ""}</div>
-    ${MONT() ? "" : `<p class="c-cli">${esc(c.cliente)}</p><p class="c-vend">${esc(c.cidade)}</p>`}
+    ${MONT() ? `<p class="c-cli">${esc(montador(c))}</p><p class="c-vend">montador</p>` : `<p class="c-cli">${esc(c.cliente)}</p><p class="c-vend">${esc(c.cidade)}</p>`}
     <div class="c-nums"><span><b>${a.itens}</b> SKUs</span><span><b>${numero(a.unidades)}</b> un.</span>${idade}</div>
     ${!vivo && c.separador_nome ? `<p class="c-from">Separado por ${esc(c.separador_nome)}</p>` : ""}
     ${docas ? `<p class="c-doca">${c.partes?.length ? "Docas" : "Doca"} ${docas}</p>` : ""}
@@ -385,6 +387,7 @@ function htmlDoPedido(c) {
     : c.fim ? `conferido às ${hora(c.fim)}` : vivo ? "conferindo agora" : c.designado_para ? "na fila" : "a designar ou dispensar";
   const grade = MONT() ? `
       <div class="dr-f"><small>Tipo de operação</small><b>Remessa de produção</b><span>Pedido do Sankhya · não entra na expedição</span></div>
+      <div class="dr-f"><small>Montador</small><b>${esc(montador(c))}</b><span>parceiro da remessa no Sankhya</span></div>
       <div class="dr-f"><small>Separação</small><b>${esc(c.separador_nome || "—")}</b><span>${c.separado_em ? `separado às ${hora(c.separado_em)}` : "—"}</span></div>
       <div class="dr-f"><small>Conferência</small><b>${esc(c.conferente_nome || (c.designado_para ? nomeDe(c.designado_para) : "—"))}</b><span>${confTxt}</span></div>
       <div class="dr-f"><small>Chegou</small><b>${hora(c.chegada)}</b><span>${ha(c.chegada)}${c.prioridade === "alta" ? " · prioridade" : ""}</span></div>` : `

@@ -132,7 +132,7 @@ test("acréscimo (1314): entra ligado ao pedido original", async () => {
 });
 
 test("remessa de produção: as notas 1224 da mesma 1231 viram um pedido; depois de começado, vira parte nova", async () => {
-  sk.remessas.push(cab(1010, { top: 1224, op: 1, remessa: 900 }), cab(1011, { top: 1224, op: 2, remessa: 900 }));
+  sk.remessas.push(cab(1010, { top: 1224, op: 1, remessa: 900, parceiroNome: "MONTADOR A" }), cab(1011, { top: 1224, op: 2, remessa: 900, parceiroNome: "MONTADOR A" }));
   sk.itens.push(
     { nunota: 1010, sequencia: 1, produto: picking.produto, qtd: 3, grupo: 5000000, uso: "R" },
     { nunota: 1011, sequencia: 1, produto: picking.produto, qtd: 2, grupo: 5000000, uso: "R" },
@@ -141,7 +141,7 @@ test("remessa de produção: as notas 1224 da mesma 1231 viram um pedido; depois
   await integradorAgora();
   const rp = (await pool.query("SELECT * FROM pedidos WHERE id = 'RP-900'")).rows[0];
   assert.equal(rp.setor, "mont");
-  assert.equal(rp.cliente, "Remessa de produção");
+  assert.equal(rp.cliente, "MONTADOR A", "v125: o cliente da remessa é o montador (parceiro da nota)");
   assert.deepEqual((await pool.query("SELECT produto, qtd FROM itens_pedido WHERE pedido_id = 'RP-900'")).rows.map((i) => [i.produto, Number(i.qtd)]),
     [[picking.produto, 5]]);
   await pool.query("UPDATE pedidos SET status = 'andamento' WHERE id = 'RP-900'");
@@ -152,7 +152,7 @@ test("remessa de produção: as notas 1224 da mesma 1231 viram um pedido; depois
 });
 
 test("OP avulsa (1224 sem remessa): documento único, nunca junta com outra", async () => {
-  sk.remessas.push(cab(1013, { top: 1224, op: 7, remessa: null }), cab(1014, { top: 1224, op: 8, remessa: null }));
+  sk.remessas.push(cab(1013, { top: 1224, op: 7, remessa: null, parceiroNome: "" }), cab(1014, { top: 1224, op: 8, remessa: null, parceiroNome: "" }));
   sk.itens.push(
     { nunota: 1013, sequencia: 1, produto: picking.produto, qtd: 2, grupo: 5000000, uso: "R" },
     { nunota: 1014, sequencia: 1, produto: picking.produto, qtd: 5, grupo: 5000000, uso: "R" },
@@ -162,6 +162,16 @@ test("OP avulsa (1224 sem remessa): documento único, nunca junta com outra", as
   assert.deepEqual(avulsas.map((p) => [p.id, p.cliente, p.top, p.nunota]),
     [["RP-1013", "Produção avulsa", 1224, 1013], ["RP-1014", "Produção avulsa", 1224, 1014]]);
   assert.equal(Number((await pool.query("SELECT qtd FROM itens_pedido WHERE pedido_id = 'RP-1013'")).rows[0].qtd), 2, "não somou com a outra avulsa");
+});
+
+test("v125: a remessa que entrou sem o montador ganha o nome do parceiro no ciclo seguinte", async () => {
+  await pool.query("UPDATE pedidos SET cliente = 'Remessa de produção' WHERE id = 'RP-900'");
+  fonte.parceirosDasNotas = async (ns) => ns.map((n) => ({ nunota: n, nome: n === 900 ? "MONTADOR A" : "" }));
+  try {
+    await integradorAgora();
+    assert.equal((await pool.query("SELECT cliente FROM pedidos WHERE id = 'RP-900'")).rows[0].cliente, "MONTADOR A");
+    assert.equal((await pool.query("SELECT cliente FROM pedidos WHERE id = 'RP-1013'")).rows[0].cliente, "Produção avulsa", "sem nome no Sankhya, fica como estava");
+  } finally { delete fonte.parceirosDasNotas; }
 });
 
 test("notas de compra e de produção; a compra que já tinha data na ligação fica de fora", async () => {

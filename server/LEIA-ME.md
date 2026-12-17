@@ -988,6 +988,16 @@ SQL em `src/consultas/relatorios.js`; rotas em `src/rotas-api/relatorios.js` (to
 - Horas de Fortaleza (`America/Fortaleza`). No prazo = saiu (romaneio fechado ou retirado) até a data de embarque
   prevista (`embarqueDoPedido`: regra da rota, feriados, data definida no Acompanhamento); retirada não entra no prazo.
 
+## Montador e item sem picking (v125)
+
+- **Montador:** `fonte.remessas` traz o `NOMEPARC` do parceiro da nota 1224 (o mesmo da remessa 1231), e a remessa entra
+  com ele em `pedidos.cliente`. As que entraram antes ficaram com "Remessa de produção"/"Produção avulsa": o ciclo da
+  integração (`completarMontadores`, em `integracao/importar.js`) busca o parceiro delas por `fonte.parceirosDasNotas`
+  enquanto houver alguma assim.
+- **Item SEM PICKING:** `src/consultas/sem-picking.js` (`enderecarItensSemPicking`). Roda ao associar um produto a um
+  endereço (`associar`, em `consultas/cadastro.js`, devolve `itensEnderecados`) e a cada ciclo da integração. Só item
+  pendente, em pedido `pendente` ou em `andamento` fora de lote. Mesma regra da chegada (`enderecoDeSeparacao`).
+
 ## Acompanhamento (v122)
 
 Aprovado em 17/12/2026. A demonstração (gestao.js, `renderRota`/`statusOf`) é a especificação. Regra pura em
