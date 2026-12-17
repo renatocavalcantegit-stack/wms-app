@@ -3,6 +3,7 @@
 // ciclo e na ordem; aqui só se PEDE a gravação, na mesma transação da mudança no WMS (se ela desfizer, o pedido some junto).
 //
 //   situação de cada etapa (AD_DOTEO_SITUACAO): SEPARANDO, SEPARADO, CONFERIND, CONFERIDO, CANCELADO, EMBARQUE, EMBARCADO
+//   (v120: no pedido e, depois de faturado, também na nota de venda; na 1229, só no pedido)
 //   conferência finalizada: QTDVOL + o bloco [WMS] VOLUMES na observação (Expedição) e o corte de cada linha (QTDCONFERIDA)
 //   volumes corrigidos: QTDVOL + o bloco [WMS] de novo
 //
@@ -20,15 +21,23 @@ export async function pedirEscrita(conexao, nunota, campos, { tipo = "cabecalho"
 }
 
 // o pedido do Sankhya de cada pedido do WMS (a parte sem número usa o do pedido original) e a última situação
-// que o WMS já pediu para ele (a última AD_DOTEO_SITUACAO na fila, inclusive a da importação, AGSEP/AGCONF)
+// que o WMS já pediu para ele (a última AD_DOTEO_SITUACAO na fila, inclusive a da importação, AGSEP/AGCONF).
+// v120 (decisão de 17/12/2026): depois de faturado, a NOTA de venda também recebe a situação (ela nasce com uma cópia
+// da do pedido e não acompanhava as mudanças: EMBARQUE, EMBARCADO). Na 1229 (financeiro no pedido) só o pedido: as
+// notas 1230 são várias, saem ao longo de dias, e a Ordem de carga também vai só no pedido.
 async function documentos(conexao, ids) {
   return (await conexao.query(
     `SELECT d.nunota,
             (SELECT e.campos->>'AD_DOTEO_SITUACAO' FROM integracao_escritas e
               WHERE e.nunota = d.nunota AND e.campos ? 'AD_DOTEO_SITUACAO' ORDER BY e.id DESC LIMIT 1) AS ultima
-       FROM (SELECT DISTINCT coalesce(p.nunota, o.nunota) AS nunota
-               FROM pedidos p LEFT JOIN pedidos o ON o.id = p.pedido_pai WHERE p.id = ANY($1)) d
-      WHERE d.nunota IS NOT NULL`, [ids])).rows;
+       FROM (SELECT coalesce(p.nunota, o.nunota) AS nunota
+               FROM pedidos p LEFT JOIN pedidos o ON o.id = p.pedido_pai WHERE p.id = ANY($1)
+             UNION
+             SELECT coalesce(p.nota_nunota, o.nota_nunota)
+               FROM pedidos p LEFT JOIN pedidos o ON o.id = p.pedido_pai
+              WHERE p.id = ANY($1) AND NOT coalesce(p.financeiro_no_pedido, o.financeiro_no_pedido, false)) d
+      WHERE d.nunota IS NOT NULL
+      ORDER BY d.nunota`, [ids])).rows;
 }
 
 // A etapa do pedido no Sankhya. Não repete a mesma situação (ex.: a 2ª parte começando a separação).

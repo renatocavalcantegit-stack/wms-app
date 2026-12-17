@@ -941,6 +941,10 @@ quem grava é o integrador (`gravarEscritas` em `src/integracao/importar.js`). M
   | o romaneio começa a carregar | EMBARQUE |
   | romaneio fechado | EMBARCADO |
 
+- **v120: a situação também na nota.** Depois de faturado, cada situação nova vai para o pedido **e para a nota de
+  venda** (`pedidos.nota_nunota`): a nota nasce com uma cópia da situação do pedido e não acompanhava EMBARQUE/EMBARCADO.
+  Na **1229** (`financeiro_no_pedido`) só o pedido: as notas 1230 são várias (2 a 24 por pedido em 90 dias) e saem ao
+  longo de dias. Decisão do user em 17/12/2026.
 - **Volumes** (Expedição, ao finalizar e ao corrigir): `QTDVOL` e o bloco `[WMS] VOLUMES: ...` na `OBSERVACAO`. Na hora de
   gravar, o integrador lê a observação atual e troca só a linha que começa com `[WMS] VOLUMES:`: o texto do vendedor fica.
 - **Corte** (ao finalizar a conferência): o que foi pedido menos o que foi conferido, por produto, distribuído pelas

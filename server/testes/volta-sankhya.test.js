@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { prepararBancoDeTeste } from "./banco-de-teste.js";
 import { criarServidor } from "../src/servidor.js";
 import { ciclo } from "../src/integracao/importar.js";
-import { avisarCorte } from "../src/consultas/volta-sankhya.js";
+import { avisarCorte, avisarSituacao } from "../src/consultas/volta-sankhya.js";
 import { obsErp } from "../../compartilhado/regras/volumes.js";
 import { USERS } from "../../js/sessao.js";
 
@@ -126,6 +126,18 @@ test("o integrador grava na ordem de cada documento e troca só o bloco [WMS] da
   await pool.query("UPDATE integracao_escritas SET tentada_em = NULL WHERE nunota = 310427");
   await ciclo(pool, fonte);
   assert.deepEqual(sk.gravacoes.filter((g) => g.nunota === 310427).map((g) => g.AD_DOTEO_SITUACAO), ["SEPARANDO", "SEPARADO"]);
+});
+
+test("v120: depois de faturado, a situação vai também para a nota; na 1229 (financeiro no pedido), só no pedido", async () => {
+  await pool.query("UPDATE pedidos SET nota_nunota = 410425, nota_numero = 238001, faturado_em = now(), financeiro_no_pedido = false WHERE id = 'PV-10425'");
+  await pool.query("UPDATE pedidos SET nota_nunota = 410424, nota_numero = 238002, faturado_em = now(), financeiro_no_pedido = true WHERE id = 'PV-10424'");
+  await avisarSituacao(pool, ["PV-10425", "PV-10424"], "EMBARQUE");
+  await avisarSituacao(pool, "PV-10425", "EMBARQUE"); // não repete
+  await avisarSituacao(pool, "PV-10425", "EMBARCADO");
+  assert.deepEqual((await situacoes(310425)).slice(-2), ["EMBARQUE", "EMBARCADO"]);
+  assert.deepEqual(await situacoes(410425), ["EMBARQUE", "EMBARCADO"]);
+  assert.equal((await situacoes(310424)).at(-1), "EMBARQUE");
+  assert.deepEqual(await fila(410424), [], "as notas 1230 não recebem a situação");
 });
 
 test("cancelado pelo gestor: CANCELADO; com a chave desligada, nada entra na fila", async () => {
