@@ -22,6 +22,7 @@ import { rotasDaEquipe } from "./rotas-api/equipe.js";
 import { rotasDoEmbarque } from "./rotas-api/embarque.js";
 import { rotasDoFaturamento } from "./rotas-api/faturamento.js";
 import { rotasDasRotas } from "./rotas-api/rotas.js";
+import { rotasDosRelatorios } from "./rotas-api/relatorios.js";
 import { rotasDoAcompanhamento } from "./rotas-api/acompanhamento.js";
 import { rotasDasTelas } from "./telas.js";
 
@@ -73,6 +74,7 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
   rotasDoFaturamento(app, contexto); // v110: liberação para faturamento
   rotasDasRotas(app, contexto); // v111: rotas do Sankhya, configuradas no WMS
   rotasDoAcompanhamento(app, contexto); // v122: o Acompanhamento da Expedição
+  rotasDosRelatorios(app, contexto); // v123: relatórios e o painel Hoje do Gestor Logístico
   rotasDasTelas(app); // por último: o que não for /api/... é tela
 
   // ao desligar o servidor, fecha ANTES as conexões de tempo real: elas não terminam sozinhas

@@ -20,8 +20,9 @@ export const USERS = [
   { login: "estoquista", nome: "Usuário Estoquista", perfil: "estq", pin: "6666" },
   { login: "gestorestoque", nome: "Gestor de Estoque", perfil: "gest", pin: "7777" },
   { login: "retiradas", nome: "Usuário de Retiradas", perfil: "ret", pin: "9090" }, // v104: só os pedidos aguardando
+  { login: "gestorlogistico", nome: "Gestor Logístico", perfil: "glog", pin: "7171" }, // v123: só vê (Hoje e Relatórios, só com o servidor)
 ];
-export const PERFIS = { sep: "Separação", conf: "Conferência", emb: "Embarque", coord: "Gestão de Expedição", coordmont: "Gestão de Montagem", estq: "Estoque", gest: "Gestão de Estoque", ret: "Retiradas" };
+export const PERFIS = { sep: "Separação", conf: "Conferência", emb: "Embarque", coord: "Gestão de Expedição", coordmont: "Gestão de Montagem", estq: "Estoque", gest: "Gestão de Estoque", ret: "Retiradas", glog: "Gestor Logístico" };
 // setor onde o separador / conferente está atuando (escolhido no login, trocado pelo perfil)
 export const SETORES = { exp: "Expedição", mont: "Montagem" };
 export const temSetor = (perfil) => perfil === "sep" || perfil === "conf";
@@ -114,7 +115,7 @@ export const setSetor = (setor) => {
 };
 // página de cada perfil
 export const homeUrl = (perfil) =>
-  ({ conf: "conferencia.html", coord: "gestao.html", ret: "gestao.html", coordmont: "montagem.html", estq: "estoque.html", gest: "gestao-estoque.html" }[perfil] || "./");
+  ({ conf: "conferencia.html", coord: "gestao.html", ret: "gestao.html", coordmont: "montagem.html", estq: "estoque.html", gest: "gestao-estoque.html", glog: "painel.html" }[perfil] || "./");
 // v96: página desta sessão: quem separa vai para o coletor, quem confere para o posto (seja qual for o perfil)
 export const homeDaSessao = (s) => {
   const op = operacaoDaSessao(s);

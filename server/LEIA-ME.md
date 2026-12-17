@@ -970,6 +970,24 @@ quem grava é o integrador (`gravarEscritas` em `src/integracao/importar.js`). M
   de gravar duas vezes. Demora ("tempo esgotado", 30 s) também não repete.
 - Caiu de novo: a mensagem leva a causa técnica (ex.: `sem conexão: UND_ERR_SOCKET`). Teste: `testes/cliente-sankhya.test.js`.
 
+## Relatórios do Gestor Logístico (v123)
+
+Aprovado em 17/12/2026. Perfil `glog` (Gestor Logístico): só vê. Tela `painel.html` / `painel.js`; tabelas e contas em
+`compartilhado/regras/relatorios.js`; Excel em `js/excel.js` (zip sem compressão + XML do .xlsx, sem biblioteca);
+SQL em `src/consultas/relatorios.js`; rotas em `src/rotas-api/relatorios.js` (todas GET, só `glog`). Sem migração.
+
+- `GET /api/painel/hoje`: indicadores do dia, um cartão por setor e a produtividade do dia de todos os setores.
+- `GET /api/relatorios/setores` e `GET /api/relatorios/produtividade?setor=&de=&ate=` (até 92 dias): por pessoa
+  (SKUs, unidades, pedidos/notas/romaneios, tempo médio, SKUs por hora) e SKUs por hora da equipe.
+- `GET /api/relatorios/indicadores?de=&ate=`: por dia (chegaram, embarcados, retirados, no prazo, ciclo, itens com
+  corte, conferidos, divergentes), por rota e ocorrências por motivo.
+- SKU = a linha feita, não a unidade. De onde vem: separação = ações `separacao.item` com status ok (hora do coletor);
+  conferência = 1ª `conferencia.contagem` de cada produto; embarque = `romaneio_leituras`; recebimento = `recebimentos`;
+  armazenagem/transferência/abastecimento = `movimentos` do tipo. Tempo médio: início→fim do pedido (separação,
+  conferência), do romaneio (embarque); nos outros, do 1º ao último SKU de cada nota/volume/tarefa.
+- Horas de Fortaleza (`America/Fortaleza`). No prazo = saiu (romaneio fechado ou retirado) até a data de embarque
+  prevista (`embarqueDoPedido`: regra da rota, feriados, data definida no Acompanhamento); retirada não entra no prazo.
+
 ## Acompanhamento (v122)
 
 Aprovado em 17/12/2026. A demonstração (gestao.js, `renderRota`/`statusOf`) é a especificação. Regra pura em

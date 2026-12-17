@@ -1,0 +1,52 @@
+/* ===== v123: Painel do Gestor Logístico (painel.html) — prefixo pl- (só nesta tela) ===== */
+.pl .ge-main { gap: 14px; }
+.pl-barra-topo, .pl-filtros { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.pl-barra-topo h2 { margin: 0; font-family: Montserrat, Inter, sans-serif; font-weight: 800; font-size: 20px; }
+.pl-barra-topo { align-items: baseline; }
+.pl-sub { color: var(--ink-3); font-size: 12.5px; }
+.pl-sub em { color: var(--red); font-style: normal; }
+.pl-acoes { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.pl-campo { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.pl-campo small { color: var(--ink-3); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
+.pl-campo input, .pl-campo select { height: 38px; border: 1px solid var(--line-field); border-radius: 10px; background: var(--bg); padding: 0 10px; font: inherit; color: var(--ink); }
+.pl-busca input { width: 200px; }
+.pl-atalhos { display: flex; gap: 6px; flex-wrap: wrap; }
+.pl-atalhos .btn { height: 38px; padding: 0 12px; font-size: 13px; }
+
+.pl-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.pl-kpi { background: var(--paper); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.pl-kpi small { color: var(--ink-2); font-size: 12.5px; }
+.pl-kpi b { font-size: 26px; font-weight: 700; font-family: Montserrat, Inter, sans-serif; }
+.pl-kpi span { color: var(--ink-3); font-size: 12px; }
+.pl-kpi.ok b { color: var(--ok); }
+.pl-kpi.mal b { color: var(--red); }
+
+.pl-cartao { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; min-width: 0; }
+.pl-cartao > header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.pl-cartao h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.pl-cartao > header .pl-xls { margin-left: auto; }
+.pl-duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; }
+.pl-vazio { margin: 6px 0; color: var(--ink-3); font-size: 14px; }
+
+.pl-xls { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid #B7DFC4; border-radius: 8px; background: #EEF8F1; color: #1D6F3B; font: 600 12.5px Inter, sans-serif; cursor: pointer; }
+.pl-xls svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pl-xls:hover { background: #DFF2E6; }
+
+.pl-tab-rolar { max-height: 460px; overflow: auto; border-radius: 10px; }
+.pl-tabela { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pl-tabela th { position: sticky; top: 0; background: var(--ink); color: #fff; font-weight: 600; font-size: 12px; padding: 9px 10px; text-align: left; white-space: nowrap; }
+.pl-tabela td { padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.pl-tabela tbody tr:nth-child(even) td { background: var(--bg); }
+.pl-tabela .r { text-align: right; font-variant-numeric: tabular-nums; }
+
+.pl-barras { display: flex; align-items: flex-end; gap: 8px; height: 220px; padding: 18px 4px 0; overflow-x: auto; }
+.pl-barra { flex: 1 0 34px; max-width: 80px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.pl-barra b { font-size: 11px; color: var(--ink-2); font-weight: 600; }
+.pl-barra i { width: 100%; background: var(--cor); border-radius: 4px 4px 0 0; }
+.pl-barra span { font-size: 11px; color: var(--ink-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 14px; }
+
+.pl-setores { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.pl-setor { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.pl-setor h4 { margin: 0 0 6px; font-size: 13.5px; }
+.pl-setor p { margin: 2px 0; font-size: 13px; color: var(--ink-2); }
+.pl-setor p b { color: var(--ink); font-size: 15px; }

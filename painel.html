@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12161F">
+  <title>Doteo WMS · Gestor Logístico</title>
+  <script>
+    try { var s = JSON.parse(localStorage.getItem("wms-bb-session")); if (!s || s.perfil !== "glog") location.replace("./"); }
+    catch (e) { location.replace("./"); }
+  </script>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=123">
+  <link rel="stylesheet" href="gestao.css?v=123">
+  <link rel="stylesheet" href="gestao-estoque.css?v=123">
+  <link rel="stylesheet" href="painel.css?v=123">
+</head>
+<body class="ge pl">
+
+  <!-- v123: o painel do Gestor Logístico. Só vê: Hoje (ao vivo) e os relatórios (Produtividade e Indicadores) -->
+  <header class="gx-top">
+    <span class="gx-logo"><img src="assets/logo-doteo.svg" alt="doteo."><small>Beach Bike Atacado</small></span>
+    <span class="gx-mod">Gestor Logístico</span>
+    <nav class="gx-tabs" id="tabs">
+      <button class="gx-tab" data-aba="hoje">
+        <svg viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg>
+        Hoje
+      </button>
+      <button class="gx-tab" data-aba="produtividade">
+        <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+        Produtividade
+      </button>
+      <button class="gx-tab" data-aba="indicadores">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+        Indicadores
+      </button>
+    </nav>
+    <div class="gx-tools">
+      <button id="userBtn" class="gx-user">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+        <span id="userName"></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="tela" class="ge-main"></main>
+
+  <div id="mScrim" class="gx-scrim top" hidden></div>
+  <div id="modal" class="gx-modal" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="painel.js?v=123"></script>
+</body>
+</html>
