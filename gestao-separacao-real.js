@@ -447,7 +447,7 @@ function htmlDoPedido(p) {
     : { txt: `Aguardando designar separador${semRota(p) ? " · sem rota" : ""}`, cls: "wait" };
   const r = rotaPeloId(p.rota);
   const travada = p.status !== "pendente" || !!p.lote || !!p.pedido_pai;
-  const emb = embarqueParaMostrar({ rota: p.rota, aguardando: p.aguardando, chegada: doServidor(p.chegada) }, Date.now());
+  const emb = embarqueParaMostrar({ rota: p.rota, aguardando: p.aguardando, chegada: doServidor(p.chegada), embarqueDefinido: p.embarque_definido }, Date.now());
   const grade = MONT() ? `
       <div class="dr-f"><small>Tipo de operação</small><b>${p.top === 1224 ? "Produção avulsa" : "Remessa de produção"}</b><span>${p.top === 1224 ? `nota 1224 nº ${p.nunota}, sem remessa` : p.nunota ? `Remessa ${p.nunota} no Sankhya` : "Pedido do Sankhya"} · não entra na expedição</span></div>
       <div class="dr-f"><small>Chegou</small><b>${hora(p.chegada)}</b><span>${ha(p.chegada)}${p.prioridade === "alta" ? " · prioridade" : ""}</span></div>` : `

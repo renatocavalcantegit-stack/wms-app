@@ -46,8 +46,12 @@ export async function buscarPedido(pool, id) {
       ORDER BY i.sequencia`,
     [id],
   );
-  return { ...pedido, itens: itens.rows, ciencias };
+  return { ...pedido, embarque_definido: dataDoBanco(pedido.embarque_definido), itens: itens.rows, ciencias };
 }
+
+// v122: a coluna date chega como Date à meia-noite local; a tela espera "AAAA-MM-DD"
+const dataDoBanco = (d) => (d instanceof Date
+  ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : d ?? null);
 
 // O passo do item da vez (v63): grava em que item e em que passo o separador está, para a Gestão.
 // Só vale no pedido que está em separação com quem mandou (o resto é ignorado, sem erro).

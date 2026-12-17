@@ -24,6 +24,9 @@ import { acertarAcrescimos, acertarFilas } from "../consultas/faturamento.js";
 import { observacaoComBloco } from "../../../compartilhado/regras/integracao.js";
 
 const ESCRITAS_POR_CICLO = 20;
+// v122: texto do Sankhya sem espaços sobrando; vazio vira null
+const limpoOuNulo = (v) => String(v ?? "").replace(/\s+/g, " ").trim() || null;
+
 export const MAXIMO_DE_TENTATIVAS = 50;
 const PEDIDOS_CONFERIDOS_POR_CICLO = 500;
 
@@ -317,12 +320,12 @@ async function trazerPedidos(pool, fonte, marco, resumo) {
       const rota = p.aguardando ? null : rotaDoCliente(cli, await listarRotas(c)); // v111: pelo código da rota do Sankhya
       await c.query(
         `INSERT INTO pedidos (id, setor, cliente, cidade, prioridade, chegada, status, rota, aguardando, observacao_pedido,
-                              nunota, top, dtmov, dtneg, cliente_codigo, endereco_cliente, vendedor, rota_sankhya, acrescimo_de, importado_em)
-         VALUES ($1, 'exp', $2, $3, 'normal', now(), 'pendente', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())`,
+                              nunota, top, dtmov, dtneg, cliente_codigo, endereco_cliente, vendedor, rota_sankhya, acrescimo_de, importado_em, bairro_cliente)
+         VALUES ($1, 'exp', $2, $3, 'normal', now(), 'pendente', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), $16)`,
         [id, cli.nome || p.parceiroNome || `Parceiro ${p.parceiro}`, cidadeDoCliente(cli.cidade, cli.uf),
           rota, !!p.aguardando, p.observacao || null,
           p.nunota, p.top, p.dtmov, p.dtneg, p.parceiro, enderecoDoCliente(cli), p.vendedor || null, cli.rota || null,
-          p.acrescimo && p.original ? idDoPedido(p.original) : null],
+          p.acrescimo && p.original ? idDoPedido(p.original) : null, limpoOuNulo(cli.bairro)], // v122: o bairro à parte
       );
       await gravarItens(c, id, await montarItens(c, suas));
       await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, $2, $3, $4, $5)",

@@ -51,6 +51,11 @@ export const ligarDistribuicao = (sessao, quadro, ligada, buscar) =>
   chamar(sessao, "api/quadro/distribuicao", { metodo: "PUT", corpo: { setor: "exp", quadro, ligada } }, buscar);
 
 // ---------- Faturamento (v110) ----------
+// v122: o Acompanhamento (a etapa de cada pedido da Expedição) e a data de embarque que o coordenador define
+// (data "AAAA-MM-DD"; null = volta para a regra da rota)
+export const buscarAcompanhamento = (sessao, buscar) => chamar(sessao, "api/acompanhamento", {}, buscar);
+export const definirDataDeEmbarque = (sessao, pedido, data, buscar) =>
+  chamar(sessao, `api/acompanhamento/${encodeURIComponent(pedido)}/embarque`, { corpo: { data } }, buscar);
 export const buscarQuadroDoFaturamento = (sessao, buscar) => chamar(sessao, "api/faturamento/quadro", {}, buscar);
 // pedidos = os que se movem (o acréscimo vai junto do original) · faturista = código no Sankhya (null = volta para a caixa)
 // ordem = a coluna de destino depois de soltar

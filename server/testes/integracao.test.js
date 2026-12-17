@@ -100,6 +100,7 @@ test("ligar guarda o marco; pedido: kit sai, produto novo nasce, endereço padr�
   assert.equal(p.cliente, "CLIENTE TESTE");
   assert.equal(p.cidade, "FORTALEZA · CE");
   assert.equal(p.endereco_cliente, "RUA DAS FLORES, 10 · CENTRO · CEP 60000-000");
+  assert.equal(p.bairro_cliente, "CENTRO"); // v122: o bairro à parte, para o Acompanhamento
   assert.equal(p.rota, "centro");
   assert.equal(p.observacao_pedido, "entregar cedo");
   assert.equal(p.vendedor, "GILVAN");

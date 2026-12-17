@@ -70,3 +70,13 @@ test("v114: o embarque na gaveta: data pela rota, fora do horário, rota sem con
   assert.equal(embarqueParaMostrar({ rota: null, chegada: as(8, 0) }, as(9, 0)).detalhe, "Defina a rota");
   assert.equal(embarqueParaMostrar({ rota: "centro", aguardando: true, chegada: as(8, 0) }, as(9, 0)).titulo, "—");
 });
+
+test("v122: a data definida pelo coordenador vence a regra da rota (e tira o Fora do horário)", () => {
+  const p = { rota: "centro", chegada: em("09:30"), embarqueDefinido: "2026-12-16" };
+  assert.deepEqual(embarqueDoPedido(p), { data: "2026-12-16", fora: false, definido: true });
+  assert.equal(foraDoHorario(p, agora), false);
+  assert.equal(embarcaHoje(p, agora), true);
+  assert.equal(embarqueDoPedido({ rota: "centro", chegada: em("08:00"), embarque_definido: "2026-12-18" }).data, "2026-12-18");
+  assert.equal(embarqueDoPedido({ rota: "centro", aguardando: true, embarqueDefinido: "2026-12-18" }), null);
+  assert.match(embarqueParaMostrar({ rota: "centro", chegada: em("09:30"), embarqueDefinido: "2026-12-17" }, agora).detalhe, /definida pelo coordenador/);
+});

@@ -970,6 +970,23 @@ quem grava é o integrador (`gravarEscritas` em `src/integracao/importar.js`). M
   de gravar duas vezes. Demora ("tempo esgotado", 30 s) também não repete.
 - Caiu de novo: a mensagem leva a causa técnica (ex.: `sem conexão: UND_ERR_SOCKET`). Teste: `testes/cliente-sankhya.test.js`.
 
+## Acompanhamento (v122)
+
+Aprovado em 17/12/2026. A demonstração (gestao.js, `renderRota`/`statusOf`) é a especificação. Regra pura em
+`compartilhado/regras/acompanhamento.js` (situação do pedido, abas, filtros, ordem, validação da data); SQL em
+`src/consultas/acompanhamento.js`; rotas em `src/rotas-api/acompanhamento.js`; tela em `gestao-acompanhamento-real.js`.
+Migração `034`.
+
+- `GET /api/acompanhamento` (só `coord`): os pedidos da Expedição (sem as partes soltas) em andamento e os que saíram
+  **hoje** (romaneio fechado hoje, retirado hoje, cancelado hoje), com separação (e partes), conferência, liberação
+  para faturamento, nota, romaneio e a data definida.
+- `POST /api/acompanhamento/:pedido/embarque` `{ data: "AAAA-MM-DD" | null }`: a data de embarque que o coordenador
+  define (de hoje em diante; com rota; não aguardando; não embarcado nem cancelado). Grava `pedidos.embarque_definido`,
+  `_por` e `_em` (e nas partes de um dividido). `null` volta para a regra da rota. Fica só no WMS.
+- A regra `embarqueDoPedido` (`compartilhado/regras/filtros-da-caixa.js`) usa a data definida antes do horário de
+  corte: os filtros Fora do horário/Hoje e a etiqueta de embarque da Separação, Conferência e Faturamento seguem a data.
+- `pedidos.bairro_cliente`: gravado pela importação. Pedidos que já estavam no banco ficam sem; a tela mostra o endereço.
+
 ## Romaneio do embarque (v105)
 
 Aprovado em 14/12/2026 (entrega 4 do plano do romaneio). A demonstração (v104) é a especificação. Regras puras em

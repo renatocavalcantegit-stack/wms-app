@@ -26,6 +26,7 @@ async function pedidosDoQuadro(conexao, { travar = false } = {}) {
        SELECT coalesce(p.acrescimo_de, p.id) AS grupo FROM pedidos p JOIN conferencias c ON c.pedido = p.id
         WHERE p.setor = 'exp' AND p.pedido_pai IS NULL AND p.cancelado IS NULL AND p.nota_nunota IS NULL AND ${CONFERIDO})
      SELECT p.id, p.nunota, p.cliente, p.cidade, p.rota, p.aguardando, p.chegada, p.prioridade, p.acrescimo_de AS "acrescimoDe",
+            to_char(p.embarque_definido, 'YYYY-MM-DD') AS "embarqueDefinido", -- v122
             (${CONFERIDO}) IS TRUE AS conferido, c.status AS conferencia, coalesce(c.volumes, 0) AS volumes, c.fim AS "conferidoEm",
             coalesce(u.nome, c.conferente) AS "conferenteNome",
             p.fat_faturista AS faturista, p.fat_ordem AS ordem, p.fat_liberado_em AS "liberadoEm", l.nome AS "liberadoPor"

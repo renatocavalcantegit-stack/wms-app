@@ -16,7 +16,7 @@ async function montar(pool, conferencias) {
   if (!conferencias.length) return [];
   const ids = conferencias.map((c) => c.pedido);
   const pedidos = (await pool.query(
-    `SELECT p.*, coalesce(u.nome, p.separador) AS separador_nome
+    `SELECT p.*, coalesce(u.nome, p.separador) AS separador_nome, to_char(p.embarque_definido, 'YYYY-MM-DD') AS embarque_definido_txt
        FROM pedidos p LEFT JOIN usuarios u ON u.login = p.separador
       WHERE (p.id = ANY($1) AND p.pedido_pai IS NULL) OR p.pedido_pai = ANY($1)
       ORDER BY p.parte_numero NULLS FIRST, p.id`,
@@ -49,6 +49,7 @@ async function montar(pool, conferencias) {
       ...c,
       cliente: base.cliente, cidade: base.cidade, prioridade: base.prioridade, chegada: base.chegada,
       rota: base.rota ?? null, aguardando: !!base.aguardando,
+      embarque_definido: base.embarque_definido_txt ?? null, // v122: a data definida pelo coordenador (Acompanhamento)
       // v76: a observação do vendedor (cada parte leva o texto do pedido original) e quem já leu
       observacao_pedido: base.observacao_pedido ?? null, observacao_para: base.observacao_para ?? null,
       ciencias: ciencias.get(c.pedido) || [],

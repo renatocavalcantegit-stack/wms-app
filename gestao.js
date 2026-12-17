@@ -14,6 +14,7 @@ import { telaAoVivo, ligarAoVivo } from "./gestao-ao-vivo.js";
 import { ligarQuadroReal, desenhar as desenharQuadroReal, resumoDoQuadroReal, textoDaBusca, distribuicaoReal, alternarDistribuicaoReal } from "./gestao-separacao-real.js";
 import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDaConferenciaReal, textoDaBuscaDaConferencia,
   distribuicaoReal as distribuicaoDaConferenciaReal, alternarDistribuicaoReal as alternarDistribuicaoDaConferenciaReal } from "./gestao-conferencia-real.js";
+import { ligarAcompanhamento, desenhar as desenharAcompanhamentoReal, resumoDoAcompanhamento, textoDaBuscaDoAcompanhamento } from "./gestao-acompanhamento-real.js";
 import { ligarQuadroDoFaturamento, desenhar as desenharFaturamentoReal, resumoDoFaturamentoReal, textoDaBuscaDoFaturamento, liberarAutomaticamente } from "./gestao-faturamento-real.js";
 import { ligarQuadroDoEmbarque, desenhar as desenharEmbarqueReal, resumoDoEmbarqueReal, textoDaBuscaDoEmbarque, ligarRetiradas, desenharRetiradas, resumoDasRetiradas } from "./gestao-embarque-real.js";
 import { abrirDispositivos } from "./gestao-dispositivos.js";
@@ -519,14 +520,16 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   // Fase 2 (v67): com o servidor, a aba Conferência também é o quadro de verdade (gestao-conferencia-real.js)
   // v105: com o servidor, a aba Embarque (romaneios) e a tela de Retiradas também são de verdade (gestao-embarque-real.js)
   // v110: e a aba Faturamento (gestao-faturamento-real.js)
-  let quadroReal = false, conferenciaReal = false, embarqueReal = false, retiradasReal = false, faturamentoReal = false;
+  // v122: e a aba Acompanhamento (gestao-acompanhamento-real.js)
+  let quadroReal = false, conferenciaReal = false, embarqueReal = false, retiradasReal = false, faturamentoReal = false, acompanhamentoReal = false;
   const realSep = () => quadroReal && board === "sep";
   const realConf = () => conferenciaReal && board === "conf";
   const realFat = () => faturamentoReal && board === "lib";
   const realEmb = () => embarqueReal && board === "emb";
   const realRet = () => retiradasReal && RET;
+  const realAc = () => acompanhamentoReal && board === "rota" && !RET;
   // a aba aberta é um quadro do servidor (os eventos e o desenho da simulação ficam de fora)
-  const real = () => realSep() || realConf() || realFat() || realEmb() || realRet();
+  const real = () => realSep() || realConf() || realFat() || realEmb() || realRet() || realAc();
   let flashId = null; // id ou lista de ids destacados no próximo render
   const intelOn = (k) => !MONT && !!db.intel?.[k]; // distribuição inteligente ligada neste quadro?
   // v112: o mesmo botão, para os quadros do servidor (dist = { ligada, porNome, em } ou null na Montagem)
@@ -855,6 +858,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (realFat()) { desenharFaturamentoReal(); applySearch(); return; }
     if (realEmb()) { desenharEmbarqueReal(); applySearch(); return; }
     if (realRet()) { desenharRetiradas(); applySearch(); return; }
+    if (realAc()) { desenharAcompanhamentoReal(); renderTop(); applySearch(); return; }
     [...sel].forEach((id) => { if (!db[SELB].inbox.includes(id)) sel.delete(id); });
     [...selSep].forEach((id) => { if (!db.sep.inbox.includes(id)) selSep.delete(id); });
     const b = $("#board");
@@ -885,7 +889,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (MONT) return renderTopMont();
     $("#tbLib").textContent = faturamentoReal ? resumoDoFaturamentoReal().caixa : db.lib.inbox.length;
     $("#tbEmb").textContent = embarqueReal ? resumoDoEmbarqueReal().semOperador : db.emb.inbox.length;
-    const fora = reais().filter(foraPend).length;
+    const fora = acompanhamentoReal ? resumoDoAcompanhamento().foraTotal : reais().filter(foraPend).length;
     $("#tbRota").textContent = fora; $("#tbRota").hidden = !fora;
 
     const td = hoje();
@@ -895,6 +899,12 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (realRet()) {
       const q = resumoDasRetiradas();
       k = kp(q.total, "pedidos") + kp(q.aguardando, "aguardando retirada") + kp(q.retirados, "retirados hoje", "green");
+    } else if (realAc()) {
+      const q = resumoDoAcompanhamento();
+      k = q.aba === "aguardando"
+        ? kp(q.pedidos, "pedidos") + kp(q.aguardandoRetirada, "aguardando retirada") + kp(q.retirados, "retirados", "green")
+        : kp(q.pedidos, "pedidos") + kp(q.hoje, "a embarcar hoje") + kp(q.fora, "fora do horário", "red") + kp(q.embarcados, "embarcados", "green");
+      a = `<span class="hint show">Clique na etiqueta de embarque para definir a data</span>`;
     } else if (realFat()) {
       const q = resumoDoFaturamentoReal();
       k = kp(q.caixa, "aguardando liberação") + (q.aguardandoAcrescimo ? kp(q.aguardandoAcrescimo, "aguardando acréscimo", "red") : "")
@@ -1336,6 +1346,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const q = query.trim().toLowerCase();
     const hayP = (p) => p.op ? `${p.id} montagem ${nameOf(p.sep.resp)} ${nameOf(p.conf.resp)}` : `${p.id} ${p.cli.cod} ${p.cli.nome} ${p.vendedor} ${p.aguardando ? "aguardando retirada" : rotaOf(p.rota)?.nome || "sem rota"} ${p.cli.cidade} ${p.cli.bairro} ${p.nota || ""} ${p.carga || ""}`;
     if (realRet()) { $$(".ac-row").forEach((el) => el.classList.toggle("q-miss", !!q && !el.textContent.toLowerCase().includes(q))); return; }
+    if (realAc()) { $$(".ac-row").forEach((el) => el.classList.toggle("q-miss", !!q && !textoDaBuscaDoAcompanhamento(el.dataset.id).toLowerCase().includes(q))); return; }
     if (real()) {
       const texto = realConf() ? textoDaBuscaDaConferencia : realFat() ? textoDaBuscaDoFaturamento : realEmb() ? textoDaBuscaDoEmbarque : textoDaBusca;
       $$(".card").forEach((el) => el.classList.toggle("q-miss", !!q && !texto(el.dataset.id).toLowerCase().includes(q))); return;
@@ -2315,6 +2326,11 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   if (!MONT && !RET && sess.perfil === "coord") {
     ligarQuadroDoFaturamento({ sess, container: $("#board"), ativa: () => realFat(), toast, aoMudar: () => { renderTop(); applySearch(); } })
       .then((ligou) => { faturamentoReal = ligou; if (ligou) render(true); });
+  }
+  // v122: o Acompanhamento (a etapa de cada pedido, por rota)
+  if (!MONT && !RET && sess.perfil === "coord") {
+    ligarAcompanhamento({ sess, container: $("#board"), ativa: () => realAc(), toast, aoMudar: () => { renderTop(); if (realAc()) applySearch(); } })
+      .then((ligou) => { acompanhamentoReal = ligou; if (ligou) render(true); });
   }
   if (RET) ligarRetiradas({ sess, container: $("#board"), toast, aoMudar: () => { renderTop(); applySearch(); } })
     .then((ligou) => { retiradasReal = ligou; if (ligou) render(true); });

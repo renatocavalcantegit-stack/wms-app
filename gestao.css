@@ -279,6 +279,7 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 .spill.erp { background: #EEF2FF; color: #4338CA; }
 .spill.ship { background: #E0F2FE; color: #0369A1; }
 .spill.done { background: var(--ink); color: #fff; }
+.spill.cancel { background: #FDECEC; color: var(--red); } /* v122: cancelado no Acompanhamento */
 
 /* popover da data de embarque */
 .gx-pop { position: fixed; z-index: 30; width: 300px; background: var(--card); border-radius: 12px; box-shadow: 0 18px 50px rgba(0,0,0,.22); border: 1px solid var(--line); padding: 12px; display: flex; flex-direction: column; gap: 8px; animation: fade .12s; }

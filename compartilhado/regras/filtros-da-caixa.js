@@ -11,8 +11,13 @@ import { AGUARDANDO } from "./aguardando.js";
 const ms = (t) => (typeof t === "number" ? t : Date.parse(t));
 
 // a data de embarque pela regra da rota (horário de corte): { data, fora } ou null (sem rota ou aguardando)
+// v122: a data DEFINIDA pelo coordenador (Acompanhamento) vence a regra: { data, fora: false, definido: true }.
+// O pedido traz a data como embarqueDefinido ou embarque_definido ("2026-12-18").
+export const dataDefinida = (p) => p?.embarqueDefinido ?? p?.embarque_definido ?? null;
 export function embarqueDoPedido(p) {
-  if (!p || p.aguardando || !rotaPeloId(p.rota) || !Number.isFinite(ms(p.chegada))) return null;
+  if (!p || p.aguardando || !rotaPeloId(p.rota)) return null;
+  if (dataDefinida(p)) return { data: dataDefinida(p), fora: false, definido: true };
+  if (!Number.isFinite(ms(p.chegada))) return null;
   return calcEmbarque(p.rota, ms(p.chegada));
 }
 // chegou depois do corte (até 1 hora depois): só no dia em que chegou; virou o dia, vale a data calculada
@@ -61,11 +66,15 @@ export function filtroRecolhido({ filtro, chips }) {
 }
 
 // v114: o embarque na gaveta do pedido (Separação e Conferência do servidor), pela rota da tela Rotas.
-// Devolve { titulo, detalhe } (titulo "—" quando não há data). p: { rota, aguardando, chegada }.
+// Devolve { titulo, detalhe } (titulo "—" quando não há data). p: { rota, aguardando, chegada, embarqueDefinido }.
 export function embarqueParaMostrar(p, agora) {
   if (p?.aguardando) return { titulo: "—", detalhe: "sem horário de corte e sem embarque" };
   const r = rotaPeloId(p?.rota);
   if (!r) return { titulo: "—", detalhe: "Defina a rota" };
+  if (dataDefinida(p)) {
+    const t = tag(dataDefinida(p), iso(new Date(agora)));
+    return { titulo: `${t.label} · ${t.sub}`, detalhe: "data definida pelo coordenador (Acompanhamento)" };
+  }
   if (!configurada(r)) return { titulo: "—", detalhe: "rota sem horário de corte (menu do usuário › Rotas)" };
   const e = embarqueDoPedido(p);
   if (!e) return { titulo: "—", detalhe: "sem data de chegada" };

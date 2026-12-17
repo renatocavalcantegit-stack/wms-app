@@ -395,7 +395,7 @@ function htmlDoPedido(c) {
       <div class="dr-f"><small>Embarque</small><b>—</b><span>sem horário de corte e sem embarque</span></div>
       <div class="dr-f"><small>Retirada</small><b>—</b><span>não entra em carga · depois do faturamento</span></div>` : `
       <div class="dr-f"><small>Rota</small><b>${esc(r ? r.nome : "—")}</b></div>
-      ${(() => { const e = embarqueParaMostrar({ rota: c.rota, aguardando: c.aguardando, chegada: doServidor(c.chegada) }, Date.now());
+      ${(() => { const e = embarqueParaMostrar({ rota: c.rota, aguardando: c.aguardando, chegada: doServidor(c.chegada), embarqueDefinido: c.embarque_definido }, Date.now());
         return `<div class="dr-f"><small>Embarque</small><b>${esc(e.titulo)}</b><span>${esc(e.detalhe)}</span></div>`; })()}
       <div class="dr-f"><small>Carga</small><b>—</b><span>ainda não faturado</span></div>`}`;
   const docas = docasHtml(c);
