@@ -958,6 +958,14 @@ quem grava é o integrador (`gravarEscritas` em `src/integracao/importar.js`). M
 - **No PC do servidor:** `npm run migrar` antes de reiniciar. Para ligar, acrescentar `SANKHYA_VOLTA=ligada` no `.env` e
   reiniciar, com o primeiro teste acompanhado.
 
+## Conexão com o Sankhya (v119)
+
+- Quando a conexão cai ("sem conexão": o Sankhya fecha uma conexão parada e a próxima chamada falha; ~4 por hora em
+  17/12/2026), o **login e as consultas** tentam de novo na hora, uma vez (`src/integracao/cliente-sankhya.js`).
+- **Gravações não repetem** aqui (`DatasetSP.save`): a fila de escritas e a Ordem de carga já tentam de novo, sem risco
+  de gravar duas vezes. Demora ("tempo esgotado", 30 s) também não repete.
+- Caiu de novo: a mensagem leva a causa técnica (ex.: `sem conexão: UND_ERR_SOCKET`). Teste: `testes/cliente-sankhya.test.js`.
+
 ## Romaneio do embarque (v105)
 
 Aprovado em 14/12/2026 (entrega 4 do plano do romaneio). A demonstração (v104) é a especificação. Regras puras em

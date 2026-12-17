@@ -3,10 +3,17 @@
 //
 //   consultar(sql)            → linhas do DbExplorerSP.executeQuery (só SELECT; o resto é recusado aqui mesmo)
 //   salvarCabecalho(nunota, campos) → grava campos do cabeçalho (TGFCAB) pelo DatasetSP.save, como a tela do Sankhya
+//
+// v119: quando a CONEXÃO cai (não é demora: o Sankhya fecha uma conexão parada e a próxima chamada falha), a LEITURA
+// (login e consultar) tenta de novo na hora, uma vez. Gravações não repetem aqui (a fila de escritas e a Ordem de
+// carga já têm as tentativas delas, sem risco de gravar duas vezes). A mensagem leva a causa técnica da queda.
 const AUTH_PADRAO = "https://api.sankhya.com.br/authenticate";
 const SERVICO_PADRAO = "https://api.sankhya.com.br/gateway/v1/mge/service.sbr";
 
 export class ErroDoSankhya extends Error {}
+
+// a causa técnica da queda (ex.: ECONNRESET, UND_ERR_SOCKET), sem endereço nem credencial
+export const causaDaQueda = (e) => String(e?.cause?.code || e?.cause?.name || e?.code || e?.name || "desconhecida").slice(0, 60);
 
 export const sankhyaConfigurado = (env = process.env) => !!(env.SANKHYA_CLIENT_ID && env.SANKHYA_CLIENT_SECRET && env.SANKHYA_X_TOKEN);
 
@@ -23,11 +30,13 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
   if (!sankhyaConfigurado(env)) throw new ErroDoSankhya("Credencial do Sankhya ausente no .env.");
   let credencial = null, validaAte = 0, pedindo = null;
 
-  async function chamarHttp(url, opcoes) {
+  async function chamarHttp(url, opcoes, { repetir = false } = {}) {
     try {
       return await fetch(url, { ...opcoes, signal: AbortSignal.timeout(tempoLimiteMs) });
     } catch (e) {
-      throw new ErroDoSankhya(`Sankhya fora do ar ou lento (${e.name === "TimeoutError" ? "tempo esgotado" : "sem conexão"}).`);
+      if (e.name === "TimeoutError") throw new ErroDoSankhya("Sankhya fora do ar ou lento (tempo esgotado).");
+      if (repetir) return chamarHttp(url, opcoes);
+      throw new ErroDoSankhya(`Sankhya fora do ar ou lento (sem conexão: ${causaDaQueda(e)}).`);
     }
   }
   async function lerJson(resposta, oQue) {
@@ -43,7 +52,7 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
         method: "POST",
         headers: { "X-Token": env.SANKHYA_X_TOKEN, "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ grant_type: "client_credentials", client_id: env.SANKHYA_CLIENT_ID, client_secret: env.SANKHYA_CLIENT_SECRET }),
-      });
+      }, { repetir: true });
       const data = await lerJson(resposta, "login");
       if (!resposta.ok || !data?.access_token) throw new ErroDoSankhya(`O Sankhya recusou o login da integração (HTTP ${resposta.status}).`);
       credencial = `Bearer ${data.access_token}`;
@@ -53,7 +62,7 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
     try { return await pedindo; } finally { pedindo = null; }
   }
 
-  async function servico(nome, corpo) {
+  async function servico(nome, corpo, { repetir = false } = {}) {
     const url = new URL(env.SANKHYA_SERVICE_URL || SERVICO_PADRAO);
     url.searchParams.set("serviceName", nome);
     url.searchParams.set("outputType", "json");
@@ -61,7 +70,7 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: await autenticar() },
       body: JSON.stringify({ serviceName: nome, requestBody: corpo }),
-    });
+    }, { repetir });
     const data = await lerJson(resposta, nome);
     if (!resposta.ok || data?.status !== "1") {
       if ([401, 403].includes(resposta.status)) { credencial = null; validaAte = 0; }
@@ -74,7 +83,7 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
     async consultar(sql) {
       const texto = String(sql).trim();
       if (!/^(SELECT|WITH)\b/i.test(texto) || /;\s*\S/.test(texto)) throw new ErroDoSankhya("Só consultas (SELECT) passam pelo DbExplorer.");
-      return linhasDaResposta(await servico("DbExplorerSP.executeQuery", { sql: texto }));
+      return linhasDaResposta(await servico("DbExplorerSP.executeQuery", { sql: texto }, { repetir: true }));
     },
     // campos = { AD_DOTEO_IMPORTADO: "S", AD_DOTEO_DHIMPORT: "11/12/2026 17:15:03" }
     async salvarCabecalho(nunota, campos) {
