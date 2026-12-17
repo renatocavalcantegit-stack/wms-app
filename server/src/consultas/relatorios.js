@@ -259,3 +259,33 @@ export async function hoje(pool) {
     .map((x) => ({ setor: r.nome, trabalho: r.trabalho, login: x.login, nome: x.nome, skus: x.skus, unidades: x.unidades, trabalhos: x.trabalhos, tempoMedio: x.tempoMedio })));
   return { agora: dia.agora, dia: dia.d, indicadores: ind.totais, setores, pessoas };
 }
+
+// ---------- v129: o ESTOQUE do painel (aba Quadros → Estoque): só pendências, para medir o dia ----------
+// notas: as que ainda têm o que fazer (a receber, em conferência, ou conferidas com SKU faltando armazenar), com a
+//        conta de SKUs (da nota, conferidos e a armazenar). tarefas: abastecimentos abertos ou em andamento.
+// divergencias: divergências de saldo abertas (o separador achou menos do que o sistema tinha).
+export async function estoqueDoPainel(pool) {
+  const [notas, tarefas, divergencias, hojeN] = await Promise.all([
+    pool.query(
+      `SELECT n.id, n.numero, n.tipo, n.fornecedor_nome AS fornecedor, to_char(n.data, 'YYYY-MM-DD') AS data, n.criada_em AS "criadaEm",
+              n.status_conferencia AS conferencia, n.status_armazenamento AS armazenamento, n.finalizada_em AS "finalizadaEm",
+              (SELECT count(*)::int FROM notas_entrada_itens i WHERE i.nota_id = n.id) AS skus,
+              (SELECT count(DISTINCT r.produto)::int FROM recebimentos r WHERE r.nota_id = n.id) AS conferidos,
+              (SELECT count(DISTINCT r.produto)::int FROM recebimentos r WHERE r.nota_id = n.id AND r.qtd > r.armazenado + r.cancelado) AS "aArmazenar",
+              (SELECT min(r.feito_em) FROM recebimentos r WHERE r.nota_id = n.id) AS inicio
+         FROM notas_entrada n
+        WHERE n.status_conferencia <> 'conferida'
+           OR EXISTS (SELECT 1 FROM recebimentos r WHERE r.nota_id = n.id AND r.qtd > r.armazenado + r.cancelado)
+        ORDER BY n.criada_em, n.id`),
+    pool.query(
+      `SELECT t.id, t.produto, p.descricao, e.codigo AS picking, t.prioridade, t.status, t.criada, u.nome AS usuario
+         FROM tarefas_abastecimento t JOIN produtos p ON p.codigo = t.produto JOIN enderecos e ON e.id = t.picking_id
+         LEFT JOIN usuarios u ON u.login = t.usuario
+        WHERE t.status IN ('aberta', 'andamento') ORDER BY (t.prioridade = 'urgente') DESC, t.criada`),
+    pool.query(
+      `SELECT d.id, d.endereco_codigo AS endereco, d.produto, p.descricao, d.pedido, d.quando, d.diferenca::float AS diferenca
+         FROM divergencias_saldo d JOIN produtos p ON p.codigo = d.produto WHERE d.status = 'aberta' ORDER BY d.quando`),
+    pool.query(`SELECT count(*)::int AS n FROM notas_entrada WHERE finalizada_em >= (now() AT TIME ZONE '${FUSO}')::date AT TIME ZONE '${FUSO}'`),
+  ]);
+  return { agora: new Date().toISOString(), notas: notas.rows, tarefas: tarefas.rows, divergencias: divergencias.rows, finalizadasHoje: hojeN.rows[0].n };
+}

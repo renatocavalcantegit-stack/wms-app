@@ -4,10 +4,13 @@
 //   Expedição: Separação, Conferência, Faturamento, Embarque e Acompanhamento (a mesma tela da Gestão, sem trocar a
 //              data de embarque).
 //   Montagem:  Separação e Conferência.
+//   Estoque:   (v129) só as pendências: notas a receber, em conferência, faltando armazenar, abastecimentos e
+//              divergências de saldo.
 // Os dados vêm das mesmas consultas da Gestão (o servidor deixa o Gestor Logístico ler e recusa qualquer gravação).
 // Atualiza sozinho pelo canal de tempo real (o mesmo da Gestão) e, de reserva, a cada 30 segundos.
 import { esc as escapar } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
+import { buscarEstoqueDoPainel } from "./js/dados/relatorios.js";
 import { buscarQuadro, buscarQuadroDaConferencia, buscarQuadroDoFaturamento, buscarPedido, ouvirQuadro } from "./js/dados/quadro.js";
 import { foraDoHorario } from "./compartilhado/regras/filtros-da-caixa.js";
 import { rota as rotaPeloId, ROTAS } from "./compartilhado/regras/rotas.js";
@@ -20,6 +23,7 @@ const CHAVE = "wms-bb-pl-quadro";
 const ABAS = {
   exp: [["sep", "Separação"], ["conf", "Conferência"], ["fat", "Faturamento"], ["emb", "Embarque"], ["ac", "Acompanhamento"]],
   mont: [["sep", "Separação"], ["conf", "Conferência"]],
+  est: [["pend", "Pendências"]], // v129
 };
 const guardado = (() => { try { return JSON.parse(localStorage.getItem(CHAVE)) || {}; } catch { return {}; } })();
 const estado = { area: guardado.area || "exp", aba: guardado.aba || "sep", rota: guardado.rota || "todas", dados: null, erro: "", diferenca: 0, carregando: false };
@@ -77,7 +81,7 @@ async function carregar() {
     return;
   }
   estado.carregando = true;
-  const r = aba === "sep" ? await buscarQuadro(ctx.sess, area) : aba === "conf" ? await buscarQuadroDaConferencia(ctx.sess, area)
+  const r = aba === "pend" ? await buscarEstoqueDoPainel(ctx.sess) : aba === "sep" ? await buscarQuadro(ctx.sess, area) : aba === "conf" ? await buscarQuadroDaConferencia(ctx.sess, area)
     : aba === "fat" ? await buscarQuadroDoFaturamento(ctx.sess) : await buscarEmbarque(ctx.sess);
   estado.carregando = false;
   if (estado.area !== area || estado.aba !== aba) return; // trocou de aba enquanto buscava
@@ -97,10 +101,10 @@ async function buscarEmbarque(sess) {
 export function desenharQuadros() {
   if (!ctx) return;
   const abas = ABAS[estado.area];
-  if (!abas.some(([id]) => id === estado.aba)) estado.aba = "sep";
+  if (!abas.some(([id]) => id === estado.aba)) estado.aba = abas[0][0];
   const topo = `<div class="plq-nav">
-      <div class="plq-areas">${[["exp", "Expedição"], ["mont", "Montagem"]].map(([id, r]) => `<button class="${estado.area === id ? "on" : ""}" data-plqarea="${id}">${r}</button>`).join("")}</div>
-      <div class="plq-abas">${abas.map(([id, r]) => `<button class="${estado.aba === id ? "on" : ""}" data-plqaba="${id}">${r}</button>`).join("")}</div>
+      <div class="plq-areas">${[["exp", "Expedição"], ["mont", "Montagem"], ["est", "Estoque"]].map(([id, r]) => `<button class="${estado.area === id ? "on" : ""}" data-plqarea="${id}">${r}</button>`).join("")}</div>
+      ${abas.length < 2 ? "" : `<div class="plq-abas">${abas.map(([id, r]) => `<button class="${estado.aba === id ? "on" : ""}" data-plqaba="${id}">${r}</button>`).join("")}</div>`}
       <span class="plq-so"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>só leitura</span>
     </div>`;
   if (estado.aba === "ac") {
@@ -111,11 +115,11 @@ export function desenharQuadros() {
   }
   const d = estado.dados, certo = d && dadosDaAba(d);
   const corpo = estado.erro ? `<p class="pl-vazio">${esc(estado.erro)}</p>` : !certo ? `<p class="pl-vazio">Carregando…</p>`
-    : estado.aba === "sep" ? telaSeparacao(d) : estado.aba === "conf" ? telaConferencia(d) : estado.aba === "fat" ? telaFaturamento(d) : telaEmbarque(d);
+    : estado.aba === "pend" ? telaEstoque(d) : estado.aba === "sep" ? telaSeparacao(d) : estado.aba === "conf" ? telaConferencia(d) : estado.aba === "fat" ? telaFaturamento(d) : telaEmbarque(d);
   ctx.tela.innerHTML = topo + corpo;
 }
 // os dados guardados são desta aba? (evita desenhar a Conferência com os dados da Separação na troca)
-const dadosDaAba = (d) => (estado.aba === "sep" ? !!d.separadores : estado.aba === "conf" ? !!d.conferentes : estado.aba === "fat" ? !!d.faturistas : !!d.operadores);
+const dadosDaAba = (d) => (estado.aba === "pend" ? !!d.tarefas : estado.aba === "sep" ? !!d.separadores : estado.aba === "conf" ? !!d.conferentes : estado.aba === "fat" ? !!d.faturistas : !!d.operadores);
 
 const kpi = (rotulo, n, cls = "") => `<div class="pl-kpi ${cls}"><small>${esc(rotulo)}</small><b>${n}</b></div>`;
 const coluna = (titulo, sub, cards, vazio = "sem pedidos") => `<section class="plq-col"><h4>${titulo}<span>${sub}</span></h4>
@@ -223,6 +227,32 @@ function telaEmbarque(d) {
     </div>`;
 }
 
+// ----- Estoque (v129): só pendências -----
+const cardInfo = (l1, direita, l2) => `<div class="plq-card plq-sem"><span class="plq-l1"><b>${esc(l1)}</b>${direita}</span><span class="plq-l2"><span class="plq-cli">${esc(l2)}</span></span></div>`;
+function telaEstoque(d) {
+  const nf = (n) => (n.tipo === "Devolução" ? `Devolução ${n.numero}` : `NF ${n.numero}`);
+  const aReceber = d.notas.filter((n) => n.conferencia === "aguardando");
+  const conferindo = d.notas.filter((n) => n.conferencia === "aberta");
+  const armazenar = d.notas.filter((n) => n.conferencia === "conferida" && n.aArmazenar > 0);
+  const urgentes = d.tarefas.filter((t) => t.prioridade === "urgente").length;
+  return `<div class="pl-kpis">${kpi("Notas a receber", aReceber.length)}${kpi("Em conferência", conferindo.length)}
+      ${kpi("Faltando armazenar", armazenar.length, armazenar.length ? "aten" : "")}${kpi("Abastecimentos abertos", d.tarefas.length, urgentes ? "mal" : "")}
+      ${kpi("Divergências de saldo", d.divergencias.length, d.divergencias.length ? "mal" : "")}${kpi("Notas finalizadas hoje", d.finalizadasHoje, "ok")}</div>
+    <div class="plq-cols">
+      ${coluna("A receber", aReceber.length, maisDe(aReceber.map((n) => cardInfo(nf(n), etiqueta(tempo(n.criadaEm), corDoTempo(n.criadaEm)), `${n.fornecedor} · ${n.skus} SKUs`)), MAX_CAIXA), "nenhuma")}
+      ${coluna("Em conferência", conferindo.length, conferindo.map((n) => cardInfo(nf(n),
+        `<span class="plq-viva">${barra(n.skus ? (100 * n.conferidos) / n.skus : 0)}${etiqueta(`${n.conferidos}/${n.skus}`, "ok")}</span>`,
+        `${n.fornecedor}${n.inicio ? ` · há ${tempo(n.inicio)}` : ""}`)), "nenhuma")}
+      ${coluna("Faltando armazenar", armazenar.length, armazenar.map((n) => cardInfo(nf(n), etiqueta(`${n.aArmazenar} SKU${n.aArmazenar > 1 ? "s" : ""}`, "aten"),
+        `${n.fornecedor}${n.finalizadaEm ? ` · conferida há ${tempo(n.finalizadaEm)}` : ""}`)), "nada")}
+      ${coluna("Abastecimento", d.tarefas.length, d.tarefas.map((t) => cardInfo(t.picking,
+        t.status === "andamento" ? `<span class="plq-cinza">${esc(primeiroNome(t.usuario) || "em andamento")}</span>` : etiqueta(t.prioridade === "urgente" ? "urgente" : tempo(t.criada), t.prioridade === "urgente" ? "mal" : corDoTempo(t.criada)),
+        `${t.descricao} · ${t.produto}`)), "nenhum")}
+      ${coluna("Divergências de saldo", d.divergencias.length, d.divergencias.map((x) => cardInfo(x.endereco, etiqueta(`−${Number(x.diferenca).toLocaleString("pt-BR")}`, "mal"),
+        `${x.descricao} · ${nP(x.pedido)}`)), "nenhuma")}
+    </div>`;
+}
+
 // ---------- gaveta (só leitura) ----------
 // Pedido da Expedição que está no Acompanhamento: a gaveta dele (itens, quem fez, histórico). Senão (Montagem),
 // uma gaveta simples com os itens.
@@ -265,7 +295,7 @@ function aoClicar(e) {
   if (c) abrirPedido(c.dataset.plqped);
 }
 function trocar(area, aba) {
-  estado.area = area; estado.aba = ABAS[area].some(([id]) => id === aba) ? aba : "sep";
+  estado.area = area; estado.aba = ABAS[area].some(([id]) => id === aba) ? aba : ABAS[area][0][0];
   estado.dados = null; estado.erro = "";
   guardar();
   mostrarQuadros();

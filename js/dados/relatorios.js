@@ -18,3 +18,4 @@ export const buscarHoje = (sessao, buscar) => chamar(sessao, "api/painel/hoje", 
 export const buscarSetores = (sessao, buscar) => chamar(sessao, "api/relatorios/setores", buscar);
 export const buscarProdutividade = (sessao, { setor, de, ate }, buscar) => chamar(sessao, `api/relatorios/produtividade?${q({ setor, de, ate })}`, buscar);
 export const buscarIndicadores = (sessao, { de, ate }, buscar) => chamar(sessao, `api/relatorios/indicadores?${q({ de, ate })}`, buscar);
+export const buscarEstoqueDoPainel = (sessao, buscar) => chamar(sessao, "api/painel/estoque", buscar); // v129

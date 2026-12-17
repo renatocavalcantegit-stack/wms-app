@@ -77,3 +77,13 @@ test("painel Hoje: cartões dos setores, indicadores e a produtividade do dia", 
   assert.ok("noPrazo" in r.corpo.indicadores);
   assert.ok(Array.isArray(r.corpo.pessoas));
 });
+
+test("v129: o Estoque do painel traz só as pendências", async () => {
+  assert.equal((await pedir("coordenador", "/api/painel/estoque")).status, 403);
+  const r = await glog("/api/painel/estoque");
+  assert.equal(r.status, 200);
+  for (const k of ["notas", "tarefas", "divergencias"]) assert.ok(Array.isArray(r.corpo[k]), k);
+  assert.equal(typeof r.corpo.finalizadasHoje, "number");
+  // nenhuma nota já conferida e toda armazenada
+  assert.ok(r.corpo.notas.every((n) => n.conferencia !== "conferida" || n.aArmazenar > 0));
+});

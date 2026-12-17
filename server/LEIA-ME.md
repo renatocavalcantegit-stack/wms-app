@@ -990,6 +990,10 @@ SQL em `src/consultas/relatorios.js`; rotas em `src/rotas-api/relatorios.js` (to
 
 ## Quadros do Gestor Logístico (v127)
 
+- **v129, Estoque:** `GET /api/painel/estoque` (`estoqueDoPainel`, em `consultas/relatorios.js`, só `glog`): as notas com
+  algo pendente (a receber, em conferência, ou conferidas com SKU a armazenar), os abastecimentos abertos ou em andamento,
+  as divergências de saldo abertas e quantas notas foram finalizadas hoje (Fortaleza).
+
 - **Só leitura de verdade:** um gancho `preValidation` em `src/servidor.js` recusa (403, "O Gestor Logístico só visualiza.")
   qualquer método que não seja GET/HEAD/OPTIONS vindo de uma sessão `glog`, antes da validação e de qualquer rota; sair
   (`/api/logout`) é a exceção. `exigirLogin` faz a mesma checagem de reserva. O teste `testes/gestor-logistico.test.js`

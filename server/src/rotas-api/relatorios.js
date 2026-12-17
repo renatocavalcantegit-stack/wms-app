@@ -4,7 +4,8 @@
 //   GET /api/relatorios/produtividade?setor=&de=&ate=          — SKU por usuário, resumo, SKU por hora, usuário × hora
 //   GET /api/relatorios/indicadores?de=&ate=                   — por dia, por rota e ocorrências por motivo
 //   GET /api/painel/hoje                                       — cartões dos setores, indicadores e produtividade de hoje
-import { produtividade, indicadores, hoje, LISTA_DE_SETORES, ErroDoRelatorio } from "../consultas/relatorios.js";
+//   GET /api/painel/estoque                                    — v129: as pendências do Estoque (aba Quadros → Estoque)
+import { produtividade, indicadores, hoje, estoqueDoPainel, LISTA_DE_SETORES, ErroDoRelatorio } from "../consultas/relatorios.js";
 
 export function rotasDosRelatorios(app, { pool, exigirLogin }) {
   const glog = {
@@ -22,4 +23,5 @@ export function rotasDosRelatorios(app, { pool, exigirLogin }) {
   app.get("/api/relatorios/produtividade", glog, tratar((r) => produtividade(pool, { setor: r.query.setor, de: r.query.de, ate: r.query.ate })));
   app.get("/api/relatorios/indicadores", glog, tratar((r) => indicadores(pool, { de: r.query.de, ate: r.query.ate })));
   app.get("/api/painel/hoje", glog, async () => hoje(pool));
+  app.get("/api/painel/estoque", glog, async () => estoqueDoPainel(pool));
 }
