@@ -85,6 +85,7 @@ export async function ciclo(pool, fonte) {
   if (fonte.rotas) await parte("rotas", () => atualizarRotas(pool, fonte));
   await parte("pedidos", () => trazerPedidos(pool, fonte, marco, resumo));
   await parte("remessas de produção", () => trazerRemessas(pool, fonte, marco, resumo));
+  if (fonte.notasQueExistem) await parte("remessas excluídas", () => conferirRemessas(pool, fonte, resumo));
   if (fonte.parceirosDasNotas) await parte("montador das remessas", () => completarMontadores(pool, fonte));
   // v125: o item "SEM PICKING" de pedido aberto ganha o endereço assim que o produto tiver um (inclusive os de antes)
   await parte("itens sem picking", () => enderecarItensSemPicking(pool));
@@ -342,12 +343,39 @@ async function trazerPedidos(pool, fonte, marco, resumo) {
   }
 }
 
+// v126: REMESSA EXCLUÍDA NO SANKHYA. A remessa do WMS junta as notas 1224 (uma por OP); se alguma delas sumiu do
+// Sankhya, o gestor recebe o aviso no card ("MUDOU NO SANKHYA") e na gaveta, como no pedido de venda que mudou depois
+// de começado. O WMS não apaga nada sozinho (a produção pode ter só relançado a OP): o gestor confere e, se não for
+// mais separar, cancela pela Ocorrências. Só remessa aberta e ainda sem aviso.
+const REMESSAS_CONFERIDAS_POR_CICLO = 50;
+export const avisoDaRemessaExcluida = (todas, sumiram) => (sumiram.length === todas.length
+  ? `A remessa foi excluída no Sankhya (nota${todas.length > 1 ? "s" : ""} ${todas.join(", ")}). Confira com a produção: se não for mais separar, cancele pela Ocorrências.`
+  : `A nota ${sumiram.join(", ")} desta remessa foi excluída no Sankhya. Confira com a produção: se o material dela não for mais separar, siga o processo de corte, devolução ou cancelamento.`);
+async function conferirRemessas(pool, fonte, resumo) {
+  const { rows } = await pool.query(
+    `SELECT p.id, array_agg(d.nunota ORDER BY d.nunota) AS notas
+       FROM pedidos p JOIN integracao_documentos d ON d.wms_id = p.id AND d.tipo = 'remessa'
+      WHERE p.setor = 'mont' AND p.status NOT IN ('concluido', 'cancelado') AND p.aviso_sankhya IS NULL
+      GROUP BY p.id ORDER BY p.id LIMIT $1`, [REMESSAS_CONFERIDAS_POR_CICLO]);
+  if (!rows.length) return;
+  const existem = new Set(await fonte.notasQueExistem([...new Set(rows.flatMap((r) => r.notas.map(Number)))]));
+  for (const r of rows) {
+    const todas = r.notas.map(Number), sumiram = todas.filter((n) => !existem.has(n));
+    if (!sumiram.length) continue;
+    const aviso = avisoDaRemessaExcluida(todas, sumiram);
+    await pool.query("UPDATE pedidos SET aviso_sankhya = $2 WHERE id = $1 AND aviso_sankhya IS NULL", [r.id, aviso]);
+    await registrar(pool, "aviso", `${r.id}: ${aviso}`, { documento: r.id, nunota: sumiram[0] });
+    resumo.avisos++;
+  }
+}
+
 // ---------- 2) remessas de produção ----------
 // v125: o cliente da remessa é o montador (parceiro da nota no Sankhya). As que entraram antes da v125 ficaram com o
 // tipo no lugar do nome: completarMontadores busca o parceiro delas (só enquanto houver alguma assim).
 const SEM_MONTADOR = "'Remessa de produção', 'Produção avulsa'";
 async function completarMontadores(pool, fonte) {
-  const faltam = (await pool.query(`SELECT id, nunota FROM pedidos WHERE setor = 'mont' AND nunota IS NOT NULL AND cliente IN (${SEM_MONTADOR})`)).rows;
+  const faltam = (await pool.query(`SELECT id, nunota FROM pedidos WHERE setor = 'mont' AND nunota IS NOT NULL AND aviso_sankhya IS NULL
+    AND status NOT IN ('concluido', 'cancelado') AND cliente IN (${SEM_MONTADOR})`)).rows;
   if (!faltam.length) return;
   const nomes = new Map((await fonte.parceirosDasNotas([...new Set(faltam.map((p) => p.nunota))])).filter((x) => x.nome).map((x) => [x.nunota, x.nome]));
   for (const p of faltam) {

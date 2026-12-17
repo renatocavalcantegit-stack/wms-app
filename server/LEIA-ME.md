@@ -988,6 +988,12 @@ SQL em `src/consultas/relatorios.js`; rotas em `src/rotas-api/relatorios.js` (to
 - Horas de Fortaleza (`America/Fortaleza`). No prazo = saiu (romaneio fechado ou retirado) até a data de embarque
   prevista (`embarqueDoPedido`: regra da rota, feriados, data definida no Acompanhamento); retirada não entra no prazo.
 
+## Remessa excluída no Sankhya (v126)
+
+A cada ciclo, `conferirRemessas` (em `integracao/importar.js`) pergunta ao Sankhya (`fonte.notasQueExistem`) se as notas
+1224 de cada remessa aberta e sem aviso ainda existem (até 50 remessas por ciclo). Se alguma sumiu, grava
+`pedidos.aviso_sankhya` (o card mostra MUDOU NO SANKHYA) e registra no histórico da integração. Não apaga nem cancela.
+
 ## Montador e item sem picking (v125)
 
 - **Montador:** `fonte.remessas` traz o `NOMEPARC` do parceiro da nota 1224 (o mesmo da remessa 1231), e a remessa entra

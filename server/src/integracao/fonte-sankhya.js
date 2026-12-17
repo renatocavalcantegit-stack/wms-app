@@ -176,6 +176,12 @@ export function criarFonteSankhya(cliente) {
     salvarCabecalho: (nunota, campos) => cliente.salvarCabecalho(nunota, campos),
     // v108: a volta ao Sankhya — o corte em cada linha e a observação atual (para trocar só o bloco [WMS])
     salvarItem: (nunota, sequencia, campos) => cliente.salvarItem(nunota, sequencia, campos),
+    // v126: quais destas notas ainda existem no Sankhya (a remessa excluída lá vira aviso no WMS)
+    async notasQueExistem(nunotas) {
+      if (!nunotas.length) return [];
+      const linhas = await q(`SELECT NUNOTA FROM TGFCAB WHERE NUNOTA IN (${nunotas.map(inteiro).join(",")})`);
+      return linhas.map((r) => Number(r.NUNOTA));
+    },
     // v125: o nome do parceiro de cada nota (o montador das remessas que entraram antes da v125)
     async parceirosDasNotas(nunotas) {
       if (!nunotas.length) return [];

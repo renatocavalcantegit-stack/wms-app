@@ -174,6 +174,19 @@ test("v125: a remessa que entrou sem o montador ganha o nome do parceiro no cicl
   } finally { delete fonte.parceirosDasNotas; }
 });
 
+test("v126: remessa excluída no Sankhya vira aviso para o gestor (o WMS não apaga)", async () => {
+  // RP-900 junta as notas 1010 e 1011; a 1011 sumiu. A avulsa RP-1014 (nota 1014) sumiu inteira.
+  fonte.notasQueExistem = async (ns) => ns.filter((n) => n !== 1011 && n !== 1014);
+  try {
+    await integradorAgora();
+    const aviso = async (id) => (await pool.query("SELECT aviso_sankhya, status FROM pedidos WHERE id = $1", [id])).rows[0];
+    assert.match((await aviso("RP-900")).aviso_sankhya, /A nota 1011 desta remessa foi excluída no Sankhya/);
+    assert.match((await aviso("RP-1014")).aviso_sankhya, /A remessa foi excluída no Sankhya \(nota 1014\)/);
+    assert.equal((await aviso("RP-1014")).status, "pendente", "o WMS não apaga nem cancela sozinho");
+    assert.equal((await aviso("RP-1013")).aviso_sankhya, null, "a que existe fica sem aviso");
+  } finally { delete fonte.notasQueExistem; }
+});
+
 test("notas de compra e de produção; a compra que já tinha data na ligação fica de fora", async () => {
   sk.compras.push(cab(500, { top: 1301, recebimento: "2026-12-11" }), cab(501, { top: 1301, recebimento: "2026-12-14", parceiroNome: "FORNECEDOR X" }));
   sk.producoes.push(cab(1020, { top: 1901, parceiroNome: "PRODUÇÃO" }));
