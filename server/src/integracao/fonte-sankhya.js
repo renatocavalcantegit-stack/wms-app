@@ -30,6 +30,8 @@ const naoImportado = "ISNULL(C.AD_DOTEO_IMPORTADO, 'N') <> 'S'";
 // a última versão de cada TOP (a configuração vale pela versão mais recente)
 // v110: o grupo de usuários do Sankhya das faturistas (5-FATURAMENTO)
 const GRUPO_FATURAMENTO = 5;
+// v121: o tipo de título do crédito do cliente já pago (CREDITO CLIENTE): sai do valor a receber na entrega
+const TITULO_CREDITO_CLIENTE = 7;
 const TOP_ATUAL = `TOP_ATUAL AS (
   SELECT CODTIPOPER, GRUPO, ORCAMENTO, ATIVO, ROW_NUMBER() OVER (PARTITION BY CODTIPOPER ORDER BY DHALTER DESC) AS RN FROM TGFTOP)`;
 // pedido de venda que cai no WMS: grupo "Pedido de Venda", não orçamento, TOP ativa, CR começando com 1, liberado
@@ -206,6 +208,34 @@ export function criarFonteSankhya(cliente) {
         }
       }
       return [...porPedido.values()];
+    },
+
+    // v121: o ROMANEIO IMPRESSO (só leitura). pedidos = os NUNOTA dos pedidos (cliente, endereço, vendedor);
+    // documentos = os NUNOTA do financeiro de cada um (a nota de venda; na 1229, o próprio pedido): valor, forma de
+    // pagamento (tipo de venda da versão do documento) e o crédito do cliente já pago (título CREDITO CLIENTE, 7).
+    async dadosDoRomaneio(pedidos, documentos) {
+      const [cab, docs] = await Promise.all([
+        pedidos.length ? q(`SELECT C.NUNOTA, CONVERT(varchar(10), C.DTNEG, 103) AS DTNEG, C.CODPARC, P.NOMEPARC,
+            sankhya.TIM_FORMATAENDERECO(E.TIPO, E.NOMEEND, P.NUMEND, P.COMPLEMENTO, NULL, NULL, NULL) AS ENDERECO,
+            B.NOMEBAI, CI.NOMECID, V.APELIDO
+            FROM TGFCAB C JOIN TGFPAR P ON P.CODPARC = C.CODPARC LEFT JOIN TSIEND E ON E.CODEND = P.CODEND
+            LEFT JOIN TSIBAI B ON B.CODBAI = P.CODBAI LEFT JOIN TSICID CI ON CI.CODCID = P.CODCID
+            LEFT JOIN TGFVEN V ON V.CODVEND = C.CODVEND
+           WHERE C.NUNOTA IN (${lista(pedidos)})`) : [],
+        documentos.length ? q(`SELECT D.NUNOTA, D.VLRNOTA, TPV.DESCRTIPVENDA, TPV.SUBTIPOVENDA,
+            (SELECT SUM(F.VLRDESDOB) FROM TGFFIN F WHERE F.NUNOTA = D.NUNOTA AND F.RECDESP = 1 AND F.CODTIPTIT = ${TITULO_CREDITO_CLIENTE}) AS CREDITO
+            FROM TGFCAB D LEFT JOIN TGFTPV TPV ON TPV.CODTIPVENDA = D.CODTIPVENDA AND TPV.DHALTER = D.DHTIPVENDA
+           WHERE D.NUNOTA IN (${lista(documentos)})`) : [],
+      ]);
+      return {
+        pedidos: Object.fromEntries(cab.map((r) => [Number(r.NUNOTA), {
+          data: texto(r.DTNEG), codParc: r.CODPARC == null ? null : Number(r.CODPARC), nome: texto(r.NOMEPARC),
+          endereco: texto(r.ENDERECO), bairro: texto(r.NOMEBAI), cidade: texto(r.NOMECID), vendedor: texto(r.APELIDO),
+        }])),
+        documentos: Object.fromEntries(docs.map((r) => [Number(r.NUNOTA), {
+          valor: Number(r.VLRNOTA || 0), credito: Number(r.CREDITO || 0), pagto: texto(r.DESCRTIPVENDA), subtipo: texto(r.SUBTIPOVENDA),
+        }])),
+      };
     },
 
     // os cadastros do fechamento: motoristas (parceiro com MOTORISTA = S), veículos e regiões (a rota vira a região)

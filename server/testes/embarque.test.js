@@ -27,6 +27,15 @@ const fonte = {
     return numero;
   },
   async salvarCabecalho(nunota, campos) { sk.gravacoes.push({ nunota, ...campos }); },
+  // v121: o romaneio impresso (o que o Sankhya devolve para os pedidos e as notas pedidas)
+  async dadosDoRomaneio(pedidos, documentos) {
+    sk.impressao = { pedidos, documentos };
+    if (sk.semSankhya) throw new Error("sem conexão");
+    return {
+      pedidos: Object.fromEntries(pedidos.map((n) => [n, { data: "17/12/2026", codParc: 1, nome: `CLIENTE ${n}`, endereco: "Rua A, nº 1", bairro: "CENTRO", cidade: "Fortaleza", vendedor: "VEND" }])),
+      documentos: Object.fromEntries(documentos.map((n) => [n, { valor: 100, credito: 0, pagto: "Á VISTA DINHEIRO", subtipo: "1" }])),
+    };
+  },
 };
 
 let pool, app, integ;
@@ -184,4 +193,24 @@ test("retiradas: o aguardando faturado é marcado como retirado", async () => {
   assert.match(r.corpo.erro, /já foi retirado/);
   const depois = (await pedir("retiradas", "GET", "/api/retiradas")).corpo.pedidos;
   assert.equal(depois.find((p) => p.id === "PV-10404").retiradoPor, "Usuário de Retiradas");
+});
+
+test("v121: o romaneio impresso só sai fechado, com os valores lidos no Sankhya", async () => {
+  const q = (await coord("GET", "/api/embarque/quadro")).corpo;
+  const aberto = q.romaneios.find((r) => r.situacao !== "fechado");
+  if (aberto) assert.match((await coord("GET", `/api/embarque/romaneios/${aberto.id}/impressao`)).corpo.erro, /depois de fechado/);
+  assert.equal((await emb("GET", "/api/embarque/romaneios/1/impressao")).status, 403);
+  const fechado = q.romaneios.find((r) => r.situacao === "fechado");
+  const r = await coord("GET", `/api/embarque/romaneios/${fechado.id}/impressao`);
+  assert.equal(r.status, 200);
+  const { impresso } = r.corpo;
+  assert.equal(impresso.cabecalho.numero, fechado.numero);
+  assert.deepEqual(impresso.linhas.map((l) => l.ordem), fechado.pedidos.filter((p) => !p.acrescimoDe).map((_, i) => i + 1));
+  assert.equal(impresso.linhas[0].cliente, `CLIENTE ${sk.impressao.pedidos[0]}`);
+  assert.equal(impresso.totais.total, impresso.linhas.reduce((a, l) => a + l.valor, 0));
+  assert.ok(sk.impressao.documentos.length > 0, "pede as notas de venda ao Sankhya");
+  sk.semSankhya = true;
+  assert.match((await coord("GET", `/api/embarque/romaneios/${fechado.id}/impressao`)).corpo.erro, /Não consegui ler as notas no Sankhya/);
+  sk.semSankhya = false;
+  assert.equal((await coord("GET", "/api/embarque/romaneios/999/impressao")).status, 404);
 });

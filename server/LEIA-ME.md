@@ -999,6 +999,15 @@ Migração `026`.
   (`POST /api/retiradas/:pedido`, só depois de faturado).
 - **No PC do servidor:** `npm run migrar` antes de reiniciar. Para ligar a Ordem de carga, acrescentar a linha no `.env`
   e reiniciar, de preferência com o primeiro fechamento acompanhado.
+- **v121: romaneio impresso** (aprovado em 17/12/2026; substitui o relatório da Ordem de carga do Sankhya). Botão
+  "Imprimir romaneio" no romaneio fechado → `romaneio.html?id=N` (folha A4, `romaneio-impresso.js` e `.css`) →
+  `GET /api/embarque/romaneios/:id/impressao` (só coordenador, só romaneio fechado). A ordem, os volumes (da
+  conferência), o motorista e o veículo são do WMS; o cliente, o endereço, o vendedor, o valor do documento do
+  financeiro (a nota; na 1229, o pedido), o tipo de venda e o crédito do cliente (título 7, CREDITO CLIENTE) são lidos
+  no Sankhya na hora, só leitura (`fonte.dadosDoRomaneio`). As contas ficam em `compartilhado/regras/romaneio-impresso.js`:
+  o acréscimo soma volumes e valor no principal (o mesmo documento conta uma vez só) e o resumo agrupa pela forma de
+  pagamento do pedido: "Receber na entrega" = tipo de venda com "NA ENTREGA" no nome, à vista, cartão e cheque; o resto
+  é "A prazo". Sem o Sankhya, a rota responde erro e a folha não sai.
 
 ## Editar endereço (v101)
 

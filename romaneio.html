@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Romaneio de entrega · Doteo WMS</title>
+  <script>
+    try { var s = JSON.parse(localStorage.getItem("wms-bb-session")); if (!s || s.perfil !== "coord") location.replace("./"); }
+    catch (e) { location.replace("./"); }
+  </script>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="romaneio-impresso.css?v=121">
+</head>
+<body class="ri">
+  <!-- v121: o ROMANEIO IMPRESSO (a folha do motorista). Abre pela Gestão › Embarque, no romaneio fechado. -->
+  <div class="ri-barra">
+    <span id="riAviso">Carregando o romaneio e os valores do Sankhya…</span>
+    <button id="riImprimir" disabled>Imprimir ou salvar em PDF</button>
+  </div>
+  <main id="riFolha" class="ri-folha"></main>
+  <script type="module" src="romaneio-impresso.js?v=121"></script>
+</body>
+</html>

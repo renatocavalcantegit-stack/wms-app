@@ -329,3 +329,22 @@ export const marcarOcCriada = (pool, id, numero) =>
   pool.query("UPDATE romaneios SET oc_situacao = 'criada', ordem_carga = $2, oc_erro = NULL, oc_tentada_em = now() WHERE id = $1", [id, numero]);
 export const marcarOcErro = (pool, id, mensagem) =>
   pool.query("UPDATE romaneios SET oc_situacao = 'erro', oc_erro = $2, oc_tentativas = oc_tentativas + 1, oc_tentada_em = now() WHERE id = $1", [id, mensagem]);
+
+// ---------- impressão (v121) ----------
+// O romaneio FECHADO para imprimir: o cabeçalho e os pedidos na ordem de entrega, com o NUNOTA do pedido e o do
+// documento do financeiro (a nota de venda; na 1229, o próprio pedido). Os dados do Sankhya vêm depois, na rota.
+export async function romaneioParaImprimir(pool, id) {
+  const r = (await pool.query(`SELECT ${COLUNAS} FROM romaneios r ${JUNTAS} WHERE r.id = $1`, [id])).rows[0];
+  if (!r) throw erro("Romaneio não encontrado.", 404);
+  if (r.situacao !== "fechado") throw erro("O romaneio só é impresso depois de fechado.");
+  const pedidos = (await pool.query(
+    `SELECT p.id, p.nunota, p.nota_numero AS nota, p.cliente, p.cidade, p.acrescimo_de AS "acrescimoDe",
+            coalesce(p.financeiro_no_pedido, false) AS "soPedido", coalesce(c.volumes, 1) AS volumes,
+            CASE WHEN coalesce(p.financeiro_no_pedido, false) THEN p.nunota ELSE p.nota_nunota END AS documento
+       FROM romaneio_pedidos rp JOIN pedidos p ON p.id = rp.pedido LEFT JOIN conferencias c ON c.pedido = rp.pedido
+      WHERE rp.romaneio_id = $1 ORDER BY rp.posicao`, [id])).rows;
+  return {
+    romaneio: { numero: numeroDoRomaneio(r.id), ordemCarga: r.ordem_carga, saida: r.saida, motorista: r.motorista_nome, veiculo: r.veiculo_nome, km: r.km },
+    pedidos: pedidos.map((p) => ({ ...p, nunota: p.nunota == null ? null : Number(p.nunota), documento: p.documento == null ? null : Number(p.documento) })),
+  };
+}

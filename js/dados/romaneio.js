@@ -33,6 +33,8 @@ export const moverRomaneio = (sessao, id, para, ordem, buscar) =>
 // motorista e veiculo = { codigo, nome } · km e saida como digitados
 export const fecharRomaneio = (sessao, id, fechamento, buscar) =>
   chamar(sessao, `api/embarque/romaneios/${id}/fechar`, { corpo: fechamento }, buscar);
+// v121: a folha do motorista do romaneio fechado: { impresso, em, por } (impresso = montarRomaneioImpresso)
+export const buscarRomaneioImpresso = (sessao, id, buscar) => chamar(sessao, `api/embarque/romaneios/${id}/impressao`, {}, buscar);
 
 // ---------- retiradas ----------
 export const buscarRetiradas = (sessao, buscar) => chamar(sessao, "api/retiradas", {}, buscar);

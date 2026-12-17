@@ -1,0 +1,57 @@
+/* Doteo WMS — ROMANEIO IMPRESSO (v121): a folha A4 do motorista. Prefixo ri- (só esta página). */
+@page { size: A4; margin: 12mm 11mm 14mm; @bottom-center { content: "página " counter(page) " de " counter(pages); font: 7pt Arial, sans-serif; color: #666; } }
+* { box-sizing: border-box; }
+body.ri { margin: 0; background: #e9ebef; font: 9.5pt/1.3 "Segoe UI", Arial, sans-serif; color: #111; }
+.ri-barra { position: sticky; top: 0; z-index: 2; display: flex; gap: 16px; align-items: center; justify-content: space-between;
+  padding: 10px 20px; background: #12161f; color: #fff; font-size: 11pt; }
+.ri-barra .ri-alerta { color: #ffc95c; }
+.ri-barra button { font: 600 11pt "Segoe UI", Arial, sans-serif; padding: 8px 16px; border: 0; border-radius: 6px; background: #2f6bff; color: #fff; cursor: pointer; }
+.ri-barra button:disabled { opacity: .5; cursor: default; }
+.ri-folha { width: 210mm; min-height: 297mm; margin: 16px auto; padding: 12mm 11mm; background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+.ri-folha:empty { display: none; }
+.ri-top { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111; padding-bottom: 6px; }
+.ri-top h1 { margin: 0; font-size: 17pt; letter-spacing: -.2px; }
+.ri-top p { margin: 0; font-size: 9pt; color: #555; }
+.ri-oc { text-align: right; } .ri-oc b { display: block; font-size: 20pt; line-height: 1; } .ri-oc span { font-size: 8.5pt; color: #555; }
+.ri-info { display: grid; grid-template-columns: 1.1fr 1.4fr 1fr 1fr; margin: 8px 0 10px; border: 1px solid #bbb; border-radius: 4px; }
+.ri-info > div { padding: 5px 8px; border-right: 1px solid #ddd; } .ri-info > div:nth-child(4n) { border-right: 0; }
+.ri-info .ri-r2 { border-top: 1px solid #ddd; }
+.ri-info small { display: block; font-size: 7pt; text-transform: uppercase; color: #666; letter-spacing: .3px; }
+.ri-info b { font-size: 10pt; }
+.ri-linha { display: inline-block; width: 100%; border-bottom: 1px solid #333; height: 14px; }
+.ri-tab { width: 100%; border-collapse: collapse; }
+.ri-tab thead { display: table-header-group; }
+.ri-tab th { font-size: 7.5pt; text-transform: uppercase; color: #444; text-align: left; border-bottom: 1.5px solid #111; padding: 4px; }
+.ri-tab th.ri-val, .ri-tab td.ri-val { text-align: right; }
+.ri-tab .ri-vol, .ri-tab .ri-ok, .ri-tab .ri-n { text-align: center; }
+tr.ri-ent { break-inside: avoid; } tr.ri-ent td { border-bottom: 1px solid #ccc; padding: 6px 4px; vertical-align: top; }
+td.ri-n { font-size: 13pt; font-weight: 700; width: 26px; }
+td.ri-doc { width: 82px; } td.ri-doc b { display: block; font-size: 10pt; } td.ri-doc span, td.ri-doc small { display: block; } td.ri-doc small { color: #666; font-size: 8pt; }
+td.ri-cli b { display: block; font-size: 10pt; } td.ri-cli span { display: block; } td.ri-cli .ri-loc { font-weight: 600; } td.ri-cli small { color: #666; font-size: 8pt; }
+td.ri-pag { width: 118px; font-size: 8.5pt; } td.ri-pag small { display: block; color: #666; } td.ri-pag i { color: #a00; }
+td.ri-val { width: 78px; font-size: 11pt; font-weight: 700; white-space: nowrap; }
+td.ri-vol { width: 34px; font-size: 11pt; font-weight: 700; } td.ri-ok { width: 52px; }
+.ri-box { display: inline-block; width: 15px; height: 15px; border: 1.5px solid #333; border-radius: 2px; margin-top: 2px; }
+tr.ri-com-acr td { border-bottom: 0; }
+tr.ri-acr { break-before: avoid; } tr.ri-acr td { border-bottom: 1px solid #ccc; padding: 0 4px 6px; font-size: 8pt; color: #555; font-style: italic; }
+.ri-fim { break-inside: avoid; margin-top: 10px; display: grid; grid-template-columns: 1fr 1.25fr; gap: 14px; }
+.ri-tot { border: 1.5px solid #111; border-radius: 4px; padding: 8px 10px; }
+.ri-tot > div { display: flex; justify-content: space-between; padding: 2px 0; }
+.ri-tot .ri-g { font-size: 13pt; font-weight: 700; border-top: 1px solid #111; margin-top: 4px; padding-top: 5px; }
+.ri-obs { margin-top: 10px; } .ri-obs small { font-size: 7pt; text-transform: uppercase; color: #666; }
+.ri-obs div { border: 1px solid #bbb; border-radius: 4px; min-height: 46px; }
+.ri-res { border: 1px solid #bbb; border-radius: 4px; padding: 8px 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; }
+.ri-res h3 { grid-column: 1 / -1; margin: 0; font-size: 9pt; text-transform: uppercase; letter-spacing: .3px; }
+.ri-res h4 { margin: 0 0 3px; font-size: 8.5pt; color: #444; }
+.ri-res p { grid-column: 1 / -1; font-size: 7.5pt; color: #666; margin: 0; }
+.ri-res-l { display: flex; justify-content: space-between; padding: 1.5px 0; }
+.ri-res-l.ri-sub { border-top: 1px solid #999; margin-top: 3px; padding-top: 3px; font-weight: 700; }
+.ri-res-l.ri-vazio { color: #999; }
+.ri-ass { display: flex; gap: 24px; margin-top: 18px; break-inside: avoid; }
+.ri-ass div { flex: 1; text-align: center; font-size: 8pt; color: #444; } .ri-ass .ri-linha { margin-bottom: 3px; height: 22px; }
+
+@media print {
+  body.ri { background: #fff; }
+  .ri-barra { display: none; }
+  .ri-folha { width: auto; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+}

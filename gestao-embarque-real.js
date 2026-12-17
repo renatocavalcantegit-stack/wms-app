@@ -112,7 +112,8 @@ function card(r, { col, pos = "", primeiro = false }) {
   const cls = ["card", "cg", "rom", vivo && "live", esperando && "waiting", r.situacao === "carregado" && "rom-pronto"].filter(Boolean).join(" ");
   let corpo = "";
   if (r.situacao === "fechado") {
-    corpo = `<p class="rom-fech">${esc(r.veiculo || "—")} · ${esc(r.motorista || "—")} · saída ${r.saida ? hora(r.saida) : "—"}</p>`;
+    corpo = `<p class="rom-fech">${esc(r.veiculo || "—")} · ${esc(r.motorista || "—")} · saída ${r.saida ? hora(r.saida) : "—"}</p>
+      <a class="btn ghost rom-imprimir" href="romaneio.html?id=${r.id}" target="_blank" rel="noopener">Imprimir romaneio</a>`;
   } else if (vivo || r.situacao === "carregado") {
     const pc = v ? Math.round((l / v) * 100) : 0;
     corpo = `<div class="c-live">
@@ -364,7 +365,8 @@ function desenharGaveta() {
       <td>${esc(p.cliente)}<small>${esc(p.cidade || "")}</small></td><td class="r">${n}/${p.volumes}</td></tr>`;
   }).join("");
   const acoes = r.situacao === "aberto" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" data-geeditar="${r.id}">Editar pedidos e ordem</button><button class="btn ghost" data-gedesfazer="${r.id}">Desfazer romaneio</button></div></section>`
-    : r.situacao === "carregado" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" data-gefechar="${r.id}">Fechar romaneio</button></div></section>` : "";
+    : r.situacao === "carregado" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" data-gefechar="${r.id}">Fechar romaneio</button></div></section>`
+    : r.situacao === "fechado" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><a class="btn primary" href="romaneio.html?id=${r.id}" target="_blank" rel="noopener">Imprimir romaneio</a></div></section>` : "";
   gaveta().innerHTML = `
       <header class="dr-head">
         <div><p class="dr-k">Romaneio${oc}</p><h2>${r.numero}</h2></div>
