@@ -298,7 +298,7 @@ npm test
 | `DELETE /api/estoque/notas/:id` | gestor de estoque | (v95) **Lixeira**: exclui a nota do Sankhya ainda sem conferência e fora de carga; ela entra de novo no próximo ciclo |
 | `GET /api/integracao` | gestor de estoque, coordenadores | (v95) a situação da integração: ligada, marco, último ciclo, contagens, fila de gravações e os 200 registros mais recentes (`?tipo=`) |
 | `POST /api/integracao/ligar` · `/desligar` · `/sincronizar` | gestor de estoque, coordenadores | (v95) ligar (guarda o marco), desligar e "Sincronizar agora" (roda um ciclo e devolve o resumo) |
-| `GET /api/equipe` | gestor de expedição (todos), gestor de estoque (só estoquistas) | (v96) `{ perfis, usuarios }`: o cadastro, com `temPin` (o PIN nunca sai) e onde cada um está agora (`operacao`, `setor`) |
+| `GET /api/equipe` | gestor de expedição e gestor de estoque (todos os tipos; v117) | (v96) `{ perfis, usuarios }`: o cadastro, com `temPin` (o PIN nunca sai) e onde cada um está agora (`operacao`, `setor`) |
 | `POST /api/equipe` · `PUT /api/equipe/:login` | os mesmos | (v96) cadastra `{ login, nome, perfil, setorPadrao, pin? }` · altera `{ nome, perfil, setorPadrao, ativo }` (desativar ou mudar o tipo encerra as sessões) |
 | `POST /api/equipe/:login/pin` | os mesmos | (v96) `{ pin }` (4 a 6 números): define ou troca o PIN; só o hash fica guardado |
 | `POST /api/estoque/notas/importar` | gestor de estoque | "Buscar notas do ERP" → `{ importadas, bloqueadas }`. **Simulado** até o Sankhya ser ligado (as notas de exemplo da demonstração); a nota repetida é bloqueada. Cada importada traz `produtosNovos` (cadastrados pela nota) e `avisos` |
@@ -728,7 +728,7 @@ Aprovado em 12/12/2026. Regras puras em `compartilhado/regras/equipe.js`; SQL em
 
 - **Cadastro:** nome, usuário (o ID do login, minúsculo, não muda), PIN de 4 a 6 números (só o hash), tipo e, para
   separador e conferente, o **setor padrão**. Ninguém é apagado: **desativa** (as sessões terminam na hora).
-  O gestor de expedição cadastra todos os tipos; o gestor de estoque, só estoquistas. Ninguém desativa nem muda o tipo
+  O gestor de expedição e o gestor de estoque cadastram todos os tipos (v117; antes o de estoque cadastrava só estoquistas). Ninguém desativa nem muda o tipo
   de si mesmo. Usuário sem PIN existe mas não entra (o login responde igual a PIN errado).
 - **Equipe inicial:** a migração `024` cria os 12 separadores e os 6 conferentes da demonstração **sem PIN**; o gestor
   define o PIN de cada um na tela. (No banco de teste o `semear` apaga os usuários e põe só os de `js/sessao.js`.)

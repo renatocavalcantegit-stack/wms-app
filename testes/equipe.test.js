@@ -37,14 +37,14 @@ test("quem não separa nem confere fica com o setor da Expedição; na edição 
   assert.deepEqual(validarUsuario({ login: "outro", nome: "Ana", perfil: "emb" }), { ok: true, usuario: { nome: "Ana", perfil: "emb", setorPadrao: "exp" } });
 });
 
-test("o gestor de expedição cadastra todos; o de estoque, só estoquistas; os outros, ninguém", () => {
+test("os gestores de expedição e de estoque cadastram todos; os outros, ninguém", () => {
   assert.equal(perfisQueGerencia("coord").length, 8); // v104: + retiradas
-  assert.deepEqual(perfisQueGerencia("gest"), ["estq"]);
+  assert.deepEqual(perfisQueGerencia("gest"), perfisQueGerencia("coord")); // v117
   assert.ok(!gerenciaEquipe("sep") && !gerenciaEquipe("coordmont") && gerenciaEquipe("gest"));
   assert.equal(travaDaEquipe({ quem: "coord", eu: "coordenador", novo: { perfil: "gest", ativo: true } }), null);
-  assert.equal(travaDaEquipe({ quem: "gest", eu: "gestor", novo: { perfil: "sep", ativo: true } }), MSG_SEM_PERMISSAO);
-  // o gestor de estoque não transforma um separador em estoquista (nem o contrário)
-  assert.equal(travaDaEquipe({ quem: "gest", eu: "gestor", atual: { login: "davi", perfil: "sep" }, novo: { perfil: "estq", ativo: true } }), MSG_SEM_PERMISSAO);
+  assert.equal(travaDaEquipe({ quem: "gest", eu: "gestor", novo: { perfil: "sep", ativo: true } }), null);
+  assert.equal(travaDaEquipe({ quem: "gest", eu: "gestor", atual: { login: "davi", perfil: "sep" }, novo: { perfil: "coord", ativo: true } }), null);
+  assert.equal(travaDaEquipe({ quem: "coordmont", eu: "montagem", novo: { perfil: "sep", ativo: true } }), MSG_SEM_PERMISSAO);
   assert.equal(travaDaEquipe({ quem: "gest", eu: "gestor", atual: { login: "ana", perfil: "estq" }, novo: { perfil: "estq", ativo: false } }), null);
 });
 

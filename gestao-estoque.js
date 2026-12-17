@@ -26,7 +26,7 @@ import {
   FILTROS_MOVIMENTACAO, iniciarMovimentacao, telaMovimentacao, cliqueMovimentacao, cliqueModalMovimentacao, enviarModalMovimentacao, ligarMovimentacaoNoServidor,
 } from "./gestao-movimentacao.js";
 import { iniciarOrdem, telaOrdem, cliqueOrdem, mudancaOrdem, ligarOrdemNoServidor, sairDaOrdem } from "./gestao-ordem.js";
-import { abrirEquipe } from "./gestao-equipe.js"; // v96: cadastro dos estoquistas
+import { abrirEquipe } from "./gestao-equipe.js"; // v96: cadastro da equipe (v117: todos os tipos)
 import { iniciarIntegracao, telaIntegracao, cliqueIntegracao, cliqueModalIntegracao, mudancaIntegracao, ligarIntegracaoNoServidor, sairDaIntegracao } from "./gestao-integracao.js";
 import { iniciarImpressoras, telaImpressoras, cliqueImpressoras, cliqueModalImpressoras, enviarModalImpressoras, ligarImpressorasNoServidor, escolherImpressora } from "./gestao-impressoras.js";
 import {
@@ -904,7 +904,7 @@ async function enviarModal(ev) {
 new MutationObserver(() => { if ($("#modal").hidden) $("#modal").classList.remove("wide"); }).observe($("#modal"), { attributes: true, attributeFilter: ["hidden"] });
 
 // usuário: sair ou reiniciar a demonstração
-// v96: com o servidor, a Equipe (o gestor de estoque cadastra os estoquistas)
+// v96: com o servidor, a Equipe (v117: o gestor de estoque cadastra todos os tipos, como o de expedição)
 $("#userBtn").addEventListener("click", () => abrirModal(`<h2>${esc(sess.nome)}</h2><p>Perfil: ${PERFIS[sess.perfil]}</p>
   <div class="m-act">${comServidor ? `<button class="btn ghost" id="btEquipe">Equipe</button>` : ""}<button class="btn ghost" id="btReset">Reiniciar demonstração</button><button class="btn primary" id="btSair">Sair</button></div>`));
 $("#modal").addEventListener("click", (ev) => {

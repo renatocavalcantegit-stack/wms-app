@@ -4,7 +4,8 @@
 //   - nome, usuário (o "ID" do login, não muda depois), PIN numérico de 4 a 6 dígitos (guardado só como hash),
 //     tipo (um dos perfis) e setor padrão (Expedição ou Montagem) para separador e conferente;
 //   - ninguém é apagado: desativa (o histórico guarda quem fez o quê);
-//   - o gestor de expedição cadastra todos; o gestor de estoque, só os estoquistas.
+//   - o gestor de expedição e o gestor de estoque cadastram todos os tipos (v117, 17/12/2026; antes o de estoque
+//     cadastrava só os estoquistas).
 //
 // Operação (separador na conferência, conferente na separação):
 //   - a conferência é só no computador do posto; a separação, só no coletor;
@@ -18,7 +19,7 @@ export const SETORES_DA_EQUIPE = ["exp", "mont"];
 export const PERFIS_DA_OPERACAO = ["sep", "conf"];
 
 // quais perfis cada gestor cadastra (os outros perfis não abrem a Equipe)
-const GERENCIA = { coord: PERFIS_DA_EQUIPE, gest: ["estq"] };
+const GERENCIA = { coord: PERFIS_DA_EQUIPE, gest: PERFIS_DA_EQUIPE };
 export const perfisQueGerencia = (perfil) => GERENCIA[perfil] || [];
 export const gerenciaEquipe = (perfil) => perfisQueGerencia(perfil).length > 0;
 export const podeGerenciar = (quem, perfilDoUsuario) => perfisQueGerencia(quem).includes(perfilDoUsuario);

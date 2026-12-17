@@ -1,6 +1,6 @@
 // Doteo WMS — Gestão (WEB): EQUIPE, o cadastro de usuários (v96). Só com o servidor.
 // Abre pelo menu do usuário (o círculo com as iniciais): na Gestão de Expedição o gestor cadastra todos os tipos;
-// na Gestão de Estoque, só os estoquistas. As regras estão em compartilhado/regras/equipe.js.
+// na Gestão de Estoque, também todos (v117). As regras estão em compartilhado/regras/equipe.js.
 //
 // Cada usuário tem nome, usuário (o "ID" do login, não muda), PIN de 4 a 6 números, tipo e, para separador e
 // conferente, o setor padrão (onde entra no login). O PIN é só da pessoa: o gestor define ou troca, mas nunca vê.

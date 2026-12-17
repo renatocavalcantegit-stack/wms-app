@@ -31,7 +31,7 @@ const pessoas = async (token, quadro, setor = "exp") => {
 let relogio = Date.now() - 60_000;
 const acao = (tipo, dados) => ({ id: randomUUID(), tipo, dados, feitaEm: new Date((relogio += 1000)).toISOString() });
 
-test("só os gestores abrem a Equipe; o de estoque vê só os estoquistas", async () => {
+test("só os gestores abrem a Equipe; o de estoque vê todos, como o de expedição", async () => {
   const sep = (await login("separador2")).json().token;
   assert.equal((await chamar(sep, "GET", "/api/equipe")).statusCode, 403);
   const mont = (await login("montagem")).json().token;
@@ -44,8 +44,8 @@ test("só os gestores abrem a Equipe; o de estoque vê só os estoquistas", asyn
   assert.ok(todos.usuarios.every((u) => u.temPin === true && !("pin_hash" in u) && !("pin" in u)));
 
   const doEstoque = (await chamar(gest, "GET", "/api/equipe")).json();
-  assert.deepEqual(doEstoque.perfis, ["estq"]);
-  assert.deepEqual(doEstoque.usuarios.map((u) => u.login), ["estoquista"]);
+  assert.deepEqual(doEstoque.perfis, todos.perfis); // v117
+  assert.equal(doEstoque.usuarios.length, USERS.length);
 });
 
 test("cadastro sem PIN não entra; com o PIN definido entra no setor padrão", async () => {
@@ -70,12 +70,15 @@ test("cadastro sem PIN não entra; com o PIN definido entra no setor padrão", a
   await chamar(entrou.json().token, "POST", "/api/logout");
 });
 
-test("o gestor de estoque cadastra só estoquista", async () => {
-  assert.equal((await chamar(gest, "POST", "/api/equipe", { login: "bia", nome: "Bia", perfil: "sep", setorPadrao: "exp" })).statusCode, 403);
-  const r = await chamar(gest, "POST", "/api/equipe", { login: "bia", nome: "Bia", perfil: "estq", pin: "5555" });
+test("o gestor de estoque cadastra todos os tipos (v117)", async () => {
+  const r = await chamar(gest, "POST", "/api/equipe", { login: "bia", nome: "Bia", perfil: "sep", setorPadrao: "mont", pin: "5555" });
   assert.equal(r.statusCode, 200);
-  assert.equal(r.json().usuario.setorPadrao, "exp");
-  assert.equal((await chamar(gest, "PUT", "/api/equipe/separador", { nome: "Xavier", perfil: "estq" })).statusCode, 403);
+  assert.equal(r.json().usuario.setorPadrao, "mont");
+  const c = await chamar(gest, "POST", "/api/equipe", { login: "caio", nome: "Caio", perfil: "coord" });
+  assert.equal(c.statusCode, 200);
+  assert.equal((await chamar(gest, "PUT", "/api/equipe/bia", { nome: "Bia", perfil: "conf", setorPadrao: "exp" })).statusCode, 200);
+  // a si mesmo, não
+  assert.equal((await chamar(gest, "PUT", "/api/equipe/gestorestoque", { nome: "Gestor", perfil: "coord" })).statusCode, 403);
 });
 
 test("conferente no coletor separa: sai da Conferência e aparece na Separação", async () => {
