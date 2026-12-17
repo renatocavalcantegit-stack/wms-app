@@ -63,12 +63,20 @@
 .plq-col h4 { margin: 0 0 8px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
 .plq-col h4 span { margin-left: auto; color: var(--ink-3); font-weight: 500; font-size: 12px; }
 .plq-on { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); display: inline-block; }
-.plq-card { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin: 0 0 6px; font: 13px Inter, sans-serif; color: var(--ink); cursor: pointer; text-align: left; }
+.plq-card { width: 100%; display: flex; flex-direction: column; gap: 3px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin: 0 0 6px; font: 13px Inter, sans-serif; color: var(--ink); cursor: pointer; text-align: left; }
 .plq-card:hover { border-color: var(--ink-3); }
 .plq-card.plq-sem { cursor: default; }
-.plq-id { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.plq-id small { color: var(--ink-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.plq-rt { width: 8px; height: 8px; border-radius: 50%; background: var(--rc); flex: none; }
+.plq-l1, .plq-l2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.plq-cli { color: var(--ink-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.plq-rota { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; font-weight: 600; color: var(--ink-2); }
+.plq-rota i { width: 7px; height: 7px; border-radius: 50%; background: var(--rc); }
+.plq-rota.sem { color: var(--red); }
+.plq-rotas { display: flex; flex-wrap: wrap; gap: 6px; }
+.plq-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font: 600 12.5px Inter, sans-serif; color: var(--ink-2); cursor: pointer; }
+.plq-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--rc); }
+.plq-chip b { font-weight: 700; color: var(--ink); }
+.plq-chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.plq-chip.on b { color: #fff; }
 .plq-viva { display: inline-flex; align-items: center; gap: 6px; }
 .plq-pc { display: block; width: 56px; height: 4px; border-radius: 2px; background: var(--line); }
 .plq-pc s { display: block; height: 4px; border-radius: 2px; background: var(--ok); }

@@ -10,7 +10,8 @@ import { esc as escapar } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { buscarQuadro, buscarQuadroDaConferencia, buscarQuadroDoFaturamento, buscarPedido, ouvirQuadro } from "./js/dados/quadro.js";
 import { foraDoHorario } from "./compartilhado/regras/filtros-da-caixa.js";
-import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
+import { rota as rotaPeloId, ROTAS } from "./compartilhado/regras/rotas.js";
+import { AGUARDANDO } from "./compartilhado/regras/aguardando.js";
 import { ligarAcompanhamento, desenhar as desenharAcompanhamento, abrirPedidoNoAcompanhamento } from "./gestao-acompanhamento-real.js";
 
 const esc = (s) => escapar(s ?? "");
@@ -21,7 +22,7 @@ const ABAS = {
   mont: [["sep", "Separação"], ["conf", "Conferência"]],
 };
 const guardado = (() => { try { return JSON.parse(localStorage.getItem(CHAVE)) || {}; } catch { return {}; } })();
-const estado = { area: guardado.area || "exp", aba: guardado.aba || "sep", dados: null, erro: "", diferenca: 0, carregando: false };
+const estado = { area: guardado.area || "exp", aba: guardado.aba || "sep", rota: guardado.rota || "todas", dados: null, erro: "", diferenca: 0, carregando: false };
 let ctx = null; // { sess, tela, ativa, toast }
 let acBox = null, acLigado = false, aberto = null;
 
@@ -31,7 +32,21 @@ const tempo = (t) => { const m = minutos(t); return m == null ? "" : m < 60 ? `$
 // a cor do tempo: até 1h normal, até 3h amarelo, depois vermelho (só para ajudar o olho; metas ficam para depois)
 const corDoTempo = (t) => { const m = minutos(t); return m == null ? "" : m >= 180 ? "mal" : m >= 60 ? "aten" : "ok"; };
 const primeiroNome = (n) => String(n || "").split(/\s+/)[0] || "";
-const rotaPonto = (p) => { const r = p.aguardando ? null : rotaPeloId(p.rota); return r ? `<i class="plq-rt" style="--rc:${r.cor}" title="${esc(r.nome)}"></i>` : ""; };
+// v127: a rota do pedido (o aguardando é o cliente que retira; sem rota = ainda não definida)
+const rotaDe = (p) => (p.aguardando ? AGUARDANDO : rotaPeloId(p.rota) || null);
+const rotaTag = (p) => { const r = rotaDe(p); return r ? `<span class="plq-rota" style="--rc:${r.cor}"><i></i>${esc(r.nome)}</span>` : `<span class="plq-rota sem">Sem rota</span>`; };
+// o filtro de rota (Todas, uma por rota, Aguardando, Sem rota): vale para Separação, Conferência, Faturamento e Embarque
+const chaveDaRota = (p) => (p.aguardando ? "aguardando" : p.rota || "semrota");
+const naRota = (p) => estado.rota === "todas" || chaveDaRota(p) === estado.rota;
+function filtroDeRotas(lista) {
+  if (estado.area !== "exp") return "";
+  const conta = new Map();
+  for (const p of lista) conta.set(chaveDaRota(p), (conta.get(chaveDaRota(p)) || 0) + 1);
+  const opcoes = [...ROTAS.map((r) => [r.id, r.nome, r.cor]), ["aguardando", AGUARDANDO.nome, AGUARDANDO.cor], ["semrota", "Sem rota", "#E10600"]]
+    .filter(([id]) => conta.get(id) || estado.rota === id);
+  const chip = (id, nome, cor, n) => `<button class="plq-chip ${estado.rota === id ? "on" : ""}" data-plqrota="${esc(id)}"${cor ? ` style="--rc:${cor}"` : ""}>${cor ? "<i></i>" : ""}${esc(nome)}<b>${n}</b></button>`;
+  return `<div class="plq-rotas">${chip("todas", "Todas", "", lista.length)}${opcoes.map(([id, nome, cor]) => chip(id, nome, cor, conta.get(id) || 0)).join("")}</div>`;
+}
 
 export function ligarQuadros({ sess, tela, ativa, toast }) {
   ctx = { sess, tela, ativa, toast };
@@ -108,12 +123,15 @@ const coluna = (titulo, sub, cards, vazio = "sem pedidos") => `<section class="p
 const MAX_CAIXA = 40; // a caixa de entrada mostra os mais antigos; o número do topo diz o total
 function maisDe(lista, n) { return lista.length > n ? [...lista.slice(0, n), `<p class="plq-nada">+ ${lista.length - n}</p>`] : lista; }
 const barra = (pc) => `<i class="plq-pc"><s style="width:${Math.max(0, Math.min(100, pc))}%"></s></i>`;
-const cardSimples = (id, rotulo, direita, extra = "") => `<button class="plq-card" data-plqped="${esc(id)}"><span class="plq-id">${extra}<b>${esc(rotulo)}</b></span>${direita}</button>`;
+// o card: número e andamento na 1ª linha; cliente (na Montagem, o montador) e rota na 2ª
+const cardSimples = (id, rotulo, direita, p, cliente = p?.cliente) => `<button class="plq-card" data-plqped="${esc(id)}">
+  <span class="plq-l1"><b>${esc(rotulo)}</b>${direita}</span>
+  <span class="plq-l2"><span class="plq-cli">${esc(cliente || "")}</span>${estado.area === "exp" && p ? rotaTag(p) : ""}</span></button>`;
 const etiqueta = (txt, cls = "") => `<span class="plq-tag ${cls}">${esc(txt)}</span>`;
 
 // ----- Separação -----
 function telaSeparacao(d) {
-  const t = agora(), ps = d.pedidos;
+  const t = agora(), todos = d.pedidos, ps = todos.filter(naRota);
   // a unidade é o pedido ou o lote inteiro
   const unidades = [...Map.groupBy(ps, (p) => p.lote || p.id)].map(([id, lista]) => ({ id, lote: !!lista[0].lote, pedidos: lista, p: lista[0] }));
   const caixa = unidades.filter((u) => u.pedidos.every((p) => p.status === "pendente" && !p.designado_para))
@@ -125,15 +143,16 @@ function telaSeparacao(d) {
   const hoje = d.separadores.reduce((s, x) => s + (x.separados_hoje || 0), 0);
   const card = (u) => {
     const itens = u.pedidos.reduce((s, p) => s + p.itens, 0), feitos = u.pedidos.reduce((s, p) => s + p.itens_feitos, 0);
+    const cli = u.lote ? `${u.p.cliente}${u.pedidos.length > 1 ? ` + ${u.pedidos.length - 1}` : ""}` : u.p.cliente;
     const rot = u.lote ? `${u.id} · ${u.pedidos.length} ped.` : u.p.pedido_pai ? `${nP(u.p.pedido_pai)} ${u.p.parte_numero}/${u.p.partes_total}` : nP(u.p.id);
     if (u.p.status === "andamento") {
       const pc = itens ? Math.round((100 * feitos) / itens) : 0;
-      return cardSimples(u.lote ? u.pedidos[0].id : u.p.id, rot, `<span class="plq-viva">${barra(pc)}${etiqueta(`${pc}%`, "ok")}</span>`, rotaPonto(u.p));
+      return cardSimples(u.lote ? u.pedidos[0].id : u.p.id, rot, `<span class="plq-viva">${barra(pc)}${etiqueta(`${pc}%`, "ok")}</span>`, u.p, cli);
     }
-    if (u.p.designado_para) return cardSimples(u.p.id, rot, `<span class="plq-cinza">na fila</span>`, rotaPonto(u.p));
-    return cardSimples(u.p.id, rot, etiqueta(tempo(u.p.chegada), u.pedidos.some((p) => foraDoHorario(p, t)) ? "mal" : corDoTempo(u.p.chegada)), rotaPonto(u.p));
+    if (u.p.designado_para) return cardSimples(u.p.id, rot, `<span class="plq-cinza">na fila</span>`, u.p, cli);
+    return cardSimples(u.p.id, rot, etiqueta(tempo(u.p.chegada), u.pedidos.some((p) => foraDoHorario(p, t)) ? "mal" : corDoTempo(u.p.chegada)), u.p, cli);
   };
-  return `<div class="pl-kpis">${kpi("Caixa de entrada", caixa.length)}${estado.area === "exp" ? kpi("Fora do horário", fora, fora ? "mal" : "") : ""}
+  return `${filtroDeRotas(todos)}<div class="pl-kpis">${kpi("Caixa de entrada", caixa.length)}${estado.area === "exp" ? kpi("Fora do horário", fora, fora ? "mal" : "") : ""}
       ${kpi("Em separação", emSep)}${kpi("Na fila", naFila)}${kpi("Separados hoje", hoje, "ok")}</div>
     <div class="plq-cols">
       ${coluna("Caixa de entrada", caixa.length, maisDe(caixa.map(card), MAX_CAIXA), "vazia")}
@@ -144,17 +163,17 @@ function telaSeparacao(d) {
 
 // ----- Conferência -----
 function telaConferencia(d) {
-  const cs = d.pedidos.filter((c) => c.status === "aguardando" || c.status === "andamento");
+  const abertas = d.pedidos.filter((c) => c.status === "aguardando" || c.status === "andamento"), cs = abertas.filter(naRota);
   const caixa = cs.filter((c) => c.status === "aguardando" && !c.designado_para).sort((a, b) => Date.parse(a.chegou_em) - Date.parse(b.chegou_em));
   const daPessoa = (login) => cs.filter((c) => (c.conferente || c.designado_para) === login && !caixa.includes(c))
     .sort((a, b) => (b.status === "andamento") - (a.status === "andamento") || (a.ordem_fila ?? 99) - (b.ordem_fila ?? 99));
   const hoje = d.conferentes.reduce((s, x) => s + (x.conferidos_hoje || 0), 0);
   const card = (c) => {
-    if (c.status === "andamento") return cardSimples(c.pedido, nP(c.pedido), `<span class="plq-viva">${barra(c.andamento?.pc || 0)}${etiqueta(`${c.andamento?.pc || 0}%`, "ok")}</span>`, rotaPonto(c));
-    if (c.designado_para) return cardSimples(c.pedido, nP(c.pedido), `<span class="plq-cinza">na fila</span>`, rotaPonto(c));
-    return cardSimples(c.pedido, nP(c.pedido), etiqueta(tempo(c.chegou_em), corDoTempo(c.chegou_em)), rotaPonto(c));
+    if (c.status === "andamento") return cardSimples(c.pedido, nP(c.pedido), `<span class="plq-viva">${barra(c.andamento?.pc || 0)}${etiqueta(`${c.andamento?.pc || 0}%`, "ok")}</span>`, c);
+    if (c.designado_para) return cardSimples(c.pedido, nP(c.pedido), `<span class="plq-cinza">na fila</span>`, c);
+    return cardSimples(c.pedido, nP(c.pedido), etiqueta(tempo(c.chegou_em), corDoTempo(c.chegou_em)), c);
   };
-  return `<div class="pl-kpis">${kpi("Caixa de entrada", caixa.length)}${kpi("Conferindo", cs.filter((c) => c.status === "andamento").length)}
+  return `${filtroDeRotas(abertas)}<div class="pl-kpis">${kpi("Caixa de entrada", caixa.length)}${kpi("Conferindo", cs.filter((c) => c.status === "andamento").length)}
       ${kpi("Na fila", cs.filter((c) => c.status === "aguardando" && c.designado_para).length)}${kpi("Conferidos hoje", hoje, "ok")}</div>
     <div class="plq-cols">
       ${coluna("Caixa de entrada", caixa.length, maisDe(caixa.map(card), MAX_CAIXA), "vazia")}
@@ -165,13 +184,13 @@ function telaConferencia(d) {
 
 // ----- Faturamento -----
 function telaFaturamento(d) {
-  const ps = d.pedidos.filter((p) => !p.acrescimoDe);
+  const todos = d.pedidos.filter((p) => !p.acrescimoDe), ps = todos.filter(naRota);
   const aLiberar = ps.filter((p) => p.conferido && p.faturista == null);
   const naoConferidos = ps.filter((p) => !p.conferido);
   const daFaturista = (cod) => ps.filter((p) => p.faturista === cod).sort((a, b) => (a.ordem ?? 99) - (b.ordem ?? 99));
   const aguardandoNota = ps.filter((p) => p.faturista != null).length;
-  const card = (p, desde) => cardSimples(p.id, nP(p.id), etiqueta(tempo(desde), corDoTempo(desde)), rotaPonto(p));
-  return `<div class="pl-kpis">${kpi("A liberar", aLiberar.length)}${kpi("Aguardando nota", aguardandoNota)}
+  const card = (p, desde) => cardSimples(p.id, nP(p.id), etiqueta(tempo(desde), corDoTempo(desde)), p);
+  return `${filtroDeRotas(todos)}<div class="pl-kpis">${kpi("A liberar", aLiberar.length)}${kpi("Aguardando nota", aguardandoNota)}
       ${kpi("Esperando outra parte", naoConferidos.length)}${kpi("Faturados hoje", d.faturadosHoje, "ok")}</div>
     <div class="plq-cols">
       ${coluna("A liberar", aLiberar.length, maisDe(aLiberar.map((p) => card(p, p.conferidoEm)), MAX_CAIXA), "nenhum")}
@@ -181,23 +200,23 @@ function telaFaturamento(d) {
 
 // ----- Embarque -----
 function telaEmbarque(d) {
-  const rs = d.romaneios;
+  const rs = d.romaneios.filter(naRota);
   const abertos = rs.filter((r) => r.situacao === "aberto"), carregando = rs.filter((r) => r.situacao === "carregando");
   const carregados = rs.filter((r) => r.situacao === "carregado");
   const fechadosHoje = d.operadores.reduce((s, x) => s + (x.fechados_hoje || 0), 0);
   const volumes = (r) => { const t = r.pedidos.reduce((s, p) => s + Number(p.volumes || 0), 0), l = r.pedidos.reduce((s, p) => s + (p.lidos?.length || 0), 0); return { t, l }; };
   const cardR = (r) => {
-    const v = volumes(r), pc = v.t ? Math.round((100 * v.l) / v.t) : 0, rt = rotaPeloId(r.rota);
+    const v = volumes(r), pc = v.t ? Math.round((100 * v.l) / v.t) : 0;
     const dir = r.situacao === "carregando" ? `<span class="plq-viva">${barra(pc)}${etiqueta(`${v.l}/${v.t} vol.`, "ok")}</span>`
       : `<span class="plq-cinza">${r.pedidos.length} ped. · ${v.t} vol.</span>`;
-    return `<div class="plq-card plq-sem"><span class="plq-id">${rt ? `<i class="plq-rt" style="--rc:${rt.cor}"></i>` : ""}<b>${esc(r.numero)}</b>
-      <small>${esc(rt?.nome || "")}${r.operadorNome ? ` · ${esc(primeiroNome(r.operadorNome))}` : ""}</small></span>${dir}</div>`;
+    return `<div class="plq-card plq-sem"><span class="plq-l1"><b>${esc(r.numero)}</b>${dir}</span>
+      <span class="plq-l2"><span class="plq-cli">${r.operadorNome ? esc(primeiroNome(r.operadorNome)) : "sem operador"}</span>${rotaTag(r)}</span></div>`;
   };
-  const semRomaneio = d.faturados.filter((p) => !p.acrescimoDe);
-  return `<div class="pl-kpis">${kpi("Faturados sem romaneio", semRomaneio.length)}${kpi("Romaneios abertos", abertos.length)}
+  const semRomaneio = d.faturados.filter((p) => !p.acrescimoDe && naRota(p));
+  return `${filtroDeRotas([...d.faturados.filter((p) => !p.acrescimoDe), ...d.romaneios])}<div class="pl-kpis">${kpi("Faturados sem romaneio", semRomaneio.length)}${kpi("Romaneios abertos", abertos.length)}
       ${kpi("Carregando", carregando.length)}${kpi("Carregados", carregados.length)}${kpi("Fechados hoje", fechadosHoje, "ok")}</div>
     <div class="plq-cols">
-      ${coluna("Faturados sem romaneio", semRomaneio.length, maisDe(semRomaneio.map((p) => cardSimples(p.id, nP(p.id), `<span class="plq-cinza">${p.volumes} vol.</span>`, rotaPonto(p))), MAX_CAIXA), "nenhum")}
+      ${coluna("Faturados sem romaneio", semRomaneio.length, maisDe(semRomaneio.map((p) => cardSimples(p.id, nP(p.id), `<span class="plq-cinza">${p.volumes} vol.</span>`, p)), MAX_CAIXA), "nenhum")}
       ${coluna("Abertos", abertos.length, abertos.map(cardR), "nenhum")}
       ${coluna("Carregando", carregando.length, carregando.map(cardR), "nenhum")}
       ${coluna("Carregados", carregados.length, carregados.map(cardR), "nenhum")}
@@ -240,12 +259,15 @@ function aoClicar(e) {
   if (a) return trocar(a.dataset.plqarea, estado.aba);
   const b = e.target.closest("[data-plqaba]");
   if (b) return trocar(estado.area, b.dataset.plqaba);
+  const r = e.target.closest("[data-plqrota]");
+  if (r) { estado.rota = r.dataset.plqrota; guardar(); return desenharQuadros(); }
   const c = e.target.closest("[data-plqped]");
   if (c) abrirPedido(c.dataset.plqped);
 }
 function trocar(area, aba) {
   estado.area = area; estado.aba = ABAS[area].some(([id]) => id === aba) ? aba : "sep";
   estado.dados = null; estado.erro = "";
-  localStorage.setItem(CHAVE, JSON.stringify({ area: estado.area, aba: estado.aba }));
+  guardar();
   mostrarQuadros();
 }
+const guardar = () => localStorage.setItem(CHAVE, JSON.stringify({ area: estado.area, aba: estado.aba, rota: estado.rota }));
