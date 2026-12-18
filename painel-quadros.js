@@ -183,7 +183,8 @@ function telaConferencia(d) {
     .sort((a, b) => (b.status === "andamento") - (a.status === "andamento") || (a.ordem_fila ?? 99) - (b.ordem_fila ?? 99));
   const hoje = d.conferentes.reduce((s, x) => s + (x.conferidos_hoje || 0), 0);
   const card = (c) => {
-    if (c.status === "andamento") return cardSimples(c.pedido, nP(c.pedido), `<span class="plq-viva">${barra(c.andamento?.pc || 0)}${etiqueta(`${c.andamento?.pc || 0}%`, "ok")}</span>`, c);
+    // v133: cronômetro desde o início da conferência; a barra vai para a terceira linha (como na Separação)
+    if (c.status === "andamento") return cardSimples(c.pedido, nP(c.pedido), cronometro(c.inicio), c, c.cliente, `${barra(c.andamento?.pc || 0)}${etiqueta(`${c.andamento?.pc || 0}%`, "ok")}`);
     if (c.designado_para) return cardSimples(c.pedido, nP(c.pedido), `<span class="plq-cinza">na fila</span>`, c);
     return cardSimples(c.pedido, nP(c.pedido), etiqueta(tempo(c.chegou_em), corDoTempo(c.chegou_em)), c);
   };

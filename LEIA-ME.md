@@ -98,6 +98,7 @@ Cada mudança de tela aprovada daqui para frente entra nesta lista.
 | v130 | Porcentagem da separação por itens | na Gestão › Separação, a gaveta do pedido e a do lote passam a calcular a porcentagem por **itens** (linhas separadas ÷ linhas do pedido), igual ao card; antes a gaveta contava unidades e mostrava outro número (ex.: 8% no card e 11% na gaveta). As unidades continuam aparecendo como informação. Sem migração |
 | v131 | Separação de pedido dividido no coletor | **correção**: a parte de um pedido dividido mantém os números dos itens do pedido original (a parte 4 pode ter os itens 173 a 179), mas o coletor mandava a posição na lista (1, 2, 3…) e o servidor recusava cada bipe ("ITEM 1 NÃO EXISTE NO PEDIDO"). Agora o coletor manda o número do item do servidor. Teste de ponta a ponta novo em `e2e/sincronizacao.spec.js` (divide um pedido e separa a parte 2 pelo coletor). Sem migração |
 | v132 | Cronômetro nos Quadros do Gestor Logístico | nos Quadros › Separação (Expedição e Montagem), o card em separação mostra o **cronômetro** desde o início da separação (no lote, desde o primeiro pedido), andando a cada segundo, e a barra do andamento passa para uma terceira linha, mais larga. Sem migração |
+| v133 | Cronômetro na Conferência dos Quadros | nos Quadros › Conferência (Expedição e Montagem), o card em conferência também mostra o **cronômetro** desde o início da conferência, com a barra do andamento na terceira linha, igual à Separação. Sem migração |
 
 ## Estrutura
 
