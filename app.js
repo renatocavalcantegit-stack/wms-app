@@ -104,13 +104,16 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   const pedirEnvio = iniciarSincronizacao({ sessao: () => session(), aoMudar: aposEnvio, passo: passoDaVez });
   // o passo do item da vez, para a Gestão encher a bolinha do item (v63): 1 = endereço lido, 2 = produto bipado.
   // No lote, vale para cada caixa da parada que ainda não foi confirmada.
+  // v131: o número do item no servidor. Na parte de um pedido dividido os itens mantêm o número do pedido original
+  // (a parte 4 pode ter os itens 173 a 179); a posição na lista só vale para pedido sem número (demonstração).
+  const seqDoItem = (i, idx) => i?.seq ?? idx + 1;
   function passoDaVez() {
     if (!(current || lote) || $("#viewPick").hidden) return null;
     const e = etapa(), passo = e === "produto" ? 1 : e === "quantidade" ? 2 : 0;
     if (!passo) return null;
     const itens = lote
-      ? parada().linhas.filter((l) => l.status === "pendente").map((l) => ({ pedido: l.pedido, sequencia: l.idx + 1 }))
-      : [{ pedido: current.id, sequencia: current.atual + 1 }];
+      ? parada().linhas.filter((l) => l.status === "pendente").map((l) => ({ pedido: l.pedido, sequencia: seqDoItem(itemDaLinha(l), l.idx) }))
+      : [{ pedido: current.id, sequencia: seqDoItem(current.itens[current.atual], current.atual) }];
     return itens.length ? { passo, itens } : null;
   }
   function registrar(tipo, dados) {
@@ -917,13 +920,13 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       // só a caixa da vez: a parada termina quando todas as caixas foram confirmadas
       const l = vez(), i = itemDaLinha(l);
       Object.assign(i, { sep: i.qtd, status: "ok", motivo: "" }); baixar(l.pedido, i);
-      registrar("separacao.item", { pedido: l.pedido, sequencia: l.idx + 1, qtdSeparada: i.qtd, status: "ok", endereco: enderecoLido() });
+      registrar("separacao.item", { pedido: l.pedido, sequencia: seqDoItem(i, l.idx), qtdSeparada: i.qtd, status: "ok", endereco: enderecoLido() });
       save(); vibrate(30);
       return depoisDaCaixa(`Caixa ${l.pos} confirmada`);
     }
     const i = item();
     Object.assign(i, { sep: v, status: "ok", motivo: "" }); save();
-    registrar("separacao.item", { pedido: current.id, sequencia: current.itens.indexOf(i) + 1, qtdSeparada: v, status: "ok", endereco: enderecoLido() });
+    registrar("separacao.item", { pedido: current.id, sequencia: seqDoItem(i, current.itens.indexOf(i)), qtdSeparada: v, status: "ok", endereco: enderecoLido() });
     baixar(current.id, i);
     next();
   }
@@ -994,7 +997,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   function lancarFalta(l, q, motivo) {
     const i = itemDaLinha(l);
     Object.assign(i, { sep: q, status: "falta", motivo });
-    registrar("separacao.item", { pedido: l.pedido, sequencia: l.idx + 1, qtdSeparada: q, status: "falta", motivo, endereco: enderecoLido() });
+    registrar("separacao.item", { pedido: l.pedido, sequencia: seqDoItem(i, l.idx), qtdSeparada: q, status: "falta", motivo, endereco: enderecoLido() });
     baixar(l.pedido, i);
   }
   function fecharFaltaDoLote(l, q) {
@@ -1023,7 +1026,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     const i = item();
     const q = quantidadeDaFalta(i.qtd); if (q == null) return;
     Object.assign(i, { sep: q, status: "falta", motivo: reason });
-    registrar("separacao.item", { pedido: current.id, sequencia: current.itens.indexOf(i) + 1, qtdSeparada: q, status: "falta", motivo: reason, endereco: enderecoLido() });
+    registrar("separacao.item", { pedido: current.id, sequencia: seqDoItem(i, current.itens.indexOf(i)), qtdSeparada: q, status: "falta", motivo: reason, endereco: enderecoLido() });
     save(); closeSheets(); vibrate(40);
     baixar(current.id, i);
     toast(`Falta registrada · ${fq(q)}/${fq(i.qtd)}`);

@@ -92,6 +92,8 @@ export function pedidoDoServidor(p) {
     obsPedido: p.observacao_pedido || null, obsPara: p.observacao_para ?? null, ciencias: p.ciencias || [],
     parte: p.pedido_pai ? { pai: p.pedido_pai, n: p.parte_numero, de: p.partes_total, ruas: p.parte_ruas, por: p.dividido_por } : null,
     itens: p.itens.map((i) => ({
+      // v131: o número do item no servidor (na parte de um pedido dividido não começa do 1)
+      seq: i.sequencia,
       sku: i.produto, ean: i.codigos_de_barras[0] || "", eans: i.codigos_de_barras, desc: i.descricao, un: i.un,
       checkout: i.checkout, tipo: tipoDoProduto(i.descricao), end: i.endereco_codigo,
       qtd: i.qtd, sep: i.qtd_separada, status: i.status, motivo: i.motivo,

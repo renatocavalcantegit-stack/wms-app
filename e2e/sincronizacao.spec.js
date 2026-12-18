@@ -69,3 +69,33 @@ test("sem rede no meio da separação: o coletor termina o pedido e a fila vai p
   expect(await itensNoBanco("PV-10421")).toEqual(pedido.itens.map(() => "ok"));
   await expect.poll(async () => page.evaluate(() => JSON.parse(localStorage.getItem("wms-bb-fila-v1")).length)).toBe(0);
 });
+
+// v131: a parte de um pedido dividido mantém os números dos itens do pedido original (a parte 2 não começa do 1).
+// O coletor tem que mandar o número do servidor, não a posição na lista (senão: "ITEM 1 NÃO EXISTE NO PEDIDO").
+test("parte 2 de um pedido dividido: o coletor separa e o servidor aceita cada item", async ({ page }) => {
+  const { USERS } = await import("../js/sessao.js");
+  const sep2 = USERS.find((u) => u.login === "separador2");
+  // um pedido pendente com 3+ itens, dividido como o coordenador faz na Gestão: o 1º item numa parte, o resto na outra
+  const { dividirPedido } = await import("../server/src/consultas/divisao.js");
+  const orig = (await pool.query(`SELECT p.id FROM pedidos p WHERE p.setor = 'exp' AND p.status = 'pendente' AND p.pedido_pai IS NULL AND p.lote IS NULL
+      AND (SELECT count(*) FROM itens_pedido i WHERE i.pedido_id = p.id) >= 3 ORDER BY p.id LIMIT 1`)).rows[0].id;
+  const todas = (await pool.query("SELECT sequencia FROM itens_pedido WHERE pedido_id = $1 ORDER BY sequencia", [orig])).rows.map((r) => r.sequencia);
+  await dividirPedido(pool, { setor: "exp", pedido: orig, grupos: [[todas[0]], todas.slice(1)], por: "coordenador" });
+  const ID = `${orig}/2`;
+  await pool.query("UPDATE pedidos SET designado_para = 'separador2', ordem_fila = 0 WHERE id = $1", [ID]);
+  const seqs = (await pool.query("SELECT sequencia FROM itens_pedido WHERE pedido_id = $1 ORDER BY sequencia", [ID])).rows.map((r) => r.sequencia);
+  expect(seqs[0]).toBeGreaterThan(1); // o caso do problema: a parte não começa do item 1
+  await page.goto(`${endereco}/`);
+  await page.locator("#loginName").fill(sep2.login);
+  await page.locator("#loginPin").fill(sep2.pin);
+  await page.locator("#loginForm button[type=submit]").click();
+  await expect(page.locator("#viewHome .sinc-estado")).toBeVisible();
+  await abrirPedidoNoColetor(page, ID);
+  const pedido = (await separacao(page)).find((o) => o.id === ID);
+  for (const item of pedido.itens) await separarItem(page, item);
+  await lerDoca(page, "R9002-P1-A100-AP102");
+  await expect.poll(async () => (await pedidoNoBanco(ID)).status, { timeout: 20_000 }).toBe("concluido");
+  expect((await itensNoBanco(ID)).every((s) => s === "ok")).toBe(true);
+  const recusadas = (await pool.query("SELECT motivo FROM acoes_recebidas WHERE login = 'separador2' AND resultado = 'recusada'")).rows;
+  expect(recusadas).toEqual([]);
+});
