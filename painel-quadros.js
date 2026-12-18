@@ -61,6 +61,8 @@ export function ligarQuadros({ sess, tela, ativa, toast }) {
     clearTimeout(espera); espera = setTimeout(carregar, 500);
   });
   setInterval(() => { if (ativa()) carregar(); }, RESERVA_MS);
+  // v132: os cronômetros dos cards andam a cada segundo (sem redesenhar a tela)
+  setInterval(() => { if (ativa()) for (const el of tela.querySelectorAll("[data-plqdesde]")) el.textContent = decorrido(Number(el.dataset.plqdesde)); }, 1000);
   tela.addEventListener("click", aoClicar);
   document.querySelector("#drScrim").addEventListener("click", () => { if (aberto) fecharGaveta(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && aberto) fecharGaveta(); });
@@ -128,9 +130,16 @@ const MAX_CAIXA = 40; // a caixa de entrada mostra os mais antigos; o número do
 function maisDe(lista, n) { return lista.length > n ? [...lista.slice(0, n), `<p class="plq-nada">+ ${lista.length - n}</p>`] : lista; }
 const barra = (pc) => `<i class="plq-pc"><s style="width:${Math.max(0, Math.min(100, pc))}%"></s></i>`;
 // o card: número e andamento na 1ª linha; cliente (na Montagem, o montador) e rota na 2ª
-const cardSimples = (id, rotulo, direita, p, cliente = p?.cliente) => `<button class="plq-card" data-plqped="${esc(id)}">
+// extra (v132): uma terceira linha (a barra do andamento, no card em separação)
+const cardSimples = (id, rotulo, direita, p, cliente = p?.cliente, extra = "") => `<button class="plq-card" data-plqped="${esc(id)}">
   <span class="plq-l1"><b>${esc(rotulo)}</b>${direita}</span>
-  <span class="plq-l2"><span class="plq-cli">${esc(cliente || "")}</span>${estado.area === "exp" && p ? rotaTag(p) : ""}</span></button>`;
+  <span class="plq-l2"><span class="plq-cli">${esc(cliente || "")}</span>${estado.area === "exp" && p ? rotaTag(p) : ""}</span>${extra ? `<span class="plq-l3">${extra}</span>` : ""}</button>`;
+// v132: cronômetro da separação (desde o início; o relógio do servidor vale). Atualizado a cada segundo por ligarQuadros.
+const decorrido = (desde) => {
+  const t = Math.max(0, Math.floor((agora() - desde) / 1000)), h = Math.floor(t / 3600), mm = String(Math.floor(t / 60) % 60).padStart(2, "0"), ss = String(t % 60).padStart(2, "0");
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+};
+const cronometro = (inicio) => { const d = Date.parse(inicio); return Number.isFinite(d) ? `<span class="plq-crono" data-plqdesde="${d}">${decorrido(d)}</span>` : ""; };
 const etiqueta = (txt, cls = "") => `<span class="plq-tag ${cls}">${esc(txt)}</span>`;
 
 // ----- Separação -----
@@ -151,7 +160,8 @@ function telaSeparacao(d) {
     const rot = u.lote ? `${u.id} · ${u.pedidos.length} ped.` : u.p.pedido_pai ? `${nP(u.p.pedido_pai)} ${u.p.parte_numero}/${u.p.partes_total}` : nP(u.p.id);
     if (u.p.status === "andamento") {
       const pc = itens ? Math.round((100 * feitos) / itens) : 0;
-      return cardSimples(u.lote ? u.pedidos[0].id : u.p.id, rot, `<span class="plq-viva">${barra(pc)}${etiqueta(`${pc}%`, "ok")}</span>`, u.p, cli);
+      const inicio = u.pedidos.map((p) => p.inicio).filter(Boolean).sort()[0];
+      return cardSimples(u.lote ? u.pedidos[0].id : u.p.id, rot, cronometro(inicio), u.p, cli, `${barra(pc)}${etiqueta(`${pc}%`, "ok")}`);
     }
     if (u.p.designado_para) return cardSimples(u.p.id, rot, `<span class="plq-cinza">na fila</span>`, u.p, cli);
     return cardSimples(u.p.id, rot, etiqueta(tempo(u.p.chegada), u.pedidos.some((p) => foraDoHorario(p, t)) ? "mal" : corDoTempo(u.p.chegada)), u.p, cli);
