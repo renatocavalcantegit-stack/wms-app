@@ -441,7 +441,7 @@ const diaDe = (d) => new Date(d).toLocaleDateString("pt-BR");
 
 function htmlDoPedido(p) {
   const itens = p.itens, un = itens.reduce((t, i) => t + i.qtd, 0), unFeitas = itens.reduce((t, i) => t + (i.status !== "pendente" ? i.qtd_separada : 0), 0);
-  const feitos = itens.filter((i) => i.status !== "pendente").length, pc = porcento(unFeitas, un);
+  const feitos = itens.filter((i) => i.status !== "pendente").length, pc = porcento(feitos, itens.length); // v130: por itens, igual ao card
   const onde = ondeEsta(p.lote || p.id), vivo = p.status === "andamento";
   const atual = vivo ? itens.find((i) => i.status === "pendente") : null;
   const etapa = p.status === "concluido" ? { txt: `Separado${p.doca ? ` · doca ${p.doca}` : ""}`, cls: "" }
@@ -526,7 +526,7 @@ function htmlDoLote(id, membros) {
   const posicoes = Object.fromEntries(membros.map((p) => [p.id, p.posicao_lote]));
   membros.sort((a, b) => String(a.posicao_lote).localeCompare(String(b.posicao_lote)));
   const todos = membros.flatMap((p) => p.itens);
-  const un = todos.reduce((t, i) => t + i.qtd, 0), unFeitas = todos.reduce((t, i) => t + (i.status !== "pendente" ? i.qtd_separada : 0), 0), pc = porcento(unFeitas, un);
+  const un = todos.reduce((t, i) => t + i.qtd, 0), unFeitas = todos.reduce((t, i) => t + (i.status !== "pendente" ? i.qtd_separada : 0), 0), pc = porcento(todos.filter((i) => i.status !== "pendente").length, todos.length); // v130: por itens, igual ao card
   const quem = membros.find((p) => p.separador)?.separador, inicio = membros.map((p) => p.inicio).filter(Boolean).sort()[0];
   const etapa = vivo ? { txt: `Separando · ${nomeDe(quem)}`, cls: "live" }
     : onde && onde.col !== "inbox" ? { txt: `Na fila de ${nomeDe(onde.col)} · ${posicaoNaFila(onde, id)}º`, cls: "wait" } : { txt: "Aguardando separador", cls: "wait" };
