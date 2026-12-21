@@ -45,8 +45,6 @@ const acao = (tipo, dados) => ({ id: randomUUID(), tipo, dados, feitaEm: new Dat
 const sincronizar = async (acoes) => (await pedir("estoquista", "POST", "/api/sincronizar", { acoes })).corpo;
 const linhas = async () => (await pool.query("SELECT * FROM transferencias_sankhya ORDER BY id")).rows;
 const partes = async () => (await pool.query("SELECT * FROM transferencias_sankhya_partes ORDER BY id")).rows;
-const gravacao = (ligada) => pool.query("UPDATE integracao_estado SET dados = dados || $1::jsonb WHERE id = 1",
-  [JSON.stringify({ gravarTransferencias: ligada })]);
 
 let produto, idA, idB;
 before(async () => {
@@ -83,8 +81,36 @@ test("com a gravação desligada o ciclo não lança nada, e a tela não deixa p
   assert.equal((await pedir("gestorestoque", "POST", `/api/transferencias/${idA}/transferir-falta`)).status, 409);
 });
 
+test("o interruptor (v136): só o gestor de estoque liga; fica no histórico da integração", async () => {
+  assert.equal((await pedir("estoquista", "POST", "/api/transferencias/gravacao", { ligada: true })).status, 403);
+  assert.equal((await pedir("gestorestoque", "POST", "/api/transferencias/gravacao", {})).status, 400);
+  const r = await pedir("gestorestoque", "POST", "/api/transferencias/gravacao", { ligada: true });
+  assert.deepEqual([r.status, r.corpo.gravacaoLigada], [200, true]);
+  const t = (await pedir("gestorestoque", "GET", "/api/transferencias")).corpo;
+  assert.deepEqual([t.gravacaoLigada, t.gravacaoPor, t.integracaoLigada], [true, "gestorestoque", true]);
+  assert.ok(t.gravacaoEm);
+  const hist = (await pool.query("SELECT tipo, mensagem FROM integracao_registros ORDER BY id DESC LIMIT 1")).rows[0];
+  assert.equal(hist.tipo, "ligada");
+  assert.match(hist.mensagem, /Gravação das transferências no Sankhya ligada por gestorestoque/);
+  // ligar de novo não muda nada nem enche o histórico
+  const antes = (await pool.query("SELECT count(*)::int AS n FROM integracao_registros")).rows[0].n;
+  assert.equal((await pedir("gestorestoque", "POST", "/api/transferencias/gravacao", { ligada: true })).status, 200);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM integracao_registros")).rows[0].n, antes);
+});
+
+test("onde o Sankhya não está configurado, o interruptor não liga", async () => {
+  const semSankhya = criarServidor({ pool, integrador: null });
+  const pin = USERS.find((x) => x.login === "gestorestoque").pin;
+  const tk = (await semSankhya.inject({ method: "POST", url: "/api/login", payload: { login: "gestorestoque", pin } })).json().token;
+  const auth = { authorization: `Bearer ${tk}` };
+  const r = await semSankhya.inject({ method: "POST", url: "/api/transferencias/gravacao", headers: auth, payload: { ligada: true } });
+  assert.equal(r.statusCode, 409);
+  assert.equal((await semSankhya.inject({ method: "GET", url: "/api/transferencias", headers: auth })).json().gravacaoLigada, false);
+  await semSankhya.close();
+  delete tokens.gestorestoque; // o login novo pode ter encerrado a sessão anterior
+});
+
 test("ligada: o ciclo cria e lança a parte 1 de cada linha (tudo na pronta, o que tem na parcial)", async () => {
-  await gravacao(true);
   await ciclo(pool, fonte);
   const ps = await partes();
   assert.deepEqual(ps.map((p) => [Number(p.transferencia_id), p.parte, Number(p.qtd), p.codemp, p.situacao, p.pedida_por]), [
@@ -161,4 +187,17 @@ test("sem resposta: a parte espera um minuto e tenta de novo; recusada: o gestor
   assert.deepEqual([c.status, c.corpo.nunota], [200, 700099]);
   assert.equal((await partes()).find((x) => x.id === p.id).cancelada_por, "gestorestoque");
   assert.equal((await pedir("gestorestoque", "POST", `/api/transferencias/${idB}/encerrar`, { motivo: "resolvido no Sankhya" })).status, 200);
+});
+
+test("desligada de novo: o ciclo para de lançar (a parte na fila espera) e a tela volta a não deixar pedir", async () => {
+  await pool.query("UPDATE transferencias_sankhya SET situacao = 'pronta', previsto = 2, transferido = 0, qtd = 2 WHERE id = $1", [idB]);
+  await pool.query("INSERT INTO transferencias_sankhya_partes (transferencia_id, parte, qtd, codemp) VALUES ($1, 9, 2, 2)", [idB]);
+  const r = await pedir("gestorestoque", "POST", "/api/transferencias/gravacao", { ligada: false });
+  assert.deepEqual([r.status, r.corpo.gravacaoLigada], [200, false]);
+  sk.lancadas = [];
+  await ciclo(pool, fonte);
+  assert.equal(sk.lancadas.length, 0);
+  assert.equal((await partes()).find((p) => p.parte === 9).situacao, "a_lancar");
+  assert.equal((await pedir("gestorestoque", "POST", `/api/transferencias/${idB}/transferir-falta`)).status, 409);
+  assert.equal((await pool.query("SELECT tipo FROM integracao_registros ORDER BY id DESC LIMIT 1")).rows[0].tipo, "desligada");
 });

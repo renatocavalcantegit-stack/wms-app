@@ -176,11 +176,12 @@ O serviço liga sozinho com o PC (depois do PostgreSQL) e é religado 5 s depois
 
 ```powershell
 git pull
-cd server; npm ci; npm run migrar
+cd server; npm.cmd ci; npm.cmd run migrar
 Restart-Service WMS-Doteo
 ```
 
-Rodar o `migrar` **antes** de reiniciar: o servidor novo espera as tabelas novas.
+Rodar o `migrar` **antes** de reiniciar: o servidor novo espera as tabelas novas. Use `npm.cmd` (não `npm`): o
+PowerShell desse PC bloqueia o `npm.ps1` ("a execução de scripts foi desabilitada"), e o comando não roda.
 
 **Nunca** ligue de novo o `npm run iniciar` no PC de desenvolvimento apontando para o banco de lá: seriam dois
 servidores conversando com o Sankhya ao mesmo tempo. O banco `wms` desse PC ficou parado em 21/12/2026 como cópia
@@ -1007,7 +1008,7 @@ quem grava é o integrador (`gravarEscritas` em `src/integracao/importar.js`). M
   de gravar duas vezes. Demora ("tempo esgotado", 30 s) também não repete.
 - Caiu de novo: a mensagem leva a causa técnica (ex.: `sem conexão: UND_ERR_SOCKET`). Teste: `testes/cliente-sankhya.test.js`.
 
-## Transferências para o Sankhya (v134, etapa A; v135, etapa B)
+## Transferências para o Sankhya (v134, etapa A; v135, etapa B; v136, etapa C)
 
 Plano aprovado pelo user em 21/12/2026: cada armazenagem confirmada vira uma transferência **TOP 1950** da **DOCA DE ENTRADA
 (5000000)** para o **ESTOQUE (1010000)**, na **empresa da nota**, criada e confirmada pelo próprio WMS (um lançador como o
@@ -1047,8 +1048,12 @@ produção por um interruptor.
   Recusada: **Tentar de novo** (`POST /api/transferencias/partes/:id/tentar-de-novo`) ou **Cancelar a parte**
   (`…/cancelar`; se a transferência ficou criada sem confirmar, o gestor exclui no Sankhya). Encerrar a linha não vale
   com uma parte sendo lançada e cancela a recusada.
-- **Interruptor:** só lança com `integracao_estado.dados.gravarTransferencias = true`. **Na v135 fica desligado** (a tela
-  continua dizendo "Simulação"); a etapa C liga pela tela.
+- **Interruptor (etapa C, v136):** só lança com `integracao_estado.dados.gravarTransferencias = true`. Quem liga e desliga
+  é o gestor de estoque, na aba Transferências (**Ligar a gravação no Sankhya** / **Desligar**, com confirmação):
+  `POST /api/transferencias/gravacao { ligada }` (`gravarTransferenciasNoSankhya`, em `integracao/importar.js`). Guarda
+  quem e quando (`gravarTransferenciasPor/Em`) e escreve no histórico da Integração ("ligada"/"desligada"). Só liga onde
+  o Sankhya está configurado. Desligar não apaga nada: a parte que estiver na fila espera até religar. Sem a integração
+  ligada o ciclo não roda (a tela avisa). Vem **desligado**: ligar em produção é decisão do gestor.
 - **Sandbox (21/12/2026):** criou e confirmou (257064, 257065: doca −2/−3, estoque +2/+3, custo do Sankhya); a mesma parte de
   novo **não duplicou**; o `incluirNota` passou dos 30 s e **gravou depois** da resposta perdida (por isso a busca antes de
   criar e os 2 min); pedir mais que a doca tem: a confirmação foi recusada ("Estoque insuficiente … Validação do estoque:

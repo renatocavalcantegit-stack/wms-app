@@ -3,6 +3,7 @@
 //   GET  /api/transferencias?filtro=abertas|todas|<situação> — as linhas, a contagem por situação e a última conferência
 //   POST /api/transferencias/conferir                        — "Conferir agora": lê o Sankhya na hora (sem esperar o minuto)
 //   POST /api/transferencias/:id/encerrar  { motivo }        — o gestor encerra a linha (resolveu no Sankhya)
+//   v136: POST /api/transferencias/gravacao { ligada }       — o interruptor: liga/desliga a gravação no Sankhya
 //   v135 (só com a gravação ligada):
 //   POST /api/transferencias/:id/transferir-falta            — confere no Sankhya e pede a próxima parte
 //   POST /api/transferencias/partes/:id/tentar-de-novo       — a parte recusada volta para a fila
@@ -10,11 +11,12 @@
 import {
   listarTransferencias, conferirTransferencias, encerrarTransferencia, pedirOQueFalta, tentarParteDeNovo, cancelarParte,
 } from "../consultas/transferencias-sankhya.js";
-import { lerEstado } from "../integracao/importar.js";
+import { lerEstado, gravarTransferenciasNoSankhya } from "../integracao/importar.js";
 import { SITUACOES } from "../../../compartilhado/regras/transferencia-sankhya.js";
 
 export function rotasDasTransferencias(app, { pool, exigirLogin, tempoReal, integrador = null }) {
-  const gravacaoLigada = async () => !!integrador?.fonte?.lancarTransferencia && (await lerEstado(pool))?.gravarTransferencias === true;
+  const ligadaNo = (estado) => !!integrador?.fonte?.lancarTransferencia && estado?.gravarTransferencias === true;
+  const gravacaoLigada = async () => ligadaNo(await lerEstado(pool));
   const SEM_GRAVACAO = "A gravação das transferências no Sankhya ainda está desligada.";
   const comId = { params: { type: "object", properties: { id: { type: "integer", minimum: 1 } }, required: ["id"] } };
 
@@ -27,12 +29,19 @@ export function rotasDasTransferencias(app, { pool, exigirLogin, tempoReal, inte
   app.get("/api/transferencias", {
     ...protegida,
     schema: { querystring: { type: "object", properties: { filtro: { type: "string", enum: ["", "abertas", "todas", ...SITUACOES] } } } },
-  }, async (request) => ({
-    configurada: !!integrador,
-    // v135: o WMS lança no Sankhya? (a etapa C liga; desligada, a tela continua sendo só a simulação)
-    gravacaoLigada: await gravacaoLigada(),
-    ...(await listarTransferencias(pool, request.query.filtro || "abertas")),
-  }));
+  }, async (request) => {
+    const estado = await lerEstado(pool);
+    return {
+      configurada: !!integrador,
+      // v135: o WMS lança no Sankhya? (v136: o gestor liga no interruptor; desligada, a tela é só a simulação)
+      gravacaoLigada: ligadaNo(estado),
+      // v136: quem mexeu no interruptor por último, e se a integração está ligada (sem ela o ciclo não roda)
+      gravacaoPor: estado?.gravarTransferenciasPor ?? null,
+      gravacaoEm: estado?.gravarTransferenciasEm ?? null,
+      integracaoLigada: !!estado?.ligada,
+      ...(await listarTransferencias(pool, request.query.filtro || "abertas")),
+    };
+  });
 
   app.post("/api/transferencias/conferir", protegida, async (request, reply) => {
     if (!integrador?.fonte?.situacaoParaTransferencias) {
@@ -60,6 +69,22 @@ export function rotasDasTransferencias(app, { pool, exigirLogin, tempoReal, inte
     if (r.erro) return reply.code(409).send({ erro: r.erro });
     tempoReal.avisar("estoque", { transferencias: true });
     return { ok: true };
+  });
+
+  // v136 (etapa C): o interruptor. Só liga onde o Sankhya está configurado (o lançador existe).
+  app.post("/api/transferencias/gravacao", {
+    ...protegida,
+    schema: { body: { type: "object", properties: { ligada: { type: "boolean" } }, required: ["ligada"] } },
+  }, async (request, reply) => {
+    const ligada = request.body.ligada;
+    if (ligada && !integrador?.fonte?.lancarTransferencia) {
+      return reply.code(409).send({ erro: "O Sankhya não está configurado neste servidor (credencial no .env)." });
+    }
+    if (ligada === (await gravacaoLigada())) return { ok: true, gravacaoLigada: ligada };
+    await gravarTransferenciasNoSankhya(pool, request.usuario.login, ligada);
+    tempoReal.avisar("estoque", { transferencias: true });
+    tempoReal.avisar("integracao", {});
+    return { ok: true, gravacaoLigada: ligada };
   });
 
   // "Transferir o que falta": confere no Sankhya agora (o saldo da doca pode ter mudado) e pede a próxima parte.

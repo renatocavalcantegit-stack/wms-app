@@ -71,6 +71,18 @@ export async function desligar(pool, login) {
   return lerEstado(pool);
 }
 
+// v136 (etapa C): o interruptor da gravação das transferências no Sankhya (aba Transferências, gestor de estoque).
+// Ligada, o ciclo lança as transferências (lancarTransferencias); desligada, só confere e mostra. Fica no histórico.
+export async function gravarTransferenciasNoSankhya(pool, login, ligada) {
+  await emTransacao(pool, async (c) => {
+    await gravarEstado(c, { gravarTransferencias: !!ligada, gravarTransferenciasPor: login, gravarTransferenciasEm: new Date().toISOString() });
+    await registrar(c, ligada ? "ligada" : "desligada", ligada
+      ? `Gravação das transferências no Sankhya ligada por ${login}: o WMS passa a lançar a TOP 1950 de cada armazenagem.`
+      : `Gravação das transferências no Sankhya desligada por ${login}: o WMS só confere e mostra.`);
+  });
+  return lerEstado(pool);
+}
+
 // ---------- o ciclo ----------
 // Devolve { ligada, importados, atualizados, avisos, escritas, erros: [...] }
 export async function ciclo(pool, fonte) {

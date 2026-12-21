@@ -29,6 +29,10 @@ export const conferirTransferenciasAgora = (sessao, buscar) =>
 export const encerrarTransferencia = (sessao, id, motivo, buscar) =>
   chamar(sessao, `api/transferencias/${Number(id)}/encerrar`, { metodo: "POST", corpo: { motivo } }, buscar);
 
+// v136 (etapa C): o interruptor da gravação no Sankhya (ligada = true/false)
+export const gravarTransferenciasNoSankhya = (sessao, ligada, buscar) =>
+  chamar(sessao, "api/transferencias/gravacao", { metodo: "POST", corpo: { ligada: !!ligada } }, buscar);
+
 // v135 (etapa B, com a gravação ligada): as partes lançadas no Sankhya
 export const transferirOQueFalta = (sessao, id, buscar) =>
   chamar(sessao, `api/transferencias/${Number(id)}/transferir-falta`, { metodo: "POST" }, buscar);

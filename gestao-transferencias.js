@@ -4,13 +4,14 @@
 // a doca da empresa tem; a tela mostra o que seria transferido, o que espera o compras e o que fica para o gestor.
 // Etapa A (v134, simulação): só mostra. Etapa B (v135): com a gravação ligada, o WMS lança cada armazenagem no Sankhya
 // em "partes" (a 1 sozinho; as seguintes o gestor pede em "Transferir o que falta"); a tela mostra cada parte, o número
-// da transferência no Sankhya e as recusas. Regras em compartilhado/regras/transferencia-sankhya.js.
+// da transferência no Sankhya e as recusas. Etapa C (v136): o gestor liga e desliga a gravação aqui (interruptor).
+// Regras em compartilhado/regras/transferencia-sankhya.js.
 import { esc } from "./js/util.js";
 import { formatarQtd } from "./compartilhado/regras/quantidade.js";
 import { ROTULO_DA_SITUACAO, ROTULO_DO_LANCAMENTO, motivoParaNaoLancar } from "./compartilhado/regras/transferencia-sankhya.js";
 import {
   listarTransferencias, conferirTransferenciasAgora, encerrarTransferencia, ouvirTransferencias,
-  transferirOQueFalta, tentarParteDeNovo, cancelarParte,
+  transferirOQueFalta, tentarParteDeNovo, cancelarParte, gravarTransferenciasNoSankhya,
 } from "./js/dados/transferencias.js";
 
 // funções da tela principal (modal, toast, render), entregues por gestao-estoque.js
@@ -78,6 +79,9 @@ function partes(l, gravacao) {
       ${formatarQtd(Number(p.qtd))}${numero} · ${quando(p.quando)}${quem}${extra}</small>`;
   }).join("");
 }
+// v136: quem ligou/desligou a gravação por último
+const quemMexeu = (d) => (d.gravacaoPor ? ` <small class="ge-trf-sub">${d.gravacaoLigada ? "Ligada" : "Desligada"} por ${esc(d.gravacaoPor)} em ${quando(d.gravacaoEm)}.</small>` : "");
+
 // o gestor pode pedir a próxima parte desta linha? (a mesma regra do servidor)
 const podeTransferirOQueFalta = (l) => (l.partes || []).length > 0 && !motivoParaNaoLancar(l, l.partes, { automatico: false });
 
@@ -111,8 +115,11 @@ export function telaTransferencias() {
 
   return cabeca(botoes) + (erro ? `<p class="ge-msg">${esc(erro)}</p>` : "") + `
     ${d.gravacaoLigada
-      ? `<p class="ge-trf-aviso"><b>Gravação ligada.</b> O WMS lança cada armazenagem no Sankhya (TOP 1950) assim que a doca da empresa tem saldo. Não use o botão antigo nas compras que passam pelo WMS.</p>`
-      : `<p class="ge-trf-aviso"><b>Simulação.</b> O WMS ainda não grava no Sankhya: esta tela mostra o que ele transferiria. Continue fazendo as transferências como hoje.</p>`}
+      ? `<div class="ge-trf-aviso ge-trf-ligada"><span><b>Gravação ligada.</b> O WMS lança cada armazenagem no Sankhya (TOP 1950) assim que a doca da empresa tem saldo. Não use o botão antigo nas compras que passam pelo WMS.${quemMexeu(d)}</span>
+          <button class="btn ghost" id="btGravacaoTrf" data-ligar="0">Desligar</button></div>`
+      : `<div class="ge-trf-aviso"><span><b>Simulação.</b> O WMS ainda não grava no Sankhya: esta tela mostra o que ele transferiria. Continue fazendo as transferências como hoje.${quemMexeu(d)}</span>
+          ${d.configurada ? `<button class="btn primary" id="btGravacaoTrf" data-ligar="1">Ligar a gravação no Sankhya</button>` : ""}</div>`}
+    ${d.gravacaoLigada && !d.integracaoLigada ? `<p class="ge-msg">A integração com o Sankhya está desligada: nada é lançado até ela ser ligada (aba Integração).</p>` : ""}
     ${d.configurada ? "" : `<p class="ge-msg">O Sankhya não está configurado neste servidor: a conferência não roda.</p>`}
     <div class="ge-card ge-int-resumo">
       <div class="ge-int-nums">${numeros}</div>
@@ -138,6 +145,23 @@ export function cliqueTransferencias(t) {
       tela.toast(r.ok ? `Conferido no Sankhya: ${r.conferidas} linha(s), ${r.mudaram} mudaram de situação.` : r.erro);
       await carregar();
     });
+    return true;
+  }
+  if (t.id === "btGravacaoTrf") {
+    const ligar = t.dataset.ligar === "1";
+    const n = dados ? (dados.contagem.pronta || 0) + (dados.contagem.parcial || 0) : 0;
+    tela.abrirModal(ligar
+      ? `<h2>Ligar a gravação no Sankhya?</h2>
+        <ul class="ge-trf-lista">
+          <li>O WMS passa a <b>criar e confirmar</b> no Sankhya a transferência TOP 1950 (DOCA DE ENTRADA → ESTOQUE) de cada armazenagem de nota de compra, assim que a doca da empresa tiver saldo.</li>
+          <li>${n ? `<b>${n}</b> linha(s) Pronta ou Parcial na fila: o que ainda não foi lançado delas sai em seguida.` : "Nenhuma linha Pronta ou Parcial na fila agora."}</li>
+          <li><b>Pare de usar o botão antigo do Sankhya</b> nas compras que passam pelo WMS: ele transferiria de novo o que o WMS já transferiu.</li>
+          <li>Para parar, é só desligar aqui. O que já foi lançado continua no Sankhya.</li>
+        </ul>
+        <form id="fGravacaoTrf" data-ligar="1"><div class="m-act"><button type="button" class="btn ghost" data-fechar>Cancelar</button><button class="btn primary">Ligar a gravação</button></div></form>`
+      : `<h2>Desligar a gravação no Sankhya?</h2>
+        <p class="ge-sub">O WMS para de lançar transferências e volta a só conferir e mostrar. O que já foi lançado continua no Sankhya; uma parte que estiver na fila espera até religar. Enquanto estiver desligada, faça as transferências como antes.</p>
+        <form id="fGravacaoTrf" data-ligar="0"><div class="m-act"><button type="button" class="btn ghost" data-fechar>Cancelar</button><button class="btn primary">Desligar</button></div></form>`);
     return true;
   }
   const falta = t.closest("[data-trffalta]");
@@ -188,6 +212,16 @@ export function cliqueTransferencias(t) {
 
 // envio do formulário do modal; devolve true quando tratou
 export function enviarModalTransferencias(f) {
+  if (f.id === "fGravacaoTrf") {
+    const ligar = f.dataset.ligar === "1";
+    gravarTransferenciasNoSankhya(sess, ligar).then(async (r) => {
+      if (!r.ok) return tela.toast(r.erro);
+      tela.fecharModal();
+      tela.toast(ligar ? "Gravação ligada: o WMS lança as transferências no Sankhya." : "Gravação desligada.");
+      await carregar();
+    });
+    return true;
+  }
   if (f.id === "fCancelarParteTrf") {
     cancelarParte(sess, f.dataset.id).then(async (r) => {
       if (!r.ok) return tela.toast(r.erro);

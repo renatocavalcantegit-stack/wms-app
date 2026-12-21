@@ -293,7 +293,13 @@ tr.ge-erro .ge-num-in { border-color: var(--red); background: var(--red-soft); }
 #fEditar .btn:disabled { opacity: .45; cursor: not-allowed; }
 
 /* v134 · Transferências para o Sankhya (fila da armazenagem) */
-.ge-trf-aviso { margin: 0; padding: 10px 14px; border-radius: 10px; background: #FEF3C7; color: #78350F; font-size: 14px; }
+.ge-trf-aviso { margin: 0; padding: 10px 14px; border-radius: 10px; background: #FEF3C7; color: #78350F; font-size: 14px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+/* v136: o interruptor da gravação (ligada = verde) e a lista do modal */
+.ge-trf-aviso .btn { flex-shrink: 0; }
+.ge-trf-aviso .ge-trf-sub { max-width: none; color: inherit; opacity: .8; }
+.ge-trf-ligada { background: var(--ok-soft); color: var(--ok); }
+.ge-trf-lista { margin: 8px 0 4px; padding-left: 18px; font-size: 14px; line-height: 1.5; color: var(--ink-2); }
+.ge-trf-lista li { margin-bottom: 6px; }
 .ge-card:has(> .ge-trf) { overflow-x: auto; }
 .ge-trf td { vertical-align: top; }
 .ge-trf td.mono, .ge-trf td.r { white-space: nowrap; }
