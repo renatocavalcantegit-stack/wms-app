@@ -23,7 +23,7 @@ import { pedirEscrita } from "../consultas/volta-sankhya.js";
 import { acertarAcrescimos, acertarFilas } from "../consultas/faturamento.js";
 import { observacaoComBloco } from "../../../compartilhado/regras/integracao.js";
 import { enderecarItensSemPicking } from "../consultas/sem-picking.js";
-import { conferirTransferencias } from "../consultas/transferencias-sankhya.js";
+import { conferirTransferencias, lancarTransferencias } from "../consultas/transferencias-sankhya.js";
 
 const ESCRITAS_POR_CICLO = 20;
 // v122: texto do Sankhya sem espaços sobrando; vazio vira null
@@ -100,6 +100,15 @@ export async function ciclo(pool, fonte) {
   // v134: a fila de transferências da armazenagem (só lê o Sankhya; cada linha no máximo uma vez por minuto)
   if (fonte.situacaoParaTransferencias) {
     await parte("transferências", async () => { resumo.transferencias = (await conferirTransferencias(pool, fonte)).mudaram; });
+  }
+  // v135 (etapa B): lança as transferências no Sankhya, só com a gravação ligada (a etapa C liga pela tela)
+  if (fonte.lancarTransferencia && estado.gravarTransferencias === true) {
+    await parte("lançar transferências", async () => {
+      const r = await lancarTransferencias(pool, fonte);
+      const mexeu = r.criadas + r.lancadas + r.recusadas;
+      if (mexeu) resumo.transferencias = (resumo.transferencias || 0) + mexeu;
+      if (r.recusadas) resumo.erros.push(`lançar transferências: ${r.recusadas} recusada(s) pelo Sankhya (ver a aba Transferências)`);
+    });
   }
   // por último: a marca de importado do que acabou de entrar sai no mesmo ciclo
   await parte("gravar no Sankhya", () => gravarEscritas(pool, fonte, resumo));

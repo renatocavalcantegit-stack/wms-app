@@ -10,6 +10,7 @@ import {
   dataDoSankhya, dataHoraDoSankhya, financeiroNoPedido, dataHoraParaOSankhya,
 } from "../../../compartilhado/regras/integracao.js";
 import { TOP_TRANSFERENCIA, LOCAL_DOCA, MARCA_DO_WMS } from "../../../compartilhado/regras/transferencia-sankhya.js";
+import { lancarParte } from "./lancador-transferencias.js";
 
 const LIMITE = 200; // documentos por busca (o resto vem no próximo ciclo, segundos depois)
 
@@ -328,6 +329,12 @@ export function criarFonteSankhya(cliente) {
         saldos: saldos.map((r) => ({ codemp: Number(r.CODEMP), produto: String(r.CODPROD), qtd: Number(r.ESTOQUE) })),
         foraDoWms: fora.map((r) => ({ pedido: Number(r.AD_NUNOTAPC), produto: String(r.CODPROD), qtd: Number(r.QTD) })),
       };
+    },
+
+    // v135: lança UMA parte da fila de transferências no Sankhya (TOP 1950, doca → estoque) e confirma.
+    // Nunca lança erro: devolve { resultado: lancada|recusada|falhou, ... } (ver lancador-transferencias.js).
+    lancarTransferencia(parte, { log } = {}) {
+      return lancarParte(cliente, parte, { data: dataHoraParaOSankhya(new Date()).slice(0, 10), log });
     },
 
     // Cria a Ordem de carga do Atacado (CODEMP 1), do jeito que as ordens lançadas à mão estão hoje: Tipo de carga R,

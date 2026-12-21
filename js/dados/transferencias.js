@@ -29,6 +29,14 @@ export const conferirTransferenciasAgora = (sessao, buscar) =>
 export const encerrarTransferencia = (sessao, id, motivo, buscar) =>
   chamar(sessao, `api/transferencias/${Number(id)}/encerrar`, { metodo: "POST", corpo: { motivo } }, buscar);
 
+// v135 (etapa B, com a gravação ligada): as partes lançadas no Sankhya
+export const transferirOQueFalta = (sessao, id, buscar) =>
+  chamar(sessao, `api/transferencias/${Number(id)}/transferir-falta`, { metodo: "POST" }, buscar);
+export const tentarParteDeNovo = (sessao, parteId, buscar) =>
+  chamar(sessao, `api/transferencias/partes/${Number(parteId)}/tentar-de-novo`, { metodo: "POST" }, buscar);
+export const cancelarParte = (sessao, parteId, buscar) =>
+  chamar(sessao, `api/transferencias/partes/${Number(parteId)}/cancelar`, { metodo: "POST" }, buscar);
+
 // o servidor avisa quando o estoque muda (inclusive a fila de transferências)
 export function ouvirTransferencias(sessao, aoAvisar) {
   const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);

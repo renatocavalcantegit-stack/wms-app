@@ -3,6 +3,7 @@
 //
 //   consultar(sql)            → linhas do DbExplorerSP.executeQuery (só SELECT; o resto é recusado aqui mesmo)
 //   salvarCabecalho(nunota, campos) → grava campos do cabeçalho (TGFCAB) pelo DatasetSP.save, como a tela do Sankhya
+//   chamarComercial(servico, corpo) → serviços do módulo comercial "mgecom" (v135: CACSP.incluirNota e confirmarNota)
 //
 // v119: quando a CONEXÃO cai (não é demora: o Sankhya fecha uma conexão parada e a próxima chamada falha), a LEITURA
 // (login e consultar) tenta de novo na hora, uma vez. Gravações não repetem aqui (a fila de escritas e a Ordem de
@@ -11,11 +12,18 @@ const AUTH_PADRAO = "https://api.sankhya.com.br/authenticate";
 const SERVICO_PADRAO = "https://api.sankhya.com.br/gateway/v1/mge/service.sbr";
 
 export class ErroDoSankhya extends Error {}
+// v135: numa GRAVAÇÃO, saber o tipo do erro decide o que fazer:
+//   recusa  = o Sankhya respondeu que não (regra de negócio): tentar de novo igual não adianta;
+//   incerto = a resposta não chegou (tempo esgotado, conexão caiu): ele pode ter gravado; procurar antes de repetir.
+// Os dois continuam sendo ErroDoSankhya (quem já trata ErroDoSankhya não muda).
 
 // a causa técnica da queda (ex.: ECONNRESET, UND_ERR_SOCKET), sem endereço nem credencial
 export const causaDaQueda = (e) => String(e?.cause?.code || e?.cause?.name || e?.code || e?.name || "desconhecida").slice(0, 60);
 
 export const sankhyaConfigurado = (env = process.env) => !!(env.SANKHYA_CLIENT_ID && env.SANKHYA_CLIENT_SECRET && env.SANKHYA_X_TOKEN);
+
+// a mensagem do Sankhya, sem marcação HTML (ele às vezes manda <br> e afins) e sem passar de 500 caracteres
+const mensagemCurta = (m) => String(m ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 500);
 
 // as linhas do DbExplorer vêm como listas; os nomes das colunas vêm em fieldsMetadata
 function linhasDaResposta(data) {
@@ -30,13 +38,13 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
   if (!sankhyaConfigurado(env)) throw new ErroDoSankhya("Credencial do Sankhya ausente no .env.");
   let credencial = null, validaAte = 0, pedindo = null;
 
-  async function chamarHttp(url, opcoes, { repetir = false } = {}) {
+  async function chamarHttp(url, opcoes, { repetir = false, limiteMs = tempoLimiteMs } = {}) {
     try {
-      return await fetch(url, { ...opcoes, signal: AbortSignal.timeout(tempoLimiteMs) });
+      return await fetch(url, { ...opcoes, signal: AbortSignal.timeout(limiteMs) });
     } catch (e) {
-      if (e.name === "TimeoutError") throw new ErroDoSankhya("Sankhya fora do ar ou lento (tempo esgotado).");
-      if (repetir) return chamarHttp(url, opcoes);
-      throw new ErroDoSankhya(`Sankhya fora do ar ou lento (sem conexão: ${causaDaQueda(e)}).`);
+      if (e.name === "TimeoutError") throw Object.assign(new ErroDoSankhya("Sankhya fora do ar ou lento (tempo esgotado)."), { incerto: true });
+      if (repetir) return chamarHttp(url, opcoes, { limiteMs });
+      throw Object.assign(new ErroDoSankhya(`Sankhya fora do ar ou lento (sem conexão: ${causaDaQueda(e)}).`), { incerto: true });
     }
   }
   async function lerJson(resposta, oQue) {
@@ -62,24 +70,33 @@ export function criarClienteSankhya(env = process.env, { tempoLimiteMs = 30_000 
     try { return await pedindo; } finally { pedindo = null; }
   }
 
-  async function servico(nome, corpo, { repetir = false } = {}) {
-    const url = new URL(env.SANKHYA_SERVICE_URL || SERVICO_PADRAO);
+  async function servico(nome, corpo, { repetir = false, modulo = "mge", limiteMs = tempoLimiteMs } = {}) {
+    // o endereço do .env é o do módulo "mge"; o comercial é o mesmo caminho com "mgecom"
+    const url = new URL((env.SANKHYA_SERVICE_URL || SERVICO_PADRAO).replace(/\/mge\/service\.sbr/, `/${modulo}/service.sbr`));
     url.searchParams.set("serviceName", nome);
     url.searchParams.set("outputType", "json");
     const resposta = await chamarHttp(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: await autenticar() },
       body: JSON.stringify({ serviceName: nome, requestBody: corpo }),
-    }, { repetir });
+    }, { repetir, limiteMs });
     const data = await lerJson(resposta, nome);
     if (!resposta.ok || data?.status !== "1") {
       if ([401, 403].includes(resposta.status)) { credencial = null; validaAte = 0; }
-      throw new ErroDoSankhya(`${nome}: ${data?.statusMessage || `HTTP ${resposta.status}`}`);
+      const erro = new ErroDoSankhya(`${nome}: ${mensagemCurta(data?.statusMessage) || `HTTP ${resposta.status}`}`);
+      // respondeu (HTTP 200) com status diferente de 1: é recusa; erro 5xx: não dá para saber se gravou
+      if (resposta.ok) erro.recusa = true; else if (resposta.status >= 500) erro.incerto = true;
+      throw erro;
     }
     return data;
   }
 
   return {
+    // v135: um serviço do módulo comercial (mgecom). Gravação: nunca repete sozinha (quem chama procura antes).
+    // Espera até 2 minutos: no sandbox o incluirNota passou de 30 s e gravou depois (21/12/2026).
+    async chamarComercial(nome, corpo) {
+      return servico(nome, corpo, { modulo: "mgecom", limiteMs: Math.max(tempoLimiteMs, 120_000) });
+    },
     async consultar(sql) {
       const texto = String(sql).trim();
       if (!/^(SELECT|WITH)\b/i.test(texto) || /;\s*\S/.test(texto)) throw new ErroDoSankhya("Só consultas (SELECT) passam pelo DbExplorer.");

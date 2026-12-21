@@ -21,7 +21,8 @@
 //  - sem_saldo:  a nota entrou e a doca da empresa não tem nada desse produto → pendente para o gestor.
 //  - fora_do_wms: já foi transferida fora do WMS (nada a fazer).
 //  - transferida / encerrada: terminadas (pelo WMS no Sankhya, ou o gestor encerrou).
-// Nesta primeira etapa (A) o WMS NÃO grava no Sankhya: a fila mostra o que transferiria.
+// Na etapa A (v134) o WMS só mostrava o que transferiria. Na etapa B (v135) ele LANÇA a transferência no Sankhya
+// (ver "o lançamento", no fim deste arquivo), quando a gravação estiver ligada.
 
 import { arredondarQtd } from "./quantidade.js";
 
@@ -99,7 +100,94 @@ export function avaliarFila(linhas, sankhya) {
   });
 }
 
-/** A observação da transferência no Sankhya (etapa B): por ela o WMS acha as suas e a pessoa sabe de onde veio. */
-export function observacaoDaTransferencia({ id, notaNumero, pedido, produto }) {
-  return `${MARCA_DO_WMS} · armazenagem ${id} · NF ${notaNumero ?? "—"} · pedido ${pedido} · produto ${produto}`;
+// ---------- o lançamento (etapa B, v135; plano aprovado pelo user em 21/12/2026) ----------
+// Cada armazenagem vira uma transferência no Sankhya ("parte 1"). Se a doca não tinha tudo, o gestor resolve no
+// Sankhya e depois aperta "Transferir o que falta": vira a "parte 2" (e assim por diante), outra transferência.
+// Os campos copiam as transferências 1950 que já existem no Sankhya (lidas em 21/12/2026): parceiro, natureza e tipo
+// de venda 0; centro de resultado 102001 (decisão do user); o Sankhya põe o custo e cria a linha de entrada sozinho.
+
+export const SITUACOES_DO_LANCAMENTO = ["a_lancar", "lancada", "recusada", "cancelada"];
+export const ROTULO_DO_LANCAMENTO = { a_lancar: "Lançando", lancada: "Lançada", recusada: "Recusada", cancelada: "Cancelada" };
+// de quanto em quanto tempo uma parte que não teve resposta é tentada de novo (sempre procurando antes)
+export const ESPERA_ENTRE_TENTATIVAS_S = 60;
+
+/**
+ * A marca de uma parte: o começo da observação. Só tem letras, números e "/" (a busca no Sankhya é por ela, com LIKE;
+ * nada de acento nem "·", que poderiam mudar no caminho). O " -" no fim separa "123/1" de "123/10".
+ */
+export const marcaDoLancamento = (id, parte) => `${MARCA_DO_WMS} armazenagem ${Number(id)}/${Number(parte)} -`;
+
+/** A observação da transferência no Sankhya: por ela o WMS acha as suas e a pessoa sabe de onde veio. */
+export function observacaoDaTransferencia({ id, parte = 1, notaNumero, pedido, produto }) {
+  return `${marcaDoLancamento(id, parte)} NF ${notaNumero ?? "-"} - pedido ${pedido} - produto ${produto}`;
+}
+
+/**
+ * O documento da transferência (valores simples; corpoDoIncluirNota embrulha no formato da API).
+ * @param l { id, parte, codemp, pedido, produto, qtd, unidade, notaNumero } · data = "dd/mm/aaaa"
+ */
+export function montarTransferencia(l, data) {
+  const qtd = arredondarQtd(Number(l.qtd));
+  if (!(qtd > 0)) throw new Error("Quantidade a transferir precisa ser maior que zero");
+  if (!Number(l.codemp)) throw new Error("Empresa do pedido de compra desconhecida");
+  if (!l.unidade) throw new Error(`Produto ${l.produto} sem unidade no Sankhya`);
+  return {
+    cabecalho: {
+      CODEMP: Number(l.codemp), CODTIPOPER: TOP_TRANSFERENCIA, TIPMOV: "T", DTNEG: data,
+      CODPARC: 0, CODVEND: 0, CODTIPVENDA: 0, CODNAT: 0, CODCENCUS: CENTRO_DE_RESULTADO,
+      AD_NUNOTAPC: Number(l.pedido),
+      OBSERVACAO: observacaoDaTransferencia(l),
+    },
+    itens: [{
+      CODPROD: Number(l.produto), QTDNEG: qtd, CODVOL: String(l.unidade),
+      CODLOCALORIG: LOCAL_DOCA, CODLOCALDEST: LOCAL_ESTOQUE, CONTROLE: " ",
+    }],
+  };
+}
+
+/** O documento no formato do CACSP.incluirNota (cada valor como { "$": texto }); o preço (custo) quem põe é o Sankhya. */
+export function corpoDoIncluirNota({ cabecalho, itens }) {
+  const embrulhar = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { $: String(v) }]));
+  return {
+    nota: {
+      cabecalho: { NUNOTA: {}, ...embrulhar(cabecalho) },
+      itens: { INFORMARPRECO: "False", item: itens.map((i) => ({ NUNOTA: {}, ...embrulhar(i) })) },
+    },
+  };
+}
+
+/**
+ * Confere a transferência gravada: confirmada, a saída da doca e a entrada no estoque do produto, na quantidade.
+ * gravada = { status, itens: [{ sequencia, produto, qtd, local }] } · devolve a lista de diferenças (vazia = certo)
+ */
+export function diferencasDaTransferencia(gravada, { produto, qtd }) {
+  const d = [];
+  if (gravada.status !== "L") d.push(`a transferência está com status ${gravada.status ?? "?"} (esperado L, confirmada)`);
+  const itens = gravada.itens || [];
+  const saida = itens.filter((i) => Number(i.sequencia) > 0), entrada = itens.filter((i) => Number(i.sequencia) < 0);
+  const confere = (linhas, local, nome) => {
+    if (linhas.length !== 1) { d.push(`${linhas.length} linha(s) de ${nome} (esperada 1)`); return; }
+    const [i] = linhas;
+    if (String(i.produto) !== String(produto)) d.push(`${nome}: produto ${i.produto} (esperado ${produto})`);
+    if (arredondarQtd(Number(i.qtd)) !== arredondarQtd(Number(qtd))) d.push(`${nome}: quantidade ${i.qtd} (esperada ${qtd})`);
+    if (Number(i.local) !== local) d.push(`${nome}: local ${i.local} (esperado ${local})`);
+  };
+  confere(saida, LOCAL_DOCA, "saída");
+  confere(entrada, LOCAL_ESTOQUE, "entrada");
+  return d;
+}
+
+/**
+ * Pode lançar uma parte nova desta linha agora?
+ * linha = { situacao, previsto } · partes = as partes já criadas [{ situacao }]
+ * automatico = o ciclo (só a parte 1) · senão é o gestor ("Transferir o que falta")
+ * Devolve null (pode) ou o motivo de não poder.
+ */
+export function motivoParaNaoLancar(linha, partes, { automatico }) {
+  if (TERMINADAS.includes(linha.situacao)) return "a transferência já terminou";
+  if (partes.some((p) => p.situacao === "a_lancar")) return "já há uma parte sendo lançada";
+  if (partes.some((p) => p.situacao === "recusada")) return "há uma parte recusada: tente de novo ou encerre";
+  if (automatico && partes.length) return "a próxima parte é com o gestor";
+  if (!["pronta", "parcial"].includes(linha.situacao) || !(Number(linha.previsto) > 0)) return "a doca não tem saldo para transferir";
+  return null;
 }

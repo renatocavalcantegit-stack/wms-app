@@ -2,11 +2,16 @@
 // Cada armazenagem de nota de COMPRA vira uma transferência TOP 1950 da DOCA DE ENTRADA (5000000) para o ESTOQUE
 // (1010000), na empresa da nota. O servidor confere no Sankhya (só lendo) se a nota de entrada já foi lançada e quanto
 // a doca da empresa tem; a tela mostra o que seria transferido, o que espera o compras e o que fica para o gestor.
-// Etapa A (simulação): o WMS ainda NÃO grava no Sankhya. Regras em compartilhado/regras/transferencia-sankhya.js.
+// Etapa A (v134, simulação): só mostra. Etapa B (v135): com a gravação ligada, o WMS lança cada armazenagem no Sankhya
+// em "partes" (a 1 sozinho; as seguintes o gestor pede em "Transferir o que falta"); a tela mostra cada parte, o número
+// da transferência no Sankhya e as recusas. Regras em compartilhado/regras/transferencia-sankhya.js.
 import { esc } from "./js/util.js";
 import { formatarQtd } from "./compartilhado/regras/quantidade.js";
-import { ROTULO_DA_SITUACAO } from "./compartilhado/regras/transferencia-sankhya.js";
-import { listarTransferencias, conferirTransferenciasAgora, encerrarTransferencia, ouvirTransferencias } from "./js/dados/transferencias.js";
+import { ROTULO_DA_SITUACAO, ROTULO_DO_LANCAMENTO, motivoParaNaoLancar } from "./compartilhado/regras/transferencia-sankhya.js";
+import {
+  listarTransferencias, conferirTransferenciasAgora, encerrarTransferencia, ouvirTransferencias,
+  transferirOQueFalta, tentarParteDeNovo, cancelarParte,
+} from "./js/dados/transferencias.js";
 
 // funções da tela principal (modal, toast, render), entregues por gestao-estoque.js
 let tela;
@@ -22,7 +27,7 @@ let pararDeOuvir = null;
 
 const FILTROS = [
   ["abertas", "Abertas"], ["aguardando_nota", "Aguardando a nota"], ["pronta", "Prontas"], ["parcial", "Parciais"],
-  ["sem_saldo", "Sem saldo na doca"], ["fora_do_wms", "Feitas fora do WMS"], ["encerrada", "Encerradas"], ["todas", "Todas"],
+  ["sem_saldo", "Sem saldo na doca"], ["fora_do_wms", "Feitas fora do WMS"], ["transferida", "Transferidas"], ["encerrada", "Encerradas"], ["todas", "Todas"],
 ];
 const COR = { aguardando_nota: "esp", pronta: "ok", parcial: "atn", sem_saldo: "mal", fora_do_wms: "neu", transferida: "ok", encerrada: "neu" };
 const ABERTAS = ["aguardando_nota", "pronta", "parcial", "sem_saldo", "fora_do_wms"];
@@ -55,6 +60,27 @@ function detalhe(l) {
   return "";
 }
 
+// v135: as partes lançadas no Sankhya, uma por linha, com os botões da parte recusada
+const COR_DA_PARTE = { a_lancar: "esp", lancada: "ok", recusada: "mal", cancelada: "neu" };
+function partes(l, gravacao) {
+  return (l.partes || []).map((p) => {
+    const numero = p.nunota ? ` · transferência <b class="mono">${p.nunota}</b>` : "";
+    const quem = p.pedidaPor ? ` · pedida por ${esc(p.pedidaPor)}` : "";
+    let extra = "";
+    if (p.situacao === "a_lancar" && p.tentativas) extra = ` · ${p.tentativas} tentativa(s), tenta de novo em 1 min${p.mensagem ? `: ${esc(p.mensagem)}` : ""}`;
+    if (p.situacao === "recusada") {
+      extra = `<br>${esc(p.mensagem || "")}`
+        + (gravacao ? ` <button class="ge-link" data-trfdenovo="${p.id}">Tentar de novo</button>` : "")
+        + ` <button class="ge-link" data-trfcancelar="${p.id}" data-nunota="${p.nunota || ""}">Cancelar a parte</button>`;
+    }
+    if (p.situacao === "lancada" && p.avisos) extra = `<br>Atenção: ${esc(p.avisos)}`;
+    return `<small class="ge-trf-parte"><span class="ge-trf-sit ${COR_DA_PARTE[p.situacao] || ""}">Parte ${p.parte} · ${ROTULO_DO_LANCAMENTO[p.situacao] || p.situacao}</span>
+      ${formatarQtd(Number(p.qtd))}${numero} · ${quando(p.quando)}${quem}${extra}</small>`;
+  }).join("");
+}
+// o gestor pode pedir a próxima parte desta linha? (a mesma regra do servidor)
+const podeTransferirOQueFalta = (l) => (l.partes || []).length > 0 && !motivoParaNaoLancar(l, l.partes, { automatico: false });
+
 export function telaTransferencias() {
   if (!visivel && sess && dados) carregar(); // voltou para a aba: mostra o que tinha e relê
   visivel = true;
@@ -77,13 +103,16 @@ export function telaTransferencias() {
       <td class="mono">${esc(l.destino || "—")}</td>
       <td class="r">${qtd(l.qtd, l.un)}</td>
       <td class="r">${qtd(l.previsto)}</td>
+      <td class="r">${qtd(l.transferido)}</td>
       <td class="r">${qtd(l.pendente)}</td>
-      <td><span class="ge-trf-sit ${COR[l.situacao] || ""}">${ROTULO_DA_SITUACAO[l.situacao] || l.situacao}</span><small class="ge-trf-sub">${detalhe(l)}</small></td>
-      <td>${ABERTAS.includes(l.situacao) ? `<button class="ge-link" data-encerrartrf="${l.id}">Encerrar</button>` : ""}</td>
+      <td><span class="ge-trf-sit ${COR[l.situacao] || ""}">${ROTULO_DA_SITUACAO[l.situacao] || l.situacao}</span><small class="ge-trf-sub">${detalhe(l)}</small>${partes(l, d.gravacaoLigada)}</td>
+      <td>${d.gravacaoLigada && podeTransferirOQueFalta(l) ? `<button class="ge-link" data-trffalta="${l.id}">Transferir o que falta</button><br>` : ""}${ABERTAS.includes(l.situacao) ? `<button class="ge-link" data-encerrartrf="${l.id}">Encerrar</button>` : ""}</td>
     </tr>`).join("");
 
   return cabeca(botoes) + (erro ? `<p class="ge-msg">${esc(erro)}</p>` : "") + `
-    <p class="ge-trf-aviso"><b>Simulação.</b> O WMS ainda não grava no Sankhya: esta tela mostra o que ele transferiria. Continue fazendo as transferências como hoje.</p>
+    ${d.gravacaoLigada
+      ? `<p class="ge-trf-aviso"><b>Gravação ligada.</b> O WMS lança cada armazenagem no Sankhya (TOP 1950) assim que a doca da empresa tem saldo. Não use o botão antigo nas compras que passam pelo WMS.</p>`
+      : `<p class="ge-trf-aviso"><b>Simulação.</b> O WMS ainda não grava no Sankhya: esta tela mostra o que ele transferiria. Continue fazendo as transferências como hoje.</p>`}
     ${d.configurada ? "" : `<p class="ge-msg">O Sankhya não está configurado neste servidor: a conferência não roda.</p>`}
     <div class="ge-card ge-int-resumo">
       <div class="ge-int-nums">${numeros}</div>
@@ -92,8 +121,8 @@ export function telaTransferencias() {
     <div class="ge-subabas">${FILTROS.map(([k, nome]) => `<button data-trffiltro="${k}" class="${k === filtro ? "on" : ""}">${nome}</button>`).join("")}</div>
     <div class="ge-card"><table class="ge-tab ge-trf">
       <thead><tr><th>Armazenada</th><th>Nota</th><th>Pedido</th><th>Produto</th><th>Destino</th>
-        <th class="r">Armazenado</th><th class="r">Transferiria</th><th class="r">Pendente</th><th>Situação</th><th></th></tr></thead>
-      <tbody>${linhas || `<tr><td colspan="10" class="ge-vazio">Nada por aqui.</td></tr>`}</tbody>
+        <th class="r">Armazenado</th><th class="r">${d.gravacaoLigada ? "A transferir" : "Transferiria"}</th><th class="r">Transferido</th><th class="r">Pendente</th><th>Situação</th><th></th></tr></thead>
+      <tbody>${linhas || `<tr><td colspan="11" class="ge-vazio">Nada por aqui.</td></tr>`}</tbody>
     </table></div>
     <p class="ge-sub">Até 500 linhas, as mais recentes primeiro. Entram só as notas de compra que vieram do Sankhya (produção já entra no ESTOQUE; devoluções ficam de fora).</p>`;
 }
@@ -109,6 +138,35 @@ export function cliqueTransferencias(t) {
       tela.toast(r.ok ? `Conferido no Sankhya: ${r.conferidas} linha(s), ${r.mudaram} mudaram de situação.` : r.erro);
       await carregar();
     });
+    return true;
+  }
+  const falta = t.closest("[data-trffalta]");
+  if (falta) {
+    falta.disabled = true;
+    transferirOQueFalta(sess, falta.dataset.trffalta).then(async (r) => {
+      tela.toast(r.ok ? `Parte ${r.parte} pedida: ${formatarQtd(Number(r.qtd))}. O WMS lança no Sankhya em instantes.` : r.erro);
+      await carregar();
+    });
+    return true;
+  }
+  const denovo = t.closest("[data-trfdenovo]");
+  if (denovo) {
+    denovo.disabled = true;
+    tentarParteDeNovo(sess, denovo.dataset.trfdenovo).then(async (r) => {
+      tela.toast(r.ok ? "A parte voltou para a fila: o WMS tenta de novo em instantes." : r.erro);
+      await carregar();
+    });
+    return true;
+  }
+  const cancelar = t.closest("[data-trfcancelar]");
+  if (cancelar) {
+    const nunota = cancelar.dataset.nunota;
+    tela.abrirModal(`<h2>Cancelar esta parte?</h2>
+      <p class="ge-sub">O WMS desiste desta parte. Depois de resolver no Sankhya, use "Transferir o que falta" para pedir uma nova.</p>
+      ${nunota ? `<p class="ge-msg">A transferência <b class="mono">${esc(nunota)}</b> ficou criada e <b>sem confirmar</b> no Sankhya: exclua ela lá.</p>` : ""}
+      <form id="fCancelarParteTrf" data-id="${esc(cancelar.dataset.trfcancelar)}">
+        <div class="m-act"><button type="button" class="btn ghost" data-fechar>Voltar</button><button class="btn primary">Cancelar a parte</button></div>
+      </form>`);
     return true;
   }
   const enc = t.closest("[data-encerrartrf]");
@@ -130,6 +188,15 @@ export function cliqueTransferencias(t) {
 
 // envio do formulário do modal; devolve true quando tratou
 export function enviarModalTransferencias(f) {
+  if (f.id === "fCancelarParteTrf") {
+    cancelarParte(sess, f.dataset.id).then(async (r) => {
+      if (!r.ok) return tela.toast(r.erro);
+      tela.fecharModal();
+      tela.toast("Parte cancelada.");
+      await carregar();
+    });
+    return true;
+  }
   if (f.id !== "fEncerrarTrf") return false;
   const motivo = new FormData(f).get("motivo");
   encerrarTransferencia(sess, f.dataset.id, motivo).then(async (r) => {

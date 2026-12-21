@@ -122,7 +122,7 @@ Sem HTTPS (em `http://192.168.1.50:3000`) o Chrome **não** trata o WMS como app
 não abre em tela cheia e o **service worker não funciona** (recarregar sem Wi-Fi mostra o "sem internet" do Chrome).
 
 Como ficou:
-- **Endereço:** `wms.doteo.com.br`, registro A na **Cloudflare** apontando para `192.168.1.50`, "DNS only"
+- **Endereço:** `wms.doteo.com.br`, registro A na **Cloudflare** apontando para `192.168.1.199` (o PC servidor; antes da virada de 21/12/2026 era `192.168.1.50`), "DNS only"
   (nuvem cinza). O roteador resolve esse nome normalmente (conferido: não bloqueia nome público com IP interno).
 - **Certificado:** gratuito do **Let's Encrypt**, validado pelo DNS (`src/certificado.js`): o servidor escreve um
   registro TXT temporário (`_acme-challenge.wms...`) na Cloudflare, o Let's Encrypt confere e o registro é apagado.
@@ -149,13 +149,42 @@ Com o certificado na pasta, o `npm run iniciar` liga:
   sem desligar. Se falhar, registra o erro no log e tenta no dia seguinte.
 
 Sem certificado, nada muda: HTTP na porta 3000. No **Firewall do Windows** é preciso liberar a porta **443**
-(perfil Privada). O IP `192.168.1.50` deve ser **reservado** no roteador (DHCP), senão o nome aponta para o lugar errado.
+(perfil Privada). O IP `192.168.1.199` deve ser **reservado** no roteador (DHCP), senão o nome aponta para o lugar errado.
 
 Trocar de endereço muda a "origem" do app: os dados guardados no coletor (sessão, fila) ficam no endereço antigo.
 Por isso a troca é feita com a fila de todos os coletores vazia (combinado: recomeçar os testes do zero).
 
 Como o app sabe que tem servidor? Ele lê o `modo.json`. No GitHub Pages é o arquivo do repositório
 (`{ "servidor": false }`, modo demonstração); este servidor responde `{ "servidor": true }`.
+
+## Onde o servidor roda (desde 21/12/2026)
+
+No PC servidor **SERVIDORNET** (`192.168.1.199`), como serviço do Windows **`WMS-Doteo`** (NSSM), não mais no
+VS Code deste PC de desenvolvimento.
+
+| O quê | Onde |
+|---|---|
+| Código | `C:\Apps\wms-app` (clone do GitHub, branch `main`) |
+| Banco | PostgreSQL 18, serviço `postgresql-x64-18`, dados em `E:\WMS\postgres-dados`, só escuta `localhost` |
+| Registro do servidor | `E:\WMS\logs\servidor.log` (troca de arquivo a cada 10 MB) |
+| Cópias do banco | `E:\WMS\backups`, feitas pela tarefa agendada **WMS-Doteo backup** (ver "3. Backup") |
+| `.env` e `certificado/` | em `C:\Apps\wms-app\server`, acesso só para administradores |
+
+O serviço liga sozinho com o PC (depois do PostgreSQL) e é religado 5 s depois se o processo cair.
+
+**Publicar uma versão nova no servidor** (depois de publicar no GitHub), no PC servidor, dentro de `C:\Apps\wms-app`:
+
+```powershell
+git pull
+cd server; npm ci; npm run migrar
+Restart-Service WMS-Doteo
+```
+
+Rodar o `migrar` **antes** de reiniciar: o servidor novo espera as tabelas novas.
+
+**Nunca** ligue de novo o `npm run iniciar` no PC de desenvolvimento apontando para o banco de lá: seriam dois
+servidores conversando com o Sankhya ao mesmo tempo. O banco `wms` desse PC ficou parado em 21/12/2026 como cópia
+para voltar atrás.
 
 ## Colocar em produção (PC dedicado da empresa)
 
@@ -204,7 +233,15 @@ isso é um bug a investigar no log, não uma rotina.
 
 Disco morre, Windows corrompe, vírus criptografa. Sem backup, o estoque e o histórico somem junto.
 
-- [ ] Um `pg_dump` **todo dia**, fora do expediente, pelo **Agendador de Tarefas** do Windows. Exemplo:
+**Como ficou (21/12/2026):** tarefa **WMS-Doteo backup** no Agendador de Tarefas do PC servidor, como SISTEMA,
+às **12:30 e 23:00** (se o PC estiver desligado no horário, roda quando ligar). Ela executa
+`E:\WMS\scripts\backup-wms.ps1` (a cópia de leitura está em [`scripts/backup-wms.ps1`](scripts/backup-wms.ps1)):
+`pg_dump -Fc` para `E:\WMS\backups\wms-AAAA-MM-DD_HHmm.dump`, confere que o arquivo abre, apaga os de mais de
+30 dias (guardando sempre os 10 mais novos) e escreve uma linha em `E:\WMS\logs\backup.log` ("OK …" ou "ERRO …").
+Cada arquivo tem cerca de 750 KB. A senha é lida de `E:\WMS\pgsenha.txt`, que só administradores e SISTEMA leem.
+Se mudar o script no git, copiar de novo para `E:\WMS\scripts` (o `git pull` não mexe lá de propósito).
+
+- [x] Um `pg_dump` **todo dia**, fora do expediente, pelo **Agendador de Tarefas** do Windows. Exemplo:
 
 ```powershell
 & "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" -U postgres -Fc -f "D:\backup-wms\wms-$(Get-Date -Format yyyy-MM-dd).dump" wms
@@ -214,8 +251,8 @@ Disco morre, Windows corrompe, vírus criptografa. Sem backup, o estoque e o his
   a tarefa, nunca escrita no comando.)
 - [ ] **Cópia fora daquele PC**: outro computador, nuvem ou HD externo que não fica sempre conectado.
   Backup no mesmo disco não protege contra disco queimado nem contra vírus.
-- [ ] Apagar os backups mais antigos que N dias (ex.: guardar 30), para o disco não encher.
-- [ ] **Testar a restauração** pelo menos uma vez, e depois de tempos em tempos: restaurar o arquivo no banco
+- [x] Apagar os backups mais antigos que N dias (ex.: guardar 30), para o disco não encher.
+- [x] **Testar a restauração** pelo menos uma vez (feito em 21/12/2026: restaurado num banco provisório, 49 tabelas com as mesmas contagens), e depois de tempos em tempos: restaurar o arquivo no banco
   `wms_teste` e abrir o app apontando para ele. Backup que nunca foi restaurado não é backup, é esperança.
 
 ```powershell
@@ -970,7 +1007,7 @@ quem grava é o integrador (`gravarEscritas` em `src/integracao/importar.js`). M
   de gravar duas vezes. Demora ("tempo esgotado", 30 s) também não repete.
 - Caiu de novo: a mensagem leva a causa técnica (ex.: `sem conexão: UND_ERR_SOCKET`). Teste: `testes/cliente-sankhya.test.js`.
 
-## Transferências para o Sankhya (v134, etapa A)
+## Transferências para o Sankhya (v134, etapa A; v135, etapa B)
 
 Plano aprovado pelo user em 21/12/2026: cada armazenagem confirmada vira uma transferência **TOP 1950** da **DOCA DE ENTRADA
 (5000000)** para o **ESTOQUE (1010000)**, na **empresa da nota**, criada e confirmada pelo próprio WMS (um lançador como o
@@ -991,6 +1028,32 @@ produção por um interruptor.
 - **Fatos lidos no Sankhya em 18/12/2026:** cada pedido de compra vira **uma** nota 1401 na mesma empresa (60 dias);
   a produção (1901) entra direto no 1010000 (não precisa transferência); o lote (CONTROLE) não é usado na doca.
 - Depois de ligar a etapa C, o estoque para de usar o botão antigo nas compras que passam pelo WMS.
+
+### Etapa B (v135): o lançador
+
+- **Lançador:** `src/integracao/lancador-transferencias.js` (`lancarParte`), pelo `fonte.lancarTransferencia`. Igual ao
+  do força de vendas: **procura antes de criar** (pela marca na observação), `CACSP.incluirNota` no módulo `mgecom`
+  (`cliente.chamarComercial`, espera até 2 min), `CACSP.confirmarNota` e confere o que ficou gravado (confirmada, uma
+  saída do 5000000 e uma entrada no 1010000 na quantidade). Nunca lança erro: devolve `lancada`, `recusada` (o Sankhya
+  disse que não) ou `falhou` (sem resposta: tenta de novo em 1 min, procurando antes).
+- **O documento** (`montarTransferencia`, nas regras): TOP 1950, TIPMOV T, empresa do pedido, parceiro/vendedor/natureza/
+  tipo de venda 0, centro de resultado 102001, `AD_NUNOTAPC` = pedido de compra, data de hoje, um item com
+  `CODLOCALORIG` 5000000 e `CODLOCALDEST` 1010000 e a unidade do produto. **Sem preço:** o Sankhya põe o custo e cria a
+  linha de entrada (SEQUENCIA −1) sozinho. Observação: `WMS armazenagem <id>/<parte> - NF … - pedido … - produto …`
+  (só ASCII: é por ela que o lançador acha a sua com `LIKE`).
+- **Partes:** `transferencias_sankhya_partes` (**migração 036**). Parte 1: o ciclo cria e lança sozinho quando a linha fica
+  Pronta (tudo) ou Parcial (o que a doca tem). As seguintes: o gestor, em **Transferir o que falta**
+  (`POST /api/transferencias/:id/transferir-falta`, confere no Sankhya antes). No máximo uma parte aberta por linha.
+  Recusada: **Tentar de novo** (`POST /api/transferencias/partes/:id/tentar-de-novo`) ou **Cancelar a parte**
+  (`…/cancelar`; se a transferência ficou criada sem confirmar, o gestor exclui no Sankhya). Encerrar a linha não vale
+  com uma parte sendo lançada e cancela a recusada.
+- **Interruptor:** só lança com `integracao_estado.dados.gravarTransferencias = true`. **Na v135 fica desligado** (a tela
+  continua dizendo "Simulação"); a etapa C liga pela tela.
+- **Sandbox (21/12/2026):** criou e confirmou (257064, 257065: doca −2/−3, estoque +2/+3, custo do Sankhya); a mesma parte de
+  novo **não duplicou**; o `incluirNota` passou dos 30 s e **gravou depois** da resposta perdida (por isso a busca antes de
+  criar e os 2 min); pedir mais que a doca tem: a confirmação foi recusada ("Estoque insuficiente … Validação do estoque:
+  Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
+  (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
 
 ## Relatórios do Gestor Logístico (v123)
 
