@@ -28,6 +28,7 @@ import {
 import { iniciarOrdem, telaOrdem, cliqueOrdem, mudancaOrdem, ligarOrdemNoServidor, sairDaOrdem } from "./gestao-ordem.js";
 import { abrirEquipe } from "./gestao-equipe.js"; // v96: cadastro da equipe (v117: todos os tipos)
 import { iniciarIntegracao, telaIntegracao, cliqueIntegracao, cliqueModalIntegracao, mudancaIntegracao, ligarIntegracaoNoServidor, sairDaIntegracao } from "./gestao-integracao.js";
+import { iniciarTransferencias, telaTransferencias, cliqueTransferencias, enviarModalTransferencias, ligarTransferenciasNoServidor, sairDasTransferencias } from "./gestao-transferencias.js"; // v134
 import { iniciarImpressoras, telaImpressoras, cliqueImpressoras, cliqueModalImpressoras, enviarModalImpressoras, ligarImpressorasNoServidor, escolherImpressora } from "./gestao-impressoras.js";
 import {
   FILTROS_INVENTARIO, iniciarInventario, telaInventario, cliqueInventario, cliqueModalInventario, enviarModalInventario, ligarInventarioNoServidor,
@@ -48,9 +49,10 @@ const FILTROS_PADRAO = {
   inventario: FILTROS_INVENTARIO,
   impressoras: {},
   integracao: {},
+  transferencias: {},
 };
 const filtros = structuredClone(FILTROS_PADRAO);
-const pagina = { enderecos: 1, produtos: 1, enderecamento: 1, entrada: 1, movimentacao: 1, inventario: 1, impressoras: 1, integracao: 1 };
+const pagina = { enderecos: 1, produtos: 1, enderecamento: 1, entrada: 1, movimentacao: 1, inventario: 1, impressoras: 1, integracao: 1, transferencias: 1 };
 let porPagina = 20;
 const selecionados = new Set(); // IDs de endereços marcados para imprimir o QR
 
@@ -649,7 +651,7 @@ function telaEnderecamento() {
 // =====================================================================
 const TELAS = { enderecos: telaEnderecos, produtos: telaProdutos, enderecamento: telaEnderecamento, entrada: () => telaEntrada(db, filtros.entrada),
   movimentacao: () => telaMovimentacao(db, filtros.movimentacao), inventario: () => telaInventario(db, filtros.inventario),
-  impressoras: telaImpressoras, ordem: telaOrdem, integracao: telaIntegracao };
+  impressoras: telaImpressoras, ordem: telaOrdem, integracao: telaIntegracao, transferencias: telaTransferencias };
 iniciarEntrada({
   paginar, rodape, render, abrirModal, fecharModal, toast,
   paginaDe: (chave) => ({ pagina: pagina[chave], porPagina }),
@@ -659,11 +661,12 @@ iniciarEntrada({
 iniciarImpressoras({ render, abrirModal, fecharModal, toast });
 iniciarOrdem({ render, toast });
 iniciarIntegracao({ render, abrirModal, fecharModal, toast });
+iniciarTransferencias({ render, abrirModal, fecharModal, toast });
 
 // Com servidor (v77): a aba Entrada usa as notas do banco. As outras abas ainda não estão no servidor
 // (decisão de 25/11/2026: o Estoque vai para o servidor por etapas) e mostram o aviso abaixo.
 let comServidor = false;
-const ABAS_NO_SERVIDOR = ["entrada", "impressoras", "ordem", "movimentacao", "inventario", "enderecos", "produtos", "enderecamento", "integracao"]; // v90: Ordem · v93: Movimentação e Inventário · v94: Cadastro · v95: Integração
+const ABAS_NO_SERVIDOR = ["entrada", "impressoras", "ordem", "movimentacao", "inventario", "enderecos", "produtos", "enderecamento", "integracao", "transferencias"]; // v90: Ordem · v93: Movimentação e Inventário · v94: Cadastro · v95: Integração · v134: Transferências
 // v94: com servidor, as abas do cadastro (Endereços, Produtos, Endereçamento) usam o cadastro do servidor, recebido de
 // uma vez e pedido de novo quando alguém muda alguma coisa (js/dados/cadastro.js). Filtrar e paginar é na tela.
 const ABAS_DO_CADASTRO = ["enderecos", "produtos", "enderecamento"];
@@ -713,7 +716,7 @@ $("#tabs").addEventListener("click", (ev) => {
   const b = ev.target.closest(".gx-tab"); if (!b) return;
   if (b.dataset.soon) return toast(`Em breve: ${b.dataset.soon}`);
   aba = b.dataset.aba; sessionStorage.setItem("ge-aba", aba);
-  fecharProduto(); sairDaEntrada(); sairDaOrdem(); sairDaIntegracao(); render();
+  fecharProduto(); sairDaEntrada(); sairDaOrdem(); sairDaIntegracao(); sairDasTransferencias(); render();
 });
 
 // filtros: aplicados na hora, enquanto digita ou ao escolher
@@ -754,6 +757,7 @@ $("#tela").addEventListener("click", (ev) => {
   if (aba === "impressoras" && cliqueImpressoras(t)) return;
   if (aba === "ordem" && cliqueOrdem(t)) return;
   if (aba === "integracao" && cliqueIntegracao(t)) return;
+  if (aba === "transferencias" && cliqueTransferencias(t)) return;
   if (t.id === "btNovo") return abrirNovoEndereco();
   if (t.id === "btLote") return abrirLote();
   if (t.id === "btQr") return imprimirQr();
@@ -867,6 +871,7 @@ async function enviarModal(ev) {
   if (enviarModalMovimentacao(f, db)) return;
   if (enviarModalInventario(f, db, filtros.inventario)) return;
   if (enviarModalImpressoras(f)) return;
+  if (enviarModalTransferencias(f)) return;
   if (f.id === "fNovo") {
     const dados = Object.fromEntries(new FormData(f));
     const r = comServidor ? await noServidor(() => criarEnderecoNoServidor(sess, dados)) : criarEndereco(dados);
@@ -925,6 +930,7 @@ if (sess?.token) temServidor().then((ligou) => {
   ligarMovimentacaoNoServidor(sess); // v93
   ligarInventarioNoServidor(sess);
   ligarIntegracaoNoServidor(sess); // v95
+  ligarTransferenciasNoServidor(sess); // v134
   render();
   // v94: o cadastro. Outro computador ou um coletor mudou algo: pede de novo (o estoque mudou: o "Onde está" também)
   recarregarCadastro().then(render);

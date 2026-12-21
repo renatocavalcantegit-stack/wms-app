@@ -24,6 +24,7 @@ import { rotasDoFaturamento } from "./rotas-api/faturamento.js";
 import { rotasDasRotas } from "./rotas-api/rotas.js";
 import { rotasDosRelatorios } from "./rotas-api/relatorios.js";
 import { rotasDoAcompanhamento } from "./rotas-api/acompanhamento.js";
+import { rotasDasTransferencias } from "./rotas-api/transferencias.js";
 import { rotasDasTelas } from "./telas.js";
 
 // https = { key, cert }: o servidor fala HTTPS (v88; ver certificado.js). Sem ele, HTTP como antes (e nos testes).
@@ -92,6 +93,7 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
   rotasDoFaturamento(app, contexto); // v110: liberação para faturamento
   rotasDasRotas(app, contexto); // v111: rotas do Sankhya, configuradas no WMS
   rotasDoAcompanhamento(app, contexto); // v122: o Acompanhamento da Expedição
+  rotasDasTransferencias(app, contexto); // v134: a fila de transferências da armazenagem para o Sankhya
   rotasDosRelatorios(app, contexto); // v123: relatórios e o painel Hoje do Gestor Logístico
   rotasDasTelas(app); // por último: o que não for /api/... é tela
 

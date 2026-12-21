@@ -23,6 +23,7 @@ import { pedirEscrita } from "../consultas/volta-sankhya.js";
 import { acertarAcrescimos, acertarFilas } from "../consultas/faturamento.js";
 import { observacaoComBloco } from "../../../compartilhado/regras/integracao.js";
 import { enderecarItensSemPicking } from "../consultas/sem-picking.js";
+import { conferirTransferencias } from "../consultas/transferencias-sankhya.js";
 
 const ESCRITAS_POR_CICLO = 20;
 // v122: texto do Sankhya sem espaços sobrando; vazio vira null
@@ -96,6 +97,10 @@ export async function ciclo(pool, fonte) {
   if (fonte.faturistas) await parte("faturistas", () => atualizarFaturistas(pool, fonte));
   if (fonte.faturamentos) await parte("faturamento", () => trazerFaturamentos(pool, fonte, resumo));
   if (fonte.criarOrdemDeCarga) await parte("ordens de carga", () => criarOrdensDeCarga(pool, fonte, resumo));
+  // v134: a fila de transferências da armazenagem (só lê o Sankhya; cada linha no máximo uma vez por minuto)
+  if (fonte.situacaoParaTransferencias) {
+    await parte("transferências", async () => { resumo.transferencias = (await conferirTransferencias(pool, fonte)).mudaram; });
+  }
   // por último: a marca de importado do que acabou de entrar sai no mesmo ciclo
   await parte("gravar no Sankhya", () => gravarEscritas(pool, fonte, resumo));
 

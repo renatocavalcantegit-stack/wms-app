@@ -246,9 +246,15 @@ function telaEstoque(d) {
   const conferindo = d.notas.filter((n) => n.conferencia === "aberta");
   const armazenar = d.notas.filter((n) => n.conferencia === "conferida" && n.aArmazenar > 0);
   const urgentes = d.tarefas.filter((t) => t.prioridade === "urgente").length;
+  // v134: a fila de transferências para o Sankhya (a "feita fora do WMS" não tem o que fazer e não aparece)
+  const transf = (d.transferencias || []).filter((t) => t.situacao !== "fora_do_wms");
+  const comPendencia = transf.filter((t) => t.situacao === "parcial" || t.situacao === "sem_saldo").length;
+  const etiquetaDaTransferencia = (t) => (t.situacao === "aguardando_nota" ? etiqueta(`nota · ${tempo(t.armazenadoEm)}`, corDoTempo(t.armazenadoEm))
+    : t.situacao === "pronta" ? etiqueta("pronta", "ok") : etiqueta(`pendente ${Number(t.pendente).toLocaleString("pt-BR")}`, "mal"));
   return `<div class="pl-kpis">${kpi("Notas a receber", aReceber.length)}${kpi("Em conferência", conferindo.length)}
       ${kpi("Faltando armazenar", armazenar.length, armazenar.length ? "aten" : "")}${kpi("Abastecimentos abertos", d.tarefas.length, urgentes ? "mal" : "")}
-      ${kpi("Divergências de saldo", d.divergencias.length, d.divergencias.length ? "mal" : "")}${kpi("Notas finalizadas hoje", d.finalizadasHoje, "ok")}</div>
+      ${kpi("Divergências de saldo", d.divergencias.length, d.divergencias.length ? "mal" : "")}${kpi("Notas finalizadas hoje", d.finalizadasHoje, "ok")}
+      ${kpi("Transferências abertas", transf.length, comPendencia ? "mal" : transf.length ? "aten" : "")}</div>
     <div class="plq-cols">
       ${coluna("A receber", aReceber.length, maisDe(aReceber.map((n) => cardInfo(nf(n), etiqueta(tempo(n.criadaEm), corDoTempo(n.criadaEm)), `${n.fornecedor} · ${n.skus} SKUs`)), MAX_CAIXA), "nenhuma")}
       ${coluna("Em conferência", conferindo.length, conferindo.map((n) => cardInfo(nf(n),
@@ -261,6 +267,8 @@ function telaEstoque(d) {
         `${t.descricao} · ${t.produto}`)), "nenhum")}
       ${coluna("Divergências de saldo", d.divergencias.length, d.divergencias.map((x) => cardInfo(x.endereco, etiqueta(`−${Number(x.diferenca).toLocaleString("pt-BR")}`, "mal"),
         `${x.descricao} · ${nP(x.pedido)}`)), "nenhuma")}
+      ${coluna("Transferências ao Sankhya", transf.length, maisDe(transf.map((t) => cardInfo(`NF ${t.notaNumero}`, etiquetaDaTransferencia(t),
+        `${t.descricao || t.produto} · ${Number(t.qtd).toLocaleString("pt-BR")}`)), MAX_CAIXA), "nenhuma")}
     </div>`;
 }
 

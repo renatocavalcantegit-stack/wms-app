@@ -970,6 +970,28 @@ quem grava é o integrador (`gravarEscritas` em `src/integracao/importar.js`). M
   de gravar duas vezes. Demora ("tempo esgotado", 30 s) também não repete.
 - Caiu de novo: a mensagem leva a causa técnica (ex.: `sem conexão: UND_ERR_SOCKET`). Teste: `testes/cliente-sankhya.test.js`.
 
+## Transferências para o Sankhya (v134, etapa A)
+
+Plano aprovado pelo user em 21/12/2026: cada armazenagem confirmada vira uma transferência **TOP 1950** da **DOCA DE ENTRADA
+(5000000)** para o **ESTOQUE (1010000)**, na **empresa da nota**, criada e confirmada pelo próprio WMS (um lançador como o
+do força de vendas: `CACSP.incluirNota` + `CACSP.confirmarNota`). **Não** usa o botão/rotina antiga do Sankhya
+(STP_GERARTRANSF_BIKE). Etapas: **A** (esta) fila + tela, só lendo o Sankhya · **B** o lançador, no sandbox · **C** ligar em
+produção por um interruptor.
+
+- **Fila:** `transferencias_sankhya` (migração 035). O armazenamento (`consultas/armazenamento.js`) põe uma linha por
+  movimento de armazenagem de nota de **compra** com NUNOTA (pedido 1301/1246), na mesma transação.
+- **Conferência:** `consultas/transferencias-sankhya.js` roda no ciclo da integração (cada linha no máximo uma vez por
+  minuto) e em `POST /api/transferencias/conferir`. Lê no Sankhya (`fonte.situacaoParaTransferencias`, só SELECT): a
+  empresa do pedido (TGFCAB), a nota de compra nascida dele (TGFVAR, TIPMOV C, STATUSNOTA L), o saldo próprio da doca
+  (TGFEST, local 5000000, por empresa) e as 1950 confirmadas com o pedido em AD_NUNOTAPC que não são do WMS (a observação
+  das do WMS começa com "WMS"). A regra (`compartilhado/regras/transferencia-sankhya.js`) gasta o saldo na ordem das
+  linhas, para duas linhas não contarem o mesmo saldo.
+- **Tela:** Gestão de Estoque › Transferências (só o gestor de estoque): `GET /api/transferencias?filtro=`,
+  `POST /api/transferencias/:id/encerrar { motivo }`. O Gestor Logístico vê as abertas em `GET /api/painel/estoque`.
+- **Fatos lidos no Sankhya em 18/12/2026:** cada pedido de compra vira **uma** nota 1401 na mesma empresa (60 dias);
+  a produção (1901) entra direto no 1010000 (não precisa transferência); o lote (CONTROLE) não é usado na doca.
+- Depois de ligar a etapa C, o estoque para de usar o botão antigo nas compras que passam pelo WMS.
+
 ## Relatórios do Gestor Logístico (v123)
 
 Aprovado em 17/12/2026. Perfil `glog` (Gestor Logístico): só vê. Tela `painel.html` / `painel.js`; tabelas e contas em

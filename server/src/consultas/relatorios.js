@@ -264,8 +264,9 @@ export async function hoje(pool) {
 // notas: as que ainda têm o que fazer (a receber, em conferência, ou conferidas com SKU faltando armazenar), com a
 //        conta de SKUs (da nota, conferidos e a armazenar). tarefas: abastecimentos abertos ou em andamento.
 // divergencias: divergências de saldo abertas (o separador achou menos do que o sistema tinha).
+// transferencias (v134): a fila de transferências da armazenagem para o Sankhya, só as abertas.
 export async function estoqueDoPainel(pool) {
-  const [notas, tarefas, divergencias, hojeN] = await Promise.all([
+  const [notas, tarefas, divergencias, hojeN, transf] = await Promise.all([
     pool.query(
       `SELECT n.id, n.numero, n.tipo, n.fornecedor_nome AS fornecedor, to_char(n.data, 'YYYY-MM-DD') AS data, n.criada_em AS "criadaEm",
               n.status_conferencia AS conferencia, n.status_armazenamento AS armazenamento, n.finalizada_em AS "finalizadaEm",
@@ -286,6 +287,15 @@ export async function estoqueDoPainel(pool) {
       `SELECT d.id, d.endereco_codigo AS endereco, d.produto, p.descricao, d.pedido, d.quando, d.diferenca::float AS diferenca
          FROM divergencias_saldo d JOIN produtos p ON p.codigo = d.produto WHERE d.status = 'aberta' ORDER BY d.quando`),
     pool.query(`SELECT count(*)::int AS n FROM notas_entrada WHERE finalizada_em >= (now() AT TIME ZONE '${FUSO}')::date AT TIME ZONE '${FUSO}'`),
+    // v134: a fila de transferências para o Sankhya (as abertas, as mais antigas primeiro)
+    pool.query(
+      `SELECT t.id, t.situacao, t.produto, p.descricao, t.qtd, t.previsto, t.pendente, t.armazenado_em AS "armazenadoEm",
+              n.numero AS "notaNumero", n.fornecedor_nome AS fornecedor
+         FROM transferencias_sankhya t JOIN notas_entrada n ON n.id = t.nota_id LEFT JOIN produtos p ON p.codigo = t.produto
+        WHERE t.situacao NOT IN ('transferida', 'encerrada') ORDER BY t.id LIMIT 300`),
   ]);
-  return { agora: new Date().toISOString(), notas: notas.rows, tarefas: tarefas.rows, divergencias: divergencias.rows, finalizadasHoje: hojeN.rows[0].n };
+  return {
+    agora: new Date().toISOString(), notas: notas.rows, tarefas: tarefas.rows, divergencias: divergencias.rows,
+    finalizadasHoje: hojeN.rows[0].n, transferencias: transf.rows,
+  };
 }

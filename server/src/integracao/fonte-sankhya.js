@@ -9,6 +9,7 @@ import {
   TOP_ACRESCIMO, TOP_ORCAMENTO_ACRESCIMO, TOPS_DE_COMPRA, TOP_PRODUCAO, TOP_REMESSA_OP,
   dataDoSankhya, dataHoraDoSankhya, financeiroNoPedido, dataHoraParaOSankhya,
 } from "../../../compartilhado/regras/integracao.js";
+import { TOP_TRANSFERENCIA, LOCAL_DOCA, MARCA_DO_WMS } from "../../../compartilhado/regras/transferencia-sankhya.js";
 
 const LIMITE = 200; // documentos por busca (o resto vem no próximo ciclo, segundos depois)
 
@@ -297,6 +298,36 @@ export function criarFonteSankhya(cliente) {
     async regioes() {
       const linhas = await q("SELECT CODREG, NOMEREG FROM TSIREG WHERE CODREG > 0");
       return linhas.map((r) => ({ codigo: Number(r.CODREG), nome: texto(r.NOMEREG) }));
+    },
+
+    // v134: o que a fila de transferências da armazenagem precisa saber (só leitura; ver compartilhado/regras/
+    // transferencia-sankhya.js). pedidos = NUNOTA dos pedidos de compra · produtos = os códigos da fila.
+    //  - pedidos:   a empresa de cada pedido de compra;
+    //  - notas:     as notas de compra (TIPMOV C) nascidas do pedido (TGFVAR) e se estão confirmadas;
+    //  - saldos:    o saldo próprio da DOCA DE ENTRADA (5000000) por empresa e produto;
+    //  - foraDoWms: o que já foi transferido do pedido (TOP 1950 confirmada, AD_NUNOTAPC = pedido, saída da doca)
+    //               por outro caminho que não o WMS (a observação das do WMS começa com "WMS").
+    async situacaoParaTransferencias(pedidos, produtos) {
+      const ps = lista(pedidos), prods = lista(produtos);
+      const [cabs, notas, saldos, fora] = await Promise.all([
+        q(`SELECT NUNOTA, CODEMP FROM TGFCAB WHERE NUNOTA IN (${ps})`),
+        q(`SELECT DISTINCT V.NUNOTAORIG, D.NUNOTA, D.STATUSNOTA FROM TGFVAR V JOIN TGFCAB D ON D.NUNOTA = V.NUNOTA
+            WHERE V.NUNOTAORIG IN (${ps}) AND D.TIPMOV = 'C'`),
+        q(`SELECT E.CODEMP, E.CODPROD, SUM(E.ESTOQUE) AS ESTOQUE FROM TGFEST E
+            WHERE E.CODLOCAL = ${LOCAL_DOCA} AND E.TIPO = 'P' AND E.CODPARC = 0 AND E.CODPROD IN (${prods})
+            GROUP BY E.CODEMP, E.CODPROD`),
+        q(`SELECT C.AD_NUNOTAPC, I.CODPROD, SUM(I.QTDNEG) AS QTD FROM TGFCAB C JOIN TGFITE I ON I.NUNOTA = C.NUNOTA
+            WHERE C.CODTIPOPER = ${TOP_TRANSFERENCIA} AND C.STATUSNOTA = 'L' AND C.AD_NUNOTAPC IN (${ps})
+              AND I.SEQUENCIA > 0 AND I.CODLOCALORIG = ${LOCAL_DOCA} AND I.CODPROD IN (${prods})
+              AND ISNULL(CONVERT(varchar(10), C.OBSERVACAO), '') NOT LIKE '${MARCA_DO_WMS}%'
+            GROUP BY C.AD_NUNOTAPC, I.CODPROD`),
+      ]);
+      return {
+        pedidos: cabs.map((r) => ({ nunota: Number(r.NUNOTA), codemp: Number(r.CODEMP) })),
+        notas: notas.map((r) => ({ pedido: Number(r.NUNOTAORIG), nunota: Number(r.NUNOTA), confirmada: r.STATUSNOTA === "L" })),
+        saldos: saldos.map((r) => ({ codemp: Number(r.CODEMP), produto: String(r.CODPROD), qtd: Number(r.ESTOQUE) })),
+        foraDoWms: fora.map((r) => ({ pedido: Number(r.AD_NUNOTAPC), produto: String(r.CODPROD), qtd: Number(r.QTD) })),
+      };
     },
 
     // Cria a Ordem de carga do Atacado (CODEMP 1), do jeito que as ordens lançadas à mão estão hoje: Tipo de carga R,

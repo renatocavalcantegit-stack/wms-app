@@ -291,3 +291,16 @@ tr.ge-erro .ge-num-in { border-color: var(--red); background: var(--red-soft); }
 .ge-ed-fixo small { font-weight: 400; color: var(--ink-3); }
 .ge-ed-aviso { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: #8a5300; font-size: 13px; line-height: 1.5; }
 #fEditar .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* v134 · Transferências para o Sankhya (fila da armazenagem) */
+.ge-trf-aviso { margin: 0; padding: 10px 14px; border-radius: 10px; background: #FEF3C7; color: #78350F; font-size: 14px; }
+.ge-card:has(> .ge-trf) { overflow-x: auto; }
+.ge-trf td { vertical-align: top; }
+.ge-trf td.mono, .ge-trf td.r { white-space: nowrap; }
+.ge-trf td:nth-child(4) { min-width: 200px; }
+.ge-trf-sub { display: block; font-size: 11.5px; color: var(--ink-3); font-family: Inter, sans-serif; font-weight: 400; margin-top: 2px; max-width: 320px; }
+.ge-trf-sit { display: inline-block; font-size: 11px; font-weight: 800; letter-spacing: .3px; text-transform: uppercase; padding: 3px 8px; border-radius: 6px; background: var(--paper); color: var(--ink-2); white-space: nowrap; }
+.ge-trf-sit.ok { background: var(--ok-soft); color: var(--ok); }
+.ge-trf-sit.atn { background: var(--warn-soft); color: var(--warn); }
+.ge-trf-sit.mal { background: var(--red-soft); color: var(--red); }
+.ge-trf-sit.esp { background: var(--coral-soft); color: var(--coral); }

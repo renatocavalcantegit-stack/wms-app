@@ -13,6 +13,7 @@ import {
 } from "../../../compartilhado/regras/recebimento.js";
 import { lerQuantidade, somarQtd, arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
 import { recalcularStatus } from "./notas-entrada.js";
+import { enfileirarTransferencia } from "./transferencias-sankhya.js";
 
 // quantas linhas pendentes o coletor baixa no máximo (as mais antigas primeiro: são as que devem sair da doca antes)
 export const LIMITE_DE_PENDENTES = 3000;
@@ -114,11 +115,13 @@ async function mover(conexao, usuario, acao, { produto, origemId, destinoId, par
   const porNota = new Map();
   for (const p of partes) porNota.set(p.notaId, arredondarQtd((porNota.get(p.notaId) || 0) + p.qtd));
   for (const [notaId, q] of porNota) {
-    await conexao.query(
+    const { rows } = await conexao.query(
       `INSERT INTO movimentos (tipo, produto, qtd, origem_id, destino_id, usuario, feito_em, nota_id, volume_codigo)
-       VALUES ('armazenamento', $1, $2, $3, $4, $5, $6, $7, $8)`,
+       VALUES ('armazenamento', $1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
       [produto, q, origemId, destinoId, usuario.login, acao.feitaEm, notaId, volume],
     );
+    // v134: a armazenagem de nota de compra entra na fila de transferências para o Sankhya (uma por nota de origem)
+    await enfileirarTransferencia(conexao, { movimentoId: rows[0].id, notaId, produto, qtd: q, usuario: usuario.login, feitoEm: acao.feitaEm });
   }
   return [...porNota.keys()];
 }

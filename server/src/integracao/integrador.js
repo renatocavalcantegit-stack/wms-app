@@ -21,6 +21,8 @@ export function criarIntegrador({ pool, fonte, intervaloS = INTERVALO_PADRAO_S, 
         integrador.tempoReal?.avisar("estoque", { notas: true });
       }
       if (r.importados || r.atualizados || r.avisos || r.escritas || r.erros.length) integrador.tempoReal?.avisar("integracao", {});
+      // v134: a situação de alguma linha da fila de transferências mudou (a tela Transferências recarrega)
+      if (r.transferencias) integrador.tempoReal?.avisar("estoque", { transferencias: true });
       return ultimo;
     });
     fila = vez.catch((e) => log(`Integração: o ciclo falhou: ${e.message}`));
