@@ -213,12 +213,18 @@ async function trazerFaturamentos(pool, fonte, resumo) {
 
 // o romaneio fechado vira a Ordem de carga do Sankhya; depois o número dela vai para cada nota (fila de escritas)
 let regioesEmCache = null;
+// v144: a marca leva o dia do fechamento ("Romaneio WMS R-0001 de 22-12-2026"). Só o número não bastava: quando o banco
+// do WMS recomeçou a numeração, o R-0001 novo achou a ordem do R-0001 antigo pela marca e juntou as notas nela (22/12/2026).
+export function marcaDaOrdem(r) {
+  const dia = new Date(r.fechado_em ?? Date.now()).toLocaleDateString("pt-BR", { timeZone: "America/Fortaleza" });
+  return `Romaneio WMS ${numeroDoRomaneio(r.id)} de ${dia.replace(/\//g, "-")}`;
+}
 async function criarOrdensDeCarga(pool, fonte, resumo) {
   const pendentes = await ordensPendentes(pool);
   if (!pendentes.length) return;
   regioesEmCache ||= await fonte.regioes();
   for (const r of pendentes) {
-    const marca = `Romaneio WMS ${numeroDoRomaneio(r.id)}`;
+    const marca = marcaDaOrdem(r);
     try {
       const rota = (await pool.query("SELECT nome FROM rotas WHERE id = $1", [r.rota])).rows[0];
       const numero = await fonte.criarOrdemDeCarga({

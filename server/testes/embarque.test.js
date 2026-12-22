@@ -156,7 +156,7 @@ test("fechar: valida, tira o pedido que não subiu e cria a Ordem de carga no Sa
   rom = (await pool.query("SELECT oc_situacao, ordem_carga FROM romaneios WHERE id = 1")).rows[0];
   assert.deepEqual(rom, { oc_situacao: "criada", ordem_carga: 4816 });
   const ordem = sk.ordens[0];
-  assert.equal(ordem.marca, "Romaneio WMS R-0001");
+  assert.match(ordem.marca, /^Romaneio WMS R-0001 de \d{2}-\d{2}-\d{4}$/); // v144: com o dia do fechamento
   assert.deepEqual([ordem.motorista, ordem.veiculo, ordem.km, ordem.regiao], [501, 7, 12345, 10500]);
   assert.match(ordem.saida, / 14:30:00$/);
   // só o pedido que subiu ganha o número da ordem; o PV-10402 volta para os faturados.

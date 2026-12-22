@@ -1147,8 +1147,9 @@ Migração `026`.
   faturados.
 - **Ordem de carga no Sankhya:** só com `SANKHYA_ORDEM_DE_CARGA=ligada` no `.env` (**desligada por padrão**). O
   integrador cria a TGFORD do Atacado (CODEMP 1, Tipo de carga R, Situação A, transportadora da última ordem, região pela
-  rota) e grava `ORDEMCARGA` em cada nota pela fila de escritas. A marca `Romaneio WMS R-0007` vai na observação do
-  motorista: se a resposta se perder, a ordem é achada por ela e nunca é criada duas vezes. Erro: tenta de novo
+  rota) e grava `ORDEMCARGA` em cada nota pela fila de escritas. A marca `Romaneio WMS R-0007 de 22-12-2026` vai na observação do
+  motorista: se a resposta se perder, a ordem é achada por ela e nunca é criada duas vezes. O dia do fechamento (v144)
+  evita achar a ordem de um romaneio antigo com o mesmo número, se a numeração do WMS recomeçar. Erro: tenta de novo
   (até 50 vezes, esperando mais a cada vez); o card mostra "OC pendente" ou "OC com erro".
   Fechado com a chave desligada fica "desligada" (não cria depois).
 - **Retiradas** (perfil `ret`): lista dos pedidos aguardando (`GET /api/retiradas`) e "Retirado"
