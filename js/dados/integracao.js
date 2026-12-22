@@ -1,6 +1,7 @@
 // Doteo WMS — a INTEGRAÇÃO COM O SANKHYA (v95), vista pela Gestão: a situação, ligar/desligar e "Sincronizar agora".
 // Quem busca no Sankhya é o servidor (a cada poucos segundos); a tela só mostra e manda os comandos.
 // Cada função devolve { ok: true, ... } ou { ok: false, erro } (erro já é a frase para mostrar).
+import { ouvirEventos } from "./tempo-real.js"; // v140: um canal ao vivo por tela
 
 const TEMPO_MS = 60000; // "Sincronizar agora" espera o ciclo inteiro (o Sankhya pode demorar alguns segundos)
 
@@ -29,8 +30,4 @@ export const desligarIntegracao = (sessao, buscar) => chamar(sessao, "api/integr
 export const sincronizarAgora = (sessao, buscar) => chamar(sessao, "api/integracao/sincronizar", { metodo: "POST" }, buscar);
 
 // o servidor avisa quando um ciclo trouxe, mudou ou gravou algo (evento "integracao")
-export function ouvirIntegracao(sessao, aoAvisar) {
-  const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);
-  fonte.addEventListener("integracao", () => aoAvisar());
-  return () => fonte.close();
-}
+export const ouvirIntegracao = (sessao, aoAvisar) => ouvirEventos(sessao, ["integracao"], aoAvisar);

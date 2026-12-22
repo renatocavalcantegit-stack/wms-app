@@ -1,5 +1,6 @@
 // WMS Beach Bike — dados do painel "Ao vivo" da Gestão (Fase 1c). Só funciona com o servidor.
 // A Gestão não guarda nada no aparelho: lê o painel do servidor e ouve o canal de tempo real.
+import { ouvirEventos } from "./tempo-real.js"; // v140: um canal ao vivo por tela
 
 // Lê o painel. Devolve { ok: true, painel } ou { ok: false, erro: "sem-rede" | "sessao-vencida" | "servidor" }.
 // buscar = fetch (nos testes, um de mentira)
@@ -29,8 +30,4 @@ export async function marcarVista(sessao, id, buscar = fetch) {
 // dá sinal de vida e quando outra tela marca uma ação como vista. Se a conexão cair, o navegador
 // reconecta sozinho. Devolve uma função para fechar.
 // O EventSource não manda cabeçalhos: por isso o token vai no endereço.
-export function ouvirTempoReal(sessao, aoAvisar) {
-  const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);
-  for (const evento of ["acoes", "contato", "painel"]) fonte.addEventListener(evento, () => aoAvisar(evento));
-  return () => fonte.close();
-}
+export const ouvirTempoReal = (sessao, aoAvisar) => ouvirEventos(sessao, ["acoes", "contato", "painel"], aoAvisar);

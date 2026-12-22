@@ -3,6 +3,7 @@
 // Na Fase 1, o coletor grava aqui primeiro (cópia local) e a fila de sincronização manda para o servidor:
 // por isso a conferência SOMA o que foi confirmado, em vez de travar o produto para outro coletor.
 import { importacaoDeNotas } from "../demo-dados.js";
+import { ouvirEventos } from "./tempo-real.js"; // v140: um canal ao vivo por tela
 import { lerEstoque, gravarEstoque, enderecoPorId, somarSaldo, saldoNoEndereco, registrarMovimento } from "./estoque.js";
 import { lerQuantidade, arredondarQtd } from "../../compartilhado/regras/quantidade.js";
 import {
@@ -339,8 +340,4 @@ export const desfazerCargaNoServidor = (sessao, id, buscar) =>
 export const excluirNotaNoServidor = (sessao, id, buscar) =>
   chamarServidor(sessao, `api/estoque/notas/${encodeURIComponent(id)}`, null, buscar, "DELETE");
 // avisa quando outra tela mudou as notas (canal de tempo real do servidor, evento "estoque")
-export function ouvirNotas(sessao, aoAvisar) {
-  const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);
-  fonte.addEventListener("estoque", () => aoAvisar());
-  return () => fonte.close();
-}
+export const ouvirNotas = (sessao, aoAvisar) => ouvirEventos(sessao, ["estoque"], aoAvisar);

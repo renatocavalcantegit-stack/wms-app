@@ -16,6 +16,7 @@ import { enfileirar, acoesPendentes } from "./fila.js";
 import { lerEnderecosDoColetor } from "./enderecos-coletor.js";
 import { lerQuantidade, arredondarQtd } from "../../compartilhado/regras/quantidade.js";
 import { validarAbastecimento, statusDepoisDoPasso, abastecidoDaTarefa } from "../../compartilhado/regras/movimentacao.js";
+import { ouvirEventos } from "./tempo-real.js"; // v140: um canal ao vivo por tela
 
 export const TIPO_PASSO = "abastecimento.passo";
 export const TIPO_PARCIAL = "abastecimento.parcial";
@@ -160,8 +161,4 @@ export const encerrarDivergenciaNoServidor = (sessao, id) => chamar(sessao, `api
 export const inventariarDivergenciaNoServidor = (sessao, id) => chamar(sessao, `api/estoque/divergencias/${id}/inventario`, { metodo: "POST", corpo: {} });
 
 // avisa quando o servidor mudou tarefas, saldos, divergências ou inventários (evento "movimentacao")
-export function ouvirMovimentacao(sessao, aoAvisar) {
-  const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);
-  fonte.addEventListener("movimentacao", () => aoAvisar());
-  return () => fonte.close();
-}
+export const ouvirMovimentacao = (sessao, aoAvisar) => ouvirEventos(sessao, ["movimentacao"], aoAvisar);

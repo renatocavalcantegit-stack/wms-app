@@ -3,6 +3,7 @@
 // As regras ficam em compartilhado/regras/ e os dados passam por js/dados/estoque.js.
 import { session, logout, PERFIS, temServidor } from "./js/sessao.js";
 import { $, $$, esc } from "./js/util.js";
+import { CHAVE_ESTOQUE } from "./js/dados/armazenamento.js";
 import { qrSvg } from "./js/qr.js";
 import {
   lerEstoque, aoMudarEstoque, reiniciarDemonstracao, enderecoPorId, produtoPorCodigo, embalagensDoProduto,
@@ -671,7 +672,15 @@ const ABAS_NO_SERVIDOR = ["entrada", "impressoras", "ordem", "movimentacao", "in
 // uma vez e pedido de novo quando alguém muda alguma coisa (js/dados/cadastro.js). Filtrar e paginar é na tela.
 const ABAS_DO_CADASTRO = ["enderecos", "produtos", "enderecamento"];
 let cadastroServidor = null;
-const dbDaTela = () => (comServidor && cadastroServidor ? { ...lerEstoque(), ...cadastroServidor } : lerEstoque());
+// v140: com servidor, a parte guardada neste computador (a demonstração) só é montada de novo quando muda: antes
+// era refeita a cada clique (milhares de endereços e produtos de demonstração, ~0,1 s por redesenho).
+let baseLocal = null, baseGuardada;
+const dbDaTela = () => {
+  if (!(comServidor && cadastroServidor)) return lerEstoque();
+  const guardada = localStorage.getItem(CHAVE_ESTOQUE);
+  if (!baseLocal || guardada !== baseGuardada) { baseLocal = lerEstoque(); baseGuardada = guardada; }
+  return { ...baseLocal, ...cadastroServidor };
+};
 async function recarregarCadastro() {
   const r = await cadastroDaGestao(sess);
   if (!r.ok) { toast(r.msg); return false; }

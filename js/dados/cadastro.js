@@ -15,6 +15,7 @@ import {
 import { acharPorCodigoLido, buscarProdutos } from "../../compartilhado/regras/embalagens.js";
 import { acharEndereco, MSG_ENDERECO_NAO_ENCONTRADO } from "../../compartilhado/regras/enderecos.js";
 import { MSG_VOLUME_NAO_ENCONTRADO } from "../../compartilhado/regras/consulta.js";
+import { ouvirEventos } from "./tempo-real.js"; // v140: um canal ao vivo por tela
 
 export const MSG_CADASTRO_SEM_REDE = "Sem conexão com o servidor. Chegue perto de um ponto de Wi-Fi e tente de novo.";
 const ESPERA = 6000; // o coletor não fica preso esperando uma rede ruim
@@ -139,8 +140,4 @@ export const direcaoNoServidor = (sessao, ids, direcao) => gravarNaGestao(sessao
 export const checkoutNoServidor = (sessao, codigo, ligado) => gravarNaGestao(sessao, `api/cadastro/produtos/${q(codigo)}/checkout`, { ligado });
 
 // avisa quando alguém (outro computador ou um coletor) mudou o cadastro
-export function ouvirCadastro(sessao, aoAvisar) {
-  const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);
-  fonte.addEventListener("cadastro", () => aoAvisar());
-  return () => fonte.close();
-}
+export const ouvirCadastro = (sessao, aoAvisar) => ouvirEventos(sessao, ["cadastro"], aoAvisar);

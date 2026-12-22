@@ -2,6 +2,7 @@
 // Só este arquivo sabe ONDE o quadro fica: no servidor. A Gestão não guarda nada dele no aparelho.
 // Cada função devolve { ok: true, ... } ou { ok: false, erro } (erro já é a frase para mostrar ao coordenador).
 // buscar = fetch (nos testes, um de mentira)
+import { ouvirEventos } from "./tempo-real.js"; // v140: um canal ao vivo por tela
 
 const ERRO_DE_REDE = "Sem conexão com o servidor. Confira a rede e tente de novo.";
 
@@ -77,18 +78,4 @@ export const desconectarDispositivo = (sessao, id, buscar) =>
 // O EventSource não manda cabeçalhos: por isso o token vai no endereço.
 // v105: os quadros da mesma tela dividem UMA conexão (Separação, Conferência, Embarque e Ocorrências abriam uma
 // cada; o navegador só deixa 6 conexões por servidor, e com duas Gestões abertas os pedidos ficavam esperando).
-const canais = new Map(); // token → { fonte, ouvintes }
-export function ouvirQuadro(sessao, aoAvisar) {
-  let canal = canais.get(sessao.token);
-  if (!canal) {
-    const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);
-    canal = { fonte, ouvintes: new Set() };
-    for (const evento of ["quadro", "acoes", "contato", "dispositivos"]) fonte.addEventListener(evento, () => canal.ouvintes.forEach((f) => f(evento)));
-    canais.set(sessao.token, canal);
-  }
-  canal.ouvintes.add(aoAvisar);
-  return () => {
-    canal.ouvintes.delete(aoAvisar);
-    if (!canal.ouvintes.size) { canal.fonte.close(); canais.delete(sessao.token); }
-  };
-}
+export const ouvirQuadro = (sessao, aoAvisar) => ouvirEventos(sessao, ["quadro", "acoes", "contato", "dispositivos"], aoAvisar);

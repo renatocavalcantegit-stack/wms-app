@@ -1,6 +1,7 @@
 // Doteo WMS — a FILA DE TRANSFERÊNCIAS da armazenagem para o Sankhya (v134), vista pela Gestão de Estoque.
 // Quem confere no Sankhya é o servidor (no ciclo da integração); a tela mostra, pede "Conferir agora" e encerra.
 // Cada função devolve { ok: true, ... } ou { ok: false, erro } (erro já é a frase para mostrar).
+import { ouvirEventos } from "./tempo-real.js"; // v140: um canal ao vivo por tela
 
 const TEMPO_MS = 60000; // "Conferir agora" espera a leitura no Sankhya
 
@@ -42,8 +43,4 @@ export const cancelarParte = (sessao, parteId, buscar) =>
   chamar(sessao, `api/transferencias/partes/${Number(parteId)}/cancelar`, { metodo: "POST" }, buscar);
 
 // o servidor avisa quando o estoque muda (inclusive a fila de transferências)
-export function ouvirTransferencias(sessao, aoAvisar) {
-  const fonte = new EventSource(`api/tempo-real?token=${encodeURIComponent(sessao.token)}`);
-  fonte.addEventListener("estoque", () => aoAvisar());
-  return () => fonte.close();
-}
+export const ouvirTransferencias = (sessao, aoAvisar) => ouvirEventos(sessao, ["estoque"], aoAvisar);
