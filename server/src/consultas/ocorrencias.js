@@ -14,6 +14,7 @@ import { criarDevolucao } from "./devolucoes.js";
 import { separadoDoPedido } from "./aplicar-conferencia.js";
 import { avisarSituacao } from "./volta-sankhya.js";
 import { acertarAcrescimos, tirarDoFaturamento, mandarAguardandoParaAFila } from "./faturamento.js";
+import { anotarCortesDaSeparacao } from "./cortes.js";
 import {
   etapaDoPedido, bloqueioDaOcorrencia, validarOcorrencia, validarCorte, planejarOcorrencia, quemEstaComAParte,
   entregaAguardaResponsavel, MSG_SEM_CORTE,
@@ -136,6 +137,8 @@ export async function registrarOcorrencia(pool, dados, usuario) {
       );
       mudadas.add(pid);
     }
+    // v139: o corte do gestor aparece na hora para o analista de pedidos
+    if (tipo !== "cancelamento") await anotarCortesDaSeparacao(c, d.alvo, { origem: "gestor", quem: usuario.login });
     // 2. as partes: cancelado sai de tudo; corte em separação espera o separador confirmar
     const ids = d.partes.map((p) => p.id);
     if (tipo === "cancelamento") {

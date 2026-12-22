@@ -13,7 +13,7 @@
 //   - o setor (Expedição ou Montagem) começa no setor padrão do cadastro e a pessoa troca pelo perfil;
 //   - a Gestão mostra cada um na coluna da operação e do setor em que está agora.
 
-export const PERFIS_DA_EQUIPE = ["sep", "conf", "emb", "coord", "coordmont", "estq", "gest", "ret", "glog"]; // v104: ret = retiradas · v123: glog = Gestor Logístico (só vê)
+export const PERFIS_DA_EQUIPE = ["sep", "conf", "emb", "coord", "coordmont", "estq", "gest", "ret", "glog", "anl"]; // v104: ret = retiradas · v123: glog = Gestor Logístico (só vê) · v139: anl = analista de pedidos (cortes)
 export const SETORES_DA_EQUIPE = ["exp", "mont"];
 // quem separa ou confere: estes trocam de operação pelo aparelho e têm setor padrão
 export const PERFIS_DA_OPERACAO = ["sep", "conf"];

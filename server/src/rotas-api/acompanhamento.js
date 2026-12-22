@@ -17,7 +17,7 @@ export function rotasDoAcompanhamento(app, { pool, exigirLogin, tempoReal }) {
 
   const leitura = {
     preHandler: [exigirLogin, async (request, reply) => {
-      if (!["coord", "glog", "ret"].includes(request.usuario.perfil)) return reply.code(403).send({ erro: "Seu perfil não vê o Acompanhamento." });
+      if (!["coord", "glog", "ret", "anl"].includes(request.usuario.perfil)) return reply.code(403).send({ erro: "Seu perfil não vê o Acompanhamento." }); // v139: anl = a aba Pedidos do analista
     }],
   };
   app.get("/api/acompanhamento", leitura, async (request) => acompanhamento(pool, { soAguardando: request.usuario.perfil === "ret" }));

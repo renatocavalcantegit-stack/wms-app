@@ -15,7 +15,7 @@ const esc = (s) => escapar(s ?? "");
 // o nome de cada tipo no cadastro (o PERFIS de js/sessao.js é o nome da tela de cada um)
 export const TIPOS = {
   sep: "Separador", conf: "Conferente", emb: "Embarque", coord: "Gestor de Expedição",
-  coordmont: "Gestor de Montagem", estq: "Estoquista", gest: "Gestor de Estoque", ret: "Retiradas", glog: "Gestor Logístico",
+  coordmont: "Gestor de Montagem", estq: "Estoquista", gest: "Gestor de Estoque", ret: "Retiradas", glog: "Gestor Logístico", anl: "Analista de pedidos",
 };
 
 let ctx = null;        // { sess, abrirJanela, fecharJanela, toast }

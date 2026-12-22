@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12161F">
+  <title>Doteo WMS · Analista de pedidos</title>
+  <script>
+    try { var s = JSON.parse(localStorage.getItem("wms-bb-session")); if (!s || s.perfil !== "anl") location.replace("./"); }
+    catch (e) { location.replace("./"); }
+  </script>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=139">
+  <link rel="stylesheet" href="gestao.css?v=139">
+  <link rel="stylesheet" href="gestao-estoque.css?v=139">
+  <link rel="stylesheet" href="analista.css?v=139">
+</head>
+<body class="ge an">
+
+  <!-- v139: o analista de pedidos. Vê os cortes ao vivo (com som) e em que etapa está cada pedido; só marca "tratado" -->
+  <header class="gx-top">
+    <span class="gx-logo"><img src="assets/logo-doteo.svg" alt="doteo."><small>Beach Bike Atacado</small></span>
+    <span class="gx-mod">Analista de pedidos</span>
+    <nav class="gx-tabs" id="tabs">
+      <button class="gx-tab" data-aba="cortes">
+        <svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg>
+        Cortes <b class="red" id="nCortes" hidden></b>
+      </button>
+      <button class="gx-tab" data-aba="pedidos">
+        <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+        Pedidos
+      </button>
+    </nav>
+    <div class="gx-tools">
+      <button id="somBtn" class="an-som" title="O navegador só toca o som depois de um clique na página"></button>
+      <button id="userBtn" class="gx-user">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+        <span id="userName"></span>
+      </button>
+    </div>
+  </header>
+
+  <main id="tela" class="ge-main"></main>
+
+  <div id="mScrim" class="gx-scrim top" hidden></div>
+  <div id="modal" class="gx-modal" hidden></div>
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="analista.js?v=139"></script>
+</body>
+</html>

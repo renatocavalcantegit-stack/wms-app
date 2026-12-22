@@ -5,6 +5,7 @@ import { avaliarAcaoDaConferencia } from "../../../compartilhado/regras/acoes-co
 import { criarDevolucao, marcarEntregue, anotarNaOcorrencia } from "./devolucoes.js";
 import { avisarSituacao, avisarConferido, avisarVolumes } from "./volta-sankhya.js";
 import { acertarAcrescimos, mandarAguardandoParaAFila } from "./faturamento.js";
+import { confirmarCortesDaConferencia } from "./cortes.js";
 
 // v96: confere quem está na operação de conferência (o conferente, ou o separador que entrou no computador do posto)
 import { operacaoDe } from "../../../compartilhado/regras/equipe.js";
@@ -115,6 +116,7 @@ export async function aplicarAcaoDaConferencia(conexao, usuario, acao) {
     await avisarConferido(conexao, id);
     await acertarAcrescimos(conexao, id); // v110: o original espera os acréscimos (AGACRESC) ou é liberado por eles
     await mandarAguardandoParaAFila(conexao, id); // v138: o aguardando pula a caixa e vai para a fila, no topo
+    await confirmarCortesDaConferencia(conexao, id, { quem: usuario.login }); // v139: o corte confirmado, para o analista
   }
   if (acao.tipo === "conferencia.volumes") await avisarVolumes(conexao, id);
   return { resultado: "aplicada", motivo: null };

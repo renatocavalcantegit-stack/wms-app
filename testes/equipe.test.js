@@ -38,7 +38,7 @@ test("quem não separa nem confere fica com o setor da Expedição; na edição 
 });
 
 test("os gestores de expedição e de estoque cadastram todos; os outros, ninguém", () => {
-  assert.equal(perfisQueGerencia("coord").length, 9); // v104: + retiradas · v123: + Gestor Logístico
+  assert.equal(perfisQueGerencia("coord").length, 10); // v104: + retiradas · v123: + Gestor Logístico · v139: + analista de pedidos
   assert.deepEqual(perfisQueGerencia("gest"), perfisQueGerencia("coord")); // v117
   assert.ok(!gerenciaEquipe("sep") && !gerenciaEquipe("coordmont") && !gerenciaEquipe("glog") && gerenciaEquipe("gest"));
   assert.equal(travaDaEquipe({ quem: "coord", eu: "coordenador", novo: { perfil: "gest", ativo: true } }), null);

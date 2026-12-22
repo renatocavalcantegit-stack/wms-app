@@ -30,3 +30,23 @@ export function somDePedidoNovo() {
   } catch {}
   if (navigator.vibrate) navigator.vibrate([120, 80, 240]);
 }
+
+// v139: o som de CORTE NOVO na tela do analista de pedidos: duas notas descendo, duas vezes (diferente do pedido novo)
+export function somDeCorte() {
+  try {
+    contexto();
+    if (actx.state === "suspended") actx.resume();
+    [784, 523, 784, 523].forEach((f, i) => { // sol, dó, sol, dó
+      const t = actx.currentTime + i * 0.18 + (i > 1 ? 0.15 : 0);
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = "square"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.18, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.18);
+    });
+  } catch {}
+}
+// o navegador já deixou tocar? (o Chrome só libera depois de um clique ou tecla na página)
+export const somLiberado = () => { try { return contexto().state === "running"; } catch { return false; } };
+export function liberarOSom() { try { contexto().resume(); } catch {} }

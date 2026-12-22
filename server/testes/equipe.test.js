@@ -38,7 +38,7 @@ test("só os gestores abrem a Equipe; o de estoque vê todos, como o de expediç
   assert.equal((await chamar(mont, "GET", "/api/equipe")).statusCode, 403);
 
   const todos = (await chamar(coord, "GET", "/api/equipe")).json();
-  assert.equal(todos.perfis.length, 9); // v104: + Retiradas · v123: + Gestor Logístico
+  assert.equal(todos.perfis.length, 10); // v104: + Retiradas · v123: + Gestor Logístico · v139: + Analista de pedidos
   assert.equal(todos.usuarios.length, USERS.length);
   // o PIN nunca sai do servidor: só se ele existe
   assert.ok(todos.usuarios.every((u) => u.temPin === true && !("pin_hash" in u) && !("pin" in u)));

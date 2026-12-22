@@ -17,6 +17,7 @@ import { concluirOriginalSeFaltaNada } from "./divisao.js";
 // quais perfis podem mandar cada grupo de ações
 // v96: separa quem está na operação de separação (o separador, ou o conferente que entrou num coletor)
 import { operacaoDe } from "../../../compartilhado/regras/equipe.js";
+import { anotarCortesDaSeparacao } from "./cortes.js";
 
 // nome do campo na regra → coluna no banco
 const COLUNAS_DO_PEDIDO = { status: "status", separador: "separador", inicio: "inicio", fim: "fim", doca: "doca", lote: "lote", posicaoLote: "posicao_lote",
@@ -99,6 +100,11 @@ export async function aplicarAcao(conexao, usuario, acao) {
   }
   // pedido cancelado: ele marcou "Entregue ao estoque" (registra quem e quando; o estoque passa a ver a entrada)
   if (r.entregar) await marcarEntregue(conexao, { pedido: pedidoOriginal, origem: "separador", login: usuario.login, soDele: true });
+  // v139: o analista de pedidos vê o corte na hora (falta registrada, ou corrigida pelo separador)
+  if (acao.tipo === "separacao.item") {
+    const produtos = r.itens.map((m) => itens.find((i) => i.sequencia === m.sequencia)?.produto).filter(Boolean);
+    if (produtos.length) await anotarCortesDaSeparacao(conexao, pedidoId, { origem: "separacao", quem: usuario.login, produtos });
+  }
   // Fase 2: o pedido separado entra na caixa de entrada da conferência
   if (acao.tipo === "separacao.concluir" && r.pedido.status === "concluido") await entrarNaConferencia(conexao, pedido);
   // v108: a volta ao Sankhya (só com SANKHYA_VOLTA=ligada): começou a separar; separado quando todas as partes terminaram

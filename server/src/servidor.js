@@ -24,11 +24,18 @@ import { rotasDoFaturamento } from "./rotas-api/faturamento.js";
 import { rotasDasRotas } from "./rotas-api/rotas.js";
 import { rotasDosRelatorios } from "./rotas-api/relatorios.js";
 import { rotasDoAcompanhamento } from "./rotas-api/acompanhamento.js";
+import { rotasDosCortes } from "./rotas-api/cortes.js";
 import { rotasDasTransferencias } from "./rotas-api/transferencias.js";
 import { rotasDasTelas } from "./telas.js";
 
 // https = { key, cert }: o servidor fala HTTPS (v88; ver certificado.js). Sem ele, HTTP como antes (e nos testes).
 // integrador = o integrador do Sankhya (v95), quando o .env tem a credencial; sem ele, a tela mostra "não configurado".
+// Perfis que só veem (v127 glog, v139 anl): qualquer gravação é recusada, menos sair e a exceção de cada um.
+const MSG_SO_VE = { glog: "O Gestor Logístico só visualiza.", anl: "O analista de pedidos só visualiza (e marca os cortes tratados)." };
+const PODE_GRAVAR = { glog: ["/api/logout"], anl: ["/api/logout", "/api/cortes/:id/tratar"] };
+const soVe = (perfil, request) => !!PODE_GRAVAR[perfil] && !["GET", "HEAD", "OPTIONS"].includes(request.method)
+  && !PODE_GRAVAR[perfil].includes(request.routeOptions?.url);
+
 export function criarServidor({ pool, registrarLog = false, https = null, integrador = null }) {
   const app = Fastify({ logger: registrarLog, ...(https ? { https } : {}) });
   const tempoReal = criarCanalTempoReal();
@@ -47,9 +54,8 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
       return reply.code(401).send({ erro: MOTIVOS_DE_FIM[motivo] || "Faça login novamente.", motivo });
     }
     // v127: o Gestor Logístico só vê. Toda gravação dele é recusada aqui, antes de qualquer rota (sair é a exceção)
-    if (usuario.perfil === "glog" && request.method !== "GET" && request.method !== "HEAD" && request.routeOptions?.url !== "/api/logout") {
-      return reply.code(403).send({ erro: "O Gestor Logístico só visualiza." });
-    }
+    // v139: o analista de pedidos também só vê; a exceção dele é marcar o corte como tratado
+    if (soVe(usuario.perfil, request)) return reply.code(403).send({ erro: MSG_SO_VE[usuario.perfil] });
     request.usuario = usuario; // as rotas sabem quem está chamando
     request.token = token;     // e de qual sessão (aparelho): usado para gravar o último contato
   }
@@ -62,7 +68,7 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
     const cabecalho = request.headers.authorization || "";
     if (!cabecalho.startsWith("Bearer ")) return;
     const usuario = await usuarioDaSessao(pool, cabecalho.slice(7));
-    if (usuario?.perfil === "glog") return reply.code(403).send({ erro: "O Gestor Logístico só visualiza." });
+    if (usuario && soVe(usuario.perfil, request)) return reply.code(403).send({ erro: MSG_SO_VE[usuario.perfil] });
   });
   const rotas = [];
   app.addHook("onRoute", (r) => rotas.push({ metodo: r.method, url: r.url }));
@@ -95,6 +101,7 @@ export function criarServidor({ pool, registrarLog = false, https = null, integr
   rotasDoAcompanhamento(app, contexto); // v122: o Acompanhamento da Expedição
   rotasDasTransferencias(app, contexto); // v134: a fila de transferências da armazenagem para o Sankhya
   rotasDosRelatorios(app, contexto); // v123: relatórios e o painel Hoje do Gestor Logístico
+  rotasDosCortes(app, contexto); // v139: os cortes para o analista de pedidos
   rotasDasTelas(app); // por último: o que não for /api/... é tela
 
   // ao desligar o servidor, fecha ANTES as conexões de tempo real: elas não terminam sozinhas
