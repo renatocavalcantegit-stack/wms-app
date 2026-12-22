@@ -920,11 +920,11 @@ new MutationObserver(() => { if ($("#modal").hidden) $("#modal").classList.remov
 // usuário: sair ou reiniciar a demonstração
 // v96: com o servidor, a Equipe (v117: o gestor de estoque cadastra todos os tipos, como o de expedição)
 $("#userBtn").addEventListener("click", () => abrirModal(`<h2>${esc(sess.nome)}</h2><p>Perfil: ${PERFIS[sess.perfil]}</p>
-  <div class="m-act">${comServidor ? `<button class="btn ghost" id="btEquipe">Equipe</button>` : ""}<button class="btn ghost" id="btReset">Reiniciar demonstração</button><button class="btn primary" id="btSair">Sair</button></div>`));
+  <div class="m-act">${comServidor ? `<button class="btn ghost" id="btEquipe">Equipe</button>` : ""}${comServidor ? "" : `<button class="btn ghost" id="btReset">Reiniciar demonstração</button>`}<button class="btn primary" id="btSair">Sair</button></div>`));
 $("#modal").addEventListener("click", (ev) => {
   if (ev.target.id === "btSair") { logout(); location.replace("./"); }
   if (ev.target.id === "btEquipe") abrirEquipe({ sess, abrirJanela: abrirModal, fecharJanela: fecharModal, toast });
-  if (ev.target.id === "btReset") { reiniciarDemonstracao(); selecionados.clear(); fecharModal(); fecharProduto(); render(); toast("Demonstração reiniciada"); }
+  if (ev.target.id === "btReset" && !comServidor) { reiniciarDemonstracao(); selecionados.clear(); fecharModal(); fecharProduto(); render(); toast("Demonstração reiniciada"); }
 });
 
 // tempo real: o que o coletor gravar aparece aqui na hora

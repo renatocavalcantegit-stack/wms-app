@@ -195,7 +195,7 @@ function lista(f, { linhas, contagens: c, rodape }) {
     <div class="ge-actions">
       <button class="btn ghost" id="btMontarCarga" ${marcadas.size < MINIMO_NOTAS_NA_CARGA ? "disabled" : ""}
         title="Marque pelo menos ${MINIMO_NOTAS_NA_CARGA} notas aguardando conferência">Montar carga${marcadas.size ? ` (${marcadas.size})` : ""}</button>
-      <button class="btn primary" id="btNotasErp">Buscar notas do ERP</button></div>
+      ${servidor ? "" : `<button class="btn primary" id="btNotasErp">Buscar notas do ERP</button>`}</div>
   </div>
   ${avisoDeErro()}
   <div class="gx-kpis ge-kpis">
@@ -362,7 +362,7 @@ export function cliqueEntrada(t, db) {
     tela.render(); scrollTo(0, 0); return true;
   }
   if (t.dataset.voltarlista !== undefined) { notaAberta = null; if (servidor) servidor.pedida = ""; tela.render(); return true; }
-  if (t.id === "btNotasErp") { buscarNotasDoErp(); return true; }
+  if (t.id === "btNotasErp" && !servidor) { buscarNotasDoErp(); return true; }
   // v87: marcar notas, montar e desfazer a carga
   if (t.dataset.marcar) {
     const id = +t.dataset.marcar;

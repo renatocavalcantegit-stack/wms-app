@@ -376,6 +376,7 @@ $("#btnMenu").addEventListener("click", () => {
   openSheet("sheetMenu");
 });
 $("#menuLogout").addEventListener("click", () => { logout(); location.replace("./"); });
+$("#menuReset").hidden = comServidor; // v144: com o servidor não há demonstração para reiniciar
 $("#menuReset").addEventListener("click", () => { reiniciarDemonstracao(); closeSheets(); toast("Demonstração reiniciada"); home(); });
 
 // =====================================================================

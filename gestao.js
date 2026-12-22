@@ -514,7 +514,10 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   if (RET) { board = "rota"; acRota = "aguardando"; acF = "todos"; document.body.classList.add("gx-ret"); } // v137: abre em Todos (a situação de cada um)
   let query = "";
   let openRef = null; // { t: "p" | "c", id }
-  let sim = localStorage.getItem("wms-bb-gx-sim") !== "off";
+  // v144: com o servidor (sessão com token) a simulação não roda: as abas são de verdade e as mensagens
+  // e os pedidos inventados confundiam a operação. A simulação fica só na demonstração (GitHub Pages).
+  const NO_SERVIDOR = !!sess.token;
+  let sim = !NO_SERVIDOR && localStorage.getItem("wms-bb-gx-sim") !== "off";
   let comServidor = false; // a aba Ao vivo (gestao-ao-vivo.js) diz se o app foi aberto pelo servidor
   // Fase 1e: com o servidor, a aba Separação é o quadro de verdade (gestao-separacao-real.js); as outras abas
   // continuam a simulação, com o aviso "Simulação" no topo
@@ -1752,13 +1755,13 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   $("#userBtn").addEventListener("click", () => {
     // Dispositivos (Fase 1e, só com o servidor): desconectar o coletor perdido ou quebrado (login único)
     openModal(`<h2>${esc(sess.nome)}</h2><p>Perfil: ${PERFIS[sess.perfil]}</p>
-      <div class="m-act">${quadroReal && !MONT ? `<button class="btn ghost" id="mEquipe">Equipe</button>` : ""}${quadroReal && !MONT && sess.perfil === "coord" ? `<button class="btn ghost" id="mRotas">Rotas</button>` : ""}${quadroReal ? `<button class="btn ghost" id="mDisp">Dispositivos</button>` : ""}<button class="btn ghost" id="mReset">Reiniciar ${quadroReal ? "simulação" : "dados de demonstração"}</button><button class="btn primary" id="mOut">Sair</button></div>`);
+      <div class="m-act">${quadroReal && !MONT ? `<button class="btn ghost" id="mEquipe">Equipe</button>` : ""}${quadroReal && !MONT && sess.perfil === "coord" ? `<button class="btn ghost" id="mRotas">Rotas</button>` : ""}${quadroReal ? `<button class="btn ghost" id="mDisp">Dispositivos</button>` : ""}${NO_SERVIDOR ? "" : `<button class="btn ghost" id="mReset">Reiniciar ${quadroReal ? "simulação" : "dados de demonstração"}</button>`}<button class="btn primary" id="mOut">Sair</button></div>`);
     if (quadroReal) $("#mDisp").onclick = () => abrirDispositivos({ sess, abrirJanela: openModal, toast });
     // v96: Equipe (cadastro de usuários): o gestor de expedição cadastra todos os tipos
     if (quadroReal && !MONT) $("#mEquipe").onclick = () => abrirEquipe({ sess, abrirJanela: openModal, fecharJanela: closeModal, toast });
     // v111: horário de corte, dias de saída e cor das rotas (a lista vem do Sankhya)
     if (quadroReal && !MONT && sess.perfil === "coord") $("#mRotas").onclick = () => abrirRotas({ sess, abrirJanela: openModal, fecharJanela: closeModal, toast, aoMudar: () => render(true) });
-    $("#mReset").onclick = () => { seed(); closeModal(); closeDrawer(); render(true); toast("Cenário de demonstração reiniciado"); };
+    if (!NO_SERVIDOR) $("#mReset").onclick = () => { seed(); closeModal(); closeDrawer(); render(true); toast("Cenário de demonstração reiniciado"); };
     // com o servidor, a sessão termina lá também (sem rede, sai do computador do mesmo jeito: o coordenador não tem login único)
     $("#mOut").onclick = async () => { await sairNoServidor(sess); logout(); location.replace("./"); };
   });
@@ -2311,6 +2314,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     Object.values(db.cargas).forEach((c) => { if (c.atrib) c.atrib += parado; if (c.proxBip) c.proxBip += parado; });
     ["proxChegada", "proxOP"].forEach((x) => { if (db[x]) db[x] += parado; });
   }
+  $("#simBtn").hidden = NO_SERVIDOR;
   $("#simBtn").addEventListener("click", () => {
     sim = !sim; localStorage.setItem("wms-bb-gx-sim", sim ? "on" : "off");
     if (!sim) db.pausa = now(); else if (db.pausa) { retomar(now() - db.pausa); db.pausa = null; }

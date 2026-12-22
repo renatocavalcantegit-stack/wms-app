@@ -47,7 +47,7 @@ test("a Gestão acompanha o coletor ao vivo e o coordenador marca o conflito com
   await expect(gestao.locator("#tabVivo")).toBeHidden();
   await gestao.goto(`${endereco}/gestao.html?aovivo`);
   await expect(gestao.locator("#tabVivo")).toBeVisible();
-  await expect(gestao.locator("#simBtn span")).toHaveText("Simulação");
+  await expect(gestao.locator("#simBtn")).toBeHidden(); // v144: com o servidor a simulação não roda
   await gestao.locator("#tabVivo").click();
   await expect(gestao.locator(".vivo-wrap h1")).toHaveText("Separação ao vivo");
   const linhaDoPedido = gestao.locator(".vivo-ped", { hasText: "10421" });
