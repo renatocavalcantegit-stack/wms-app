@@ -13,7 +13,7 @@ import { emTransacao } from "../banco.js";
 import { criarDevolucao } from "./devolucoes.js";
 import { separadoDoPedido } from "./aplicar-conferencia.js";
 import { avisarSituacao } from "./volta-sankhya.js";
-import { acertarAcrescimos, tirarDoFaturamento } from "./faturamento.js";
+import { acertarAcrescimos, tirarDoFaturamento, mandarAguardandoParaAFila } from "./faturamento.js";
 import {
   etapaDoPedido, bloqueioDaOcorrencia, validarOcorrencia, validarCorte, planejarOcorrencia, quemEstaComAParte,
   entregaAguardaResponsavel, MSG_SEM_CORTE,
@@ -143,6 +143,7 @@ export async function registrarOcorrencia(pool, dados, usuario) {
       await avisarSituacao(c, ids, "CANCELADO"); // v108: a volta ao Sankhya (só com SANKHYA_VOLTA=ligada)
       await tirarDoFaturamento(c, d.alvo); // v110: se já estava na fila de uma faturista
       await acertarAcrescimos(c, d.alvo); // v110: acréscimo cancelado não segura mais o original
+      await mandarAguardandoParaAFila(c, d.alvo); // v138: e o original aguardando, se ficou pronto, vai para a fila
     } else {
       const doSeparador = d.partes.filter((p) => mudadas.has(p.id) && d.quem(p) === "separador").map((p) => p.id);
       if (doSeparador.length) await c.query("UPDATE pedidos SET ocorrencia_pendente = true WHERE id = ANY($1)", [doSeparador]);

@@ -16,6 +16,7 @@ export function gruposDoFaturamento(pedidos) {
     return {
       id: g.principal.id, pedidos: ps, pronto: ps.every((p) => p.conferido), faltam: ps.filter((p) => !p.conferido).map((p) => p.id),
       faturista: g.principal.faturista ?? null, ordem: g.principal.ordem ?? null,
+      aguardando: !!g.principal.aguardando, // v138: o cliente vem buscar (vai sozinho para a fila, no topo)
     };
   });
 }
@@ -56,4 +57,13 @@ export function distribuirAutomatico(grupos, filas) {
     carga.set(melhor, carga.get(melhor) + g.pedidos.length);
   }
   return destino;
+}
+
+// v138: o pedido AGUARDANDO (o cliente está esperando) pula a caixa: ao terminar a conferência vai sozinho para a
+// fila da faturista escolhida, NO TOPO, logo atrás dos aguardando que já estão no topo (por ordem de chegada).
+// fila: os grupos da faturista, na ordem · devolve a posição (0 = o primeiro) onde o novo entra.
+export function posicaoDoAguardando(fila) {
+  let n = 0;
+  while (n < fila.length && fila[n].aguardando) n++;
+  return n;
 }

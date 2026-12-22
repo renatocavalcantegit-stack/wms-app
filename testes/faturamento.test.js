@@ -1,7 +1,7 @@
 // v110: as regras do Faturamento (grupos com acréscimo, ordem da fila, soltar numa posição, liberar automaticamente).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gruposDoFaturamento, ordemDaFila, filaDepoisDeSoltar, distribuirAutomatico } from "../compartilhado/regras/faturamento.js";
+import { gruposDoFaturamento, ordemDaFila, filaDepoisDeSoltar, distribuirAutomatico, posicaoDoAguardando } from "../compartilhado/regras/faturamento.js";
 
 const pedidos = [
   { id: "PV-1", conferido: true },
@@ -38,4 +38,14 @@ test("liberar automaticamente: a menor fila (em pedidos), empate a primeira; o q
   const d = distribuirAutomatico(g, new Map([[14, 1], [32, 0]]));
   assert.deepEqual([...d], [["PV-2", 32], ["PV-4", 14]]); // PV-1 espera o acréscimo
   assert.deepEqual([...distribuirAutomatico(g, new Map())], []);
+});
+
+test("v138: o aguardando entra no topo da fila, atrás dos aguardando que já estão lá", () => {
+  const g = (id, aguardando = false) => ({ id, aguardando });
+  assert.equal(posicaoDoAguardando([]), 0);
+  assert.equal(posicaoDoAguardando([g("A"), g("B")]), 0);
+  assert.equal(posicaoDoAguardando([g("A", true), g("B", true), g("C")]), 2);
+  assert.equal(posicaoDoAguardando([g("A"), g("B", true)]), 0, "aguardando que o coordenador pôs no meio não conta");
+  const [grupo] = gruposDoFaturamento([{ id: "PV-1", aguardando: true, conferido: true }]);
+  assert.equal(grupo.aguardando, true);
 });

@@ -630,3 +630,9 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 .gq-filtro-sel.on span { color: #6B7280; }
 .gq-filtro-sel.on b { color: var(--ink); }
 .gq-filtro-lista { margin-top: 8px; padding: 8px; border-radius: 12px; background: rgba(255,255,255,.05); }
+/* v138: Faturamento · para quem vai sozinho o aguardando conferido (na caixa Conferidos) */
+.gf-aguardando { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #C9C9D1; }
+.gf-aguardando span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.gf-aguardando span i { width: 8px; height: 8px; border-radius: 50%; background: var(--rc); }
+.gf-aguardando select { flex: 1; min-width: 0; height: 28px; border-radius: 8px; border: 1px solid #2C3341; background: rgba(255,255,255,.08); color: #fff; font: inherit; font-size: 12px; padding: 0 6px; }
+.gf-aguardando select option { color: var(--ink); }

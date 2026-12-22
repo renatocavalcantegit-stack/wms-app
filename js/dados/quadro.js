@@ -63,6 +63,9 @@ export const organizarFaturamento = (sessao, pedidos, faturista, ordem, buscar) 
   chamar(sessao, "api/faturamento/organizar", { corpo: { pedidos, faturista, ordem } }, buscar);
 export const liberarAutomatico = (sessao, buscar) => chamar(sessao, "api/faturamento/automatico", { metodo: "POST" }, buscar);
 export const lerFaturistasDeNovo = (sessao, buscar) => chamar(sessao, "api/faturamento/faturistas", { metodo: "POST" }, buscar);
+// v138: para quem vai sozinho o aguardando conferido (faturista = código no Sankhya; null = fica na caixa)
+export const destinoDoAguardando = (sessao, faturista, buscar) =>
+  chamar(sessao, "api/faturamento/aguardando", { corpo: { faturista } }, buscar);
 
 // ---------- Dispositivos (login único) ----------
 export const buscarDispositivos = (sessao, buscar) => chamar(sessao, "api/dispositivos", {}, buscar);

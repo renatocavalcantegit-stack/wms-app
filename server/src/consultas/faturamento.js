@@ -6,8 +6,10 @@
 // AD_DOTEO_DHLIBFAT e a situação LIBFAT. Devolver para a caixa desfaz (LIBFAT = N, os outros vazios, CONFERIDO).
 // Quando a ordem de quem ficou muda (alguém saiu, reordenou, faturou), só a ORDEMFAT dele vai de novo.
 // O pedido sai do quadro quando o integrador vê a nota de venda (romaneios.js › gravarNotas).
+// v138: o pedido AGUARDANDO (o cliente vem buscar) pula a caixa: ao terminar a conferência vai sozinho para a fila da
+// faturista escolhida (tabela faturamento_aguardando), no topo. Ver mandarAguardandoParaAFila.
 import { emTransacao } from "../banco.js";
-import { gruposDoFaturamento, ordemDaFila, filaDepoisDeSoltar, distribuirAutomatico } from "../../../compartilhado/regras/faturamento.js";
+import { gruposDoFaturamento, ordemDaFila, filaDepoisDeSoltar, distribuirAutomatico, posicaoDoAguardando } from "../../../compartilhado/regras/faturamento.js";
 import { dataHoraParaOSankhya } from "../../../compartilhado/regras/integracao.js";
 import { pedirEscrita, avisarSituacao, voltaAoSankhyaLigada } from "./volta-sankhya.js";
 import { numerosDosAcrescimos } from "./conferencia.js";
@@ -52,7 +54,51 @@ export async function quadroDoFaturamento(pool) {
        FROM faturistas f WHERE f.ativo ORDER BY f.nome`)).rows;
   const faturadosHoje = Number((await pool.query(
     "SELECT count(*)::int AS n FROM pedidos WHERE setor = 'exp' AND faturado_em >= current_date")).rows[0].n);
-  return { agora, faturistas, pedidos: await pedidosDoQuadro(pool), faturadosHoje };
+  return { agora, faturistas, pedidos: await pedidosDoQuadro(pool), faturadosHoje, aguardando: await destinoDoAguardando(pool) };
+}
+
+// ---------- v138: o aguardando vai direto para a fila ----------
+// { faturista (código ou null), porNome, em }: para quem vai o aguardando conferido (null = fica na caixa)
+export async function destinoDoAguardando(conexao) {
+  const r = (await conexao.query(
+    `SELECT a.faturista, coalesce(u.nome, a.alterada_por) AS "porNome", a.alterada_em AS em
+       FROM faturamento_aguardando a LEFT JOIN usuarios u ON u.login = a.alterada_por WHERE a.id = 1`)).rows[0];
+  return r || { faturista: null, porNome: null, em: null };
+}
+
+// O coordenador troca para quem vai o aguardando (faturista null = fica na caixa, como os outros)
+export async function definirDestinoDoAguardando(pool, faturista, usuario) {
+  if (faturista != null) {
+    const ativa = (await pool.query("SELECT 1 FROM faturistas WHERE codigo = $1 AND ativo", [faturista])).rowCount;
+    if (!ativa) throw erro("Faturista não encontrada no grupo Faturamento do Sankhya", 404);
+  }
+  await pool.query(
+    `INSERT INTO faturamento_aguardando (id, faturista, alterada_por, alterada_em) VALUES (1, $1, $2, now())
+     ON CONFLICT (id) DO UPDATE SET faturista = excluded.faturista, alterada_por = excluded.alterada_por, alterada_em = now()`,
+    [faturista, usuario]);
+  return destinoDoAguardando(pool);
+}
+
+// Terminou a conferência de um pedido (ou de um acréscimo, ou o acréscimo foi cancelado): se o grupo dele é
+// aguardando, está pronto (todos conferidos) e ainda está na caixa, vai sozinho para a fila da faturista escolhida,
+// no topo. Faturista inativa ou nenhuma escolhida: fica na caixa, como antes. Roda na transação de quem chamou.
+// Devolve { faturista, pedidos } quando mandou, ou null.
+export async function mandarAguardandoParaAFila(c, pedidoId) {
+  const { faturista } = await destinoDoAguardando(c);
+  if (faturista == null) return null;
+  const ativa = (await c.query("SELECT 1 FROM faturistas WHERE codigo = $1 AND ativo", [faturista])).rowCount;
+  if (!ativa) return null;
+  const principal = (await c.query("SELECT coalesce(acrescimo_de, id) AS id FROM pedidos WHERE id = $1", [pedidoId])).rows[0]?.id;
+  const pedidos = await pedidosDoQuadro(c, { travar: true });
+  const grupos = gruposDoFaturamento(pedidos);
+  const g = grupos.find((x) => x.pedidos.some((p) => p.id === pedidoId)) || grupos.find((x) => x.id === principal);
+  if (!g || !g.aguardando || !g.pronto || g.faturista != null) return null;
+  const filasNovas = filas(grupos);
+  const fila = filasNovas.get(faturista) || [];
+  fila.splice(posicaoDoAguardando(fila), 0, g);
+  filasNovas.set(faturista, fila);
+  await aplicar(c, pedidos, situacaoNova(grupos, filasNovas), null);
+  return { faturista, pedidos: g.pedidos.map((p) => p.id) };
 }
 
 // ---------- a fila e o Sankhya ----------

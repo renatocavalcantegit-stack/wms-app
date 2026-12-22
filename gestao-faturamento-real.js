@@ -15,7 +15,7 @@ import { esc as escapar } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { temServidor } from "./js/sessao.js";
 import {
-  buscarQuadroDoFaturamento, organizarFaturamento, liberarAutomatico, lerFaturistasDeNovo, ouvirQuadro,
+  buscarQuadroDoFaturamento, organizarFaturamento, liberarAutomatico, lerFaturistasDeNovo, ouvirQuadro, destinoDoAguardando,
 } from "./js/dados/quadro.js";
 import { gruposDoFaturamento } from "./compartilhado/regras/faturamento.js";
 import { AGUARDANDO } from "./compartilhado/regras/aguardando.js";
@@ -56,7 +56,7 @@ export async function ligarQuadroDoFaturamento({ sess, container, ativa, toast, 
 async function recarregar() {
   const r = await buscarQuadroDoFaturamento(ctx.sess);
   if (r.ok) {
-    estado.quadro = { agora: r.agora, faturistas: r.faturistas, pedidos: r.pedidos, faturadosHoje: r.faturadosHoje };
+    estado.quadro = { agora: r.agora, faturistas: r.faturistas, pedidos: r.pedidos, faturadosHoje: r.faturadosHoje, aguardando: r.aguardando };
     estado.diferenca = Date.parse(r.agora) - Date.now();
     estado.erro = "";
     const naCaixa = new Set(colunas().caixa.map((g) => g.id));
@@ -125,6 +125,18 @@ function card(g, { col, pos = "" }) {
   </article>`;
 }
 
+// v138: o aguardando conferido pula esta caixa e vai sozinho para a fila desta faturista, no topo
+function seletorDoAguardando() {
+  const a = estado.quadro.aguardando || {}, fs = estado.quadro.faturistas;
+  if (!fs.length && a.faturista == null) return "";
+  const opcoes = [`<option value="">ninguém (fica aqui)</option>`,
+    ...fs.map((f) => `<option value="${f.codigo}" ${f.codigo === a.faturista ? "selected" : ""}>${esc(primeiroNome(f.nome))} · no topo da fila</option>`)];
+  if (a.faturista != null && !fs.some((f) => f.codigo === a.faturista)) opcoes.push(`<option value="${a.faturista}" selected>faturista ${a.faturista} (fora do grupo: fica aqui)</option>`);
+  const quem = a.porNome ? `alterado por ${a.porNome}${a.em ? ` às ${hora(a.em)}` : ""}` : "";
+  return `<label class="gf-aguardando" title="${esc(quem)}"><span style="--rc:${AGUARDANDO.cor}"><i></i>Aguardando vai para</span>
+      <select data-gfaguardando="1" aria-label="Para quem vai o pedido aguardando">${opcoes.join("")}</select></label>`;
+}
+
 function colunaDaCaixa(caixa) {
   const unidades = caixa.map((g) => ({ g, pedidos: g.pedidos }));
   const f = filtrarCaixa(unidades, estado.filtro, { agora: agora() });
@@ -145,6 +157,7 @@ function colunaDaCaixa(caixa) {
     <header class="col-head">
       <div class="ch-row"><h3>Conferidos</h3><span class="count">${caixa.length}</span></div>
       <p class="ch-sub">Aguardando liberação para faturamento</p>
+      ${seletorDoAguardando()}
       <div class="gchips">${chips}</div>
       ${extra}
     </header>
@@ -175,6 +188,8 @@ export function desenhar() {
   if (!ctx) return;
   if (!ctx.ativa()) return ctx.aoMudar();
   if (arrastando) { redesenharDepois = true; return; }
+  // v138: com a lista "Aguardando vai para" aberta, redesenhar fecharia a lista: espera sair dela
+  if (document.activeElement?.matches?.("[data-gfaguardando]")) { redesenharDepois = true; return; }
   desenharNoQuadro();
   ctx.aoMudar();
 }
@@ -380,6 +395,22 @@ function ligarEventos() {
     }
     const c = e.target.closest(".card");
     if (c) abrirGaveta(c.dataset.id);
+  });
+
+  b.addEventListener("focusout", (e) => {
+    if (e.target.matches?.("[data-gfaguardando]") && redesenharDepois) { redesenharDepois = false; setTimeout(desenhar); }
+  });
+  b.addEventListener("change", async (e) => {
+    const sel = e.target.closest("[data-gfaguardando]");
+    if (!sel || !ativo()) return;
+    const faturista = sel.value ? Number(sel.value) : null;
+    sel.blur(); // escolheu: o quadro volta a se redesenhar
+    sel.disabled = true;
+    const r = await destinoDoAguardando(ctx.sess, faturista);
+    const nome = estado.quadro.faturistas.find((f) => f.codigo === faturista)?.nome;
+    ctx.toast(!r.ok ? r.erro : faturista == null ? "Aguardando conferido fica em Conferidos, como os outros"
+      : `Aguardando conferido vai sozinho para o topo da fila de ${primeiroNome(nome)}`);
+    recarregar();
   });
 
   const g = gaveta();
