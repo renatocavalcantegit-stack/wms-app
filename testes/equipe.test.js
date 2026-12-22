@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   sugerirLogin, loginValido, pinValido, validarUsuario, travaDaEquipe, perfisQueGerencia, gerenciaEquipe,
-  operacaoDoAparelho, operacaoDe, MSG_LOGIN_INVALIDO, MSG_NOME_INVALIDO, MSG_PERFIL_INVALIDO, MSG_SETOR_INVALIDO,
+  operacaoDoAparelho, operacaoDe, embarca, MSG_LOGIN_INVALIDO, MSG_NOME_INVALIDO, MSG_PERFIL_INVALIDO, MSG_SETOR_INVALIDO,
   MSG_PIN_INVALIDO, MSG_SEM_PERMISSAO, MSG_A_SI_MESMO,
 } from "../compartilhado/regras/equipe.js";
 
@@ -61,6 +61,18 @@ test("o aparelho decide a operação: coletor separa, computador confere", () =>
   assert.equal(operacaoDoAparelho("conf", true), "sep");
   assert.equal(operacaoDoAparelho("conf", false), "conf");
   assert.equal(operacaoDoAparelho("emb", true), null);
+  // v143: quem é de Retiradas embarca no coletor e fica na tela de Retiradas no computador
+  assert.equal(operacaoDoAparelho("ret", true), "emb");
+  assert.equal(operacaoDoAparelho("ret", false), "ret");
+});
+
+test("v143 embarca: o operador de embarque e quem é de Retiradas no coletor", () => {
+  assert.equal(embarca({ perfil: "emb" }), true);
+  assert.equal(embarca({ perfil: "ret", operacao: "emb" }), true);
+  assert.equal(embarca({ perfil: "ret", operacao: "ret" }), false);
+  assert.equal(embarca({ perfil: "ret" }), false);
+  assert.equal(embarca({ perfil: "sep", operacao: "emb" }), false);
+  assert.equal(embarca(null), false);
 });
 
 test("a operação de agora: a da sessão; sem ela, a do perfil", () => {

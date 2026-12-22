@@ -6,7 +6,7 @@
 // Em cada item (ou parada do lote): CONFIRMA O ENDEREÇO (QR ou ID digitado), BIPA O PRODUTO uma vez e DIGITA A QUANTIDADE.
 // Assim o sistema sabe que ele está na prateleira certa com o produto certo, e a falta "endereço vazio" é confiável.
 // As regras ficam em compartilhado/regras/separacao.js.
-import { PERFIS, SETORES, session, login, logout, setSetor, homeDaSessao, operacaoDaSessao, temServidor, loginNoServidor, ehColetor } from "./js/sessao.js";
+import { PERFIS, SETORES, session, login, logout, setSetor, homeDaSessao, operacaoDaSessao, temServidor, loginNoServidor, ehColetor, embarca } from "./js/sessao.js";
 import { enfileirar, acoesPendentes, totalPendente, lerEstadoDaSincronizacao, gravarEstadoDaSincronizacao, aoMudarFila } from "./js/dados/fila.js";
 import { iniciarSincronizacao } from "./js/sincronizacao.js";
 import { sairDoAparelho } from "./js/sair.js";
@@ -215,8 +215,9 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // fica aqui; quem confere (o conferente, ou o separador que entrou no computador do posto) vai para a Conferência.
   function goHome() {
     if (!sess) return show("viewLogin");
-    if (!separa() && sess.perfil !== "emb") return location.replace(homeDaSessao(sess));
-    if (sess.perfil === "emb") return Embarque.home();
+    // v143: quem é de Retiradas e entrou num coletor também embarca (no computador, a tela de Retiradas)
+    if (!separa() && !embarca(sess)) return location.replace(homeDaSessao(sess));
+    if (embarca(sess)) return Embarque.home();
     if (!sess.setor) return openSetor(false);
     load();
     renderHome(); show("viewHome");
@@ -1164,7 +1165,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   $$(".menu-btn").forEach((b) => b.addEventListener("click", () => {
     $("#menuName").textContent = user;
     // v96: o conferente que entrou num coletor está separando
-    $("#menuPerfil").textContent = PERFIS[sess.perfil] + (sess.perfil === "conf" && separa() ? " · separando neste coletor" : "");
+    $("#menuPerfil").textContent = PERFIS[sess.perfil] + (sess.perfil === "conf" && separa() ? " · separando neste coletor" : sess.perfil === "ret" && embarca(sess) ? " · embarque neste coletor" : "");
     const ts = separa() && !!sess.setor;
     $("#menuSetorL").hidden = $("#menuSetorBtn").hidden = !ts;
     if (ts) $("#menuSetor").textContent = SETORES[sess.setor];

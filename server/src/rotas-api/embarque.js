@@ -20,6 +20,7 @@
 //   POST /api/retiradas/:pedido                  — o cliente retirou
 //
 // A Ordem de carga no Sankhya só é criada com SANKHYA_ORDEM_DE_CARGA=ligada no .env (desligada por padrão).
+import { PERFIS_DO_EMBARQUE } from "../../../compartilhado/regras/equipe.js";
 import { montarRomaneioImpresso } from "../../../compartilhado/regras/romaneio-impresso.js";
 import {
   quadroDoEmbarque, criarRomaneio, editarRomaneio, desfazerRomaneio, moverRomaneio, fecharRomaneio,
@@ -39,7 +40,7 @@ export function rotasDoEmbarque(app, { pool, exigirLogin, tempoReal, integrador 
     if (!perfis.includes(request.usuario.perfil)) return reply.code(403).send({ erro: "Seu perfil não mexe no embarque." });
   };
   const coord = { preHandler: [exigirLogin, so("coord", "glog")] }; // v127: glog só vê (gravar ele não grava: servidor.js)
-  const operador = { preHandler: [exigirLogin, so("emb")] };
+  const operador = { preHandler: [exigirLogin, so(...PERFIS_DO_EMBARQUE)] }; // v143: quem é de Retiradas também embarca (no coletor)
   const retiradas = { preHandler: [exigirLogin, so("ret", "coord")] };
 
   async function executar(reply, fn, aviso = "embarque") {

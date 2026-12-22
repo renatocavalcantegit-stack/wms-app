@@ -84,7 +84,7 @@ test("o pedido conferido só entra no romaneio depois de faturado no Sankhya", a
   assert.deepEqual(q.faturados.map((p) => p.id), ["PV-10401", "PV-10402", "PV-10403"]); // o aguardando não entra
   assert.equal(q.faturados[0].nota, 236001);
   assert.deepEqual(q.faturados.map((p) => p.soPedido), [true, false, false]);
-  assert.deepEqual(q.operadores.map((o) => o.login), ["embarque"]);
+  assert.deepEqual(q.operadores.map((o) => o.login), ["embarque", "retiradas"]); // v143: quem é de Retiradas também embarca
 });
 
 test("criar, editar e desfazer: o aguardando e o pedido de outro romaneio são recusados", async () => {
@@ -214,3 +214,26 @@ test("v121: o romaneio impresso só sai fechado, com os valores lidos no Sankhya
   sk.semSankhya = false;
   assert.equal((await coord("GET", "/api/embarque/romaneios/999/impressao")).status, 404);
 });
+
+test("v143: quem é de Retiradas embarca pelo coletor: aparece como operador, recebe o romaneio e carrega", async () => {
+  // no coletor a sessão fica na operação "emb"; no computador, "ret" (a tela de Retiradas)
+  const u = USERS.find((x) => x.login === "retiradas");
+  const entrarNo = async (coletor, aparelho) => (await app.inject({ method: "POST", url: "/api/login",
+    payload: { login: u.login, pin: u.pin, coletor, aparelho } })).json();
+  const pc = await entrarNo(false, "pc-retiradas");
+  const coletor = await entrarNo(true, "coletor-retiradas"); // os dois ao mesmo tempo: Retiradas não tem login único
+  assert.equal(pc.operacao, "ret");
+  assert.equal(coletor.operacao, "emb");
+  assert.ok(coletor.token && pc.token);
+
+  assert.ok((await coord("GET", "/api/embarque/quadro")).corpo.operadores.some((o) => o.login === "retiradas"));
+  const { id } = (await pool.query("INSERT INTO romaneios (rota, criado_por) VALUES ('centro', 'coordenador') RETURNING id")).rows[0];
+  assert.equal((await coord("POST", `/api/embarque/romaneios/${id}/mover`, { para: "retiradas" })).status, 200);
+  const meus = await app.inject({ method: "GET", url: "/api/embarque/meus", headers: { authorization: `Bearer ${coletor.token}` } });
+  assert.equal(meus.statusCode, 200);
+  assert.ok(meus.json().romaneios.some((r) => r.id === id));
+  // quem não embarca continua de fora
+  assert.equal((await coord("POST", `/api/embarque/romaneios/${id}/mover`, { para: "coordenador" })).status, 404);
+  assert.equal((await pedir("conferente", "GET", "/api/embarque/meus")).status, 403);
+});
+

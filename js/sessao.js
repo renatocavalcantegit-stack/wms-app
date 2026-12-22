@@ -5,7 +5,8 @@
 //     e acompanha cada envio da fila. A sessão vale o turno no aparelho, mesmo se a rede cair.
 
 import { novoId } from "./dados/fila.js";
-import { operacaoDe } from "../compartilhado/regras/equipe.js";
+import { operacaoDe, operacaoDoAparelho, embarca } from "../compartilhado/regras/equipe.js";
+export { embarca };
 
 // usuários de demonstração (cada perfil acessa só a sua tela)
 export const USERS = [
@@ -48,6 +49,7 @@ export const login = (user, pin) => {
   const u = USERS.find((x) => x.login === String(user).trim().toLowerCase() && x.pin === String(pin).trim());
   if (!u) return null;
   const s = { login: u.login, nome: u.nome, perfil: u.perfil, desde: Date.now() };
+  if (u.perfil === "ret") s.operacao = operacaoDoAparelho(u.perfil, ehColetor()); // v143: no coletor, o Embarque
   localStorage.setItem(SESSION, JSON.stringify(s));
   return s;
 };
@@ -118,7 +120,9 @@ export const setSetor = (setor) => {
 export const homeUrl = (perfil) =>
   ({ conf: "conferencia.html", coord: "gestao.html", ret: "gestao.html", coordmont: "montagem.html", estq: "estoque.html", gest: "gestao-estoque.html", glog: "painel.html", anl: "analista.html" }[perfil] || "./");
 // v96: página desta sessão: quem separa vai para o coletor, quem confere para o posto (seja qual for o perfil)
+// v143: quem é de Retiradas e entrou num coletor embarca (a tela do coletor)
 export const homeDaSessao = (s) => {
+  if (embarca(s)) return "./";
   const op = operacaoDaSessao(s);
   return op === "conf" ? "conferencia.html" : op === "sep" ? "./" : homeUrl(s?.perfil);
 };

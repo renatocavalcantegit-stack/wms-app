@@ -52,6 +52,8 @@ async function carregar() {
 // onde a pessoa está agora: separando no coletor ou conferindo no posto, e em qual setor
 function agora(u) {
   if (!u.conectado) return `<span class="gq-eq-nd">—</span>`;
+  if (u.operacao === "emb") return "Embarcando no coletor"; // v143: quem é de Retiradas, no coletor
+  if (u.operacao === "ret") return "Retiradas";
   if (u.operacao) return `${u.operacao === "sep" ? "Separando" : "Conferindo"}${u.setor ? ` · ${esc(SETORES[u.setor])}` : ""}`;
   return "Conectado";
 }

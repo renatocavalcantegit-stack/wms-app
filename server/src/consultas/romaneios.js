@@ -7,6 +7,7 @@ import { motivoParaNaoEntrar, validarFechamento, numeroDoRomaneio, dataHoraDaSai
 import { ErroDoQuadro } from "./quadro.js";
 import { numerosDosAcrescimos } from "./conferencia.js";
 import { avisarSituacao } from "./volta-sankhya.js";
+import { PERFIS_DO_EMBARQUE } from "../../../compartilhado/regras/equipe.js";
 
 export { ErroDoQuadro as ErroDoRomaneio };
 const erro = (msg, status = 409) => new ErroDoQuadro(msg, status);
@@ -68,7 +69,7 @@ export async function quadroDoEmbarque(pool) {
   const operadores = (await pool.query(
     `SELECT u.login, u.nome,
             (SELECT count(*)::int FROM romaneios x WHERE x.operador = u.login AND x.fechado_em >= current_date) AS fechados_hoje
-       FROM usuarios u WHERE u.perfil = 'emb' AND u.ativo ORDER BY u.nome`)).rows;
+       FROM usuarios u WHERE u.perfil = ANY($1) AND u.ativo ORDER BY u.perfil, u.nome`, [PERFIS_DO_EMBARQUE])).rows; // v143: e quem é de Retiradas
   return { agora, operadores, romaneios: await montar(pool, linhas), faturados: await faturadosSemRomaneio(pool) };
 }
 
@@ -157,7 +158,7 @@ export function moverRomaneio(pool, { id, para, ordem = [] }) {
     const r = await travar(c, id);
     if (r.situacao !== "aberto") throw erro("Romaneio que já começou a carregar não muda de operador");
     if (para) {
-      const op = (await c.query("SELECT 1 FROM usuarios WHERE login = $1 AND perfil = 'emb' AND ativo", [para])).rows[0];
+      const op = (await c.query("SELECT 1 FROM usuarios WHERE login = $1 AND perfil = ANY($2) AND ativo", [para, PERFIS_DO_EMBARQUE])).rows[0];
       if (!op) throw erro("Operador de embarque não encontrado", 404);
     }
     await c.query("UPDATE romaneios SET operador = $2, ordem_fila = NULL WHERE id = $1", [id, para]);

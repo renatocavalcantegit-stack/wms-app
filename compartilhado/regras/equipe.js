@@ -64,8 +64,17 @@ export function travaDaEquipe({ quem, eu, atual = null, novo }) {
   return null;
 }
 
-// Operação de quem entrou: "sep" (coletor) ou "conf" (computador). Só para separador e conferente; os outros: null.
-export const operacaoDoAparelho = (perfil, coletor) => (PERFIS_DA_OPERACAO.includes(perfil) ? (coletor ? "sep" : "conf") : null);
+// Operação de quem entrou: "sep" (coletor) ou "conf" (computador), para separador e conferente.
+// v143 (decisão de 22/12/2026): quem é de Retiradas também embarca: "emb" no coletor, "ret" no computador. Os outros: null.
+export function operacaoDoAparelho(perfil, coletor) {
+  if (PERFIS_DA_OPERACAO.includes(perfil)) return coletor ? "sep" : "conf";
+  if (perfil === "ret") return coletor ? "emb" : "ret";
+  return null;
+}
+// v143: esta sessão carrega romaneios no coletor? O operador de embarque, ou quem é de Retiradas e entrou num coletor.
+// Perfis que embarcam (o servidor aceita as ações do operador de embarque e o coordenador entrega romaneios a eles).
+export const PERFIS_DO_EMBARQUE = ["emb", "ret"];
+export const embarca = (s) => s?.perfil === "emb" || (s?.perfil === "ret" && s?.operacao === "emb");
 
 // Em que operação a pessoa está agora: a da sessão; sessão antiga (sem operação), a do próprio perfil.
 export function operacaoDe({ perfil, operacao } = {}) {

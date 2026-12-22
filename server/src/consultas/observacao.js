@@ -1,7 +1,7 @@
 // SQL da OBSERVAÇÃO DO PEDIDO (v76): quem leu e o que respondeu (migração 010).
 // Quem decide se a resposta vale é a regra pura compartilhado/regras/observacao.js; aqui só se lê e grava.
 import { validarCiencia } from "../../../compartilhado/regras/observacao.js";
-import { operacaoDe } from "../../../compartilhado/regras/equipe.js";
+import { operacaoDe, embarca } from "../../../compartilhado/regras/equipe.js";
 
 // A ação "observacao.ciente" { pedido, momento, resposta } (o pedido pode ser uma parte: PV-10426/1).
 // O papel vem do perfil de quem mandou (separador, conferente, embarque); v96: para quem separa ou confere,
@@ -13,7 +13,8 @@ export async function aplicarCiencia(conexao, usuario, acao) {
     "SELECT id, pedido_pai, observacao_pedido FROM pedidos WHERE id = $1", [id],
   )).rows[0];
   if (!pedido) return { resultado: "recusada", motivo: `PEDIDO ${id} NÃO ENCONTRADO.` };
-  const r = validarCiencia(acao.dados, operacaoDe(usuario) || usuario.perfil, pedido.observacao_pedido);
+  // v143: quem é de Retiradas e está no coletor lê como o embarque
+  const r = validarCiencia(acao.dados, operacaoDe(usuario) || (embarca(usuario) ? "emb" : usuario.perfil), pedido.observacao_pedido);
   if (r.erro) return { resultado: "recusada", motivo: r.erro };
   await conexao.query(
     `INSERT INTO observacao_ciencias (pedido, parte, login, papel, momento, resposta, feita_em)
