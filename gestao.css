@@ -636,3 +636,15 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 .gf-aguardando span i { width: 8px; height: 8px; border-radius: 50%; background: var(--rc); }
 .gf-aguardando select { flex: 1; min-width: 0; height: 28px; border-radius: 8px; border: 1px solid #2C3341; background: rgba(255,255,255,.08); color: #fff; font: inherit; font-size: 12px; padding: 0 6px; }
 .gf-aguardando select option { color: var(--ink); }
+
+/* v141: a janela da distribuição inteligente (escolher as rotas) */
+.gx-dist-marcar { display: flex; gap: 8px; margin: 10px 0 8px; }
+.gx-dist-rotas { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; max-height: 46vh; overflow: auto; }
+.gx-dist-rota { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line, #E5E7EB); border-radius: 10px; cursor: pointer; }
+.gx-dist-rota:has(input:checked) { border-color: var(--ink, #111827); background: #F8FAFC; }
+.gx-dist-rota i { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+.gx-dist-rota span { font-weight: 600; }
+.gx-dist-rota small { margin-left: auto; color: var(--muted, #6B7280); font-size: 11px; white-space: nowrap; }
+.gx-dist-rota small.gx-dist-falta { color: var(--danger, #DC2626); }
+.gx-dist-nota { margin-top: 10px; font-size: 12.5px; color: var(--muted, #6B7280); }
+.gx-dist-vazio { color: var(--muted, #6B7280); }

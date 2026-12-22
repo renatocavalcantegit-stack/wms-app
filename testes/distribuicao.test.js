@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { AGUARDANDO, ehAguardando, ehPrioridade, precisaDeRota, destinoDoPedido } from "../compartilhado/regras/aguardando.js";
-import { vaiSozinho, ordemDaDistribuicao, menorFila } from "../compartilhado/regras/distribuicao.js";
+import { vaiSozinho, ordemDaDistribuicao, menorFila, posicaoDoAguardando } from "../compartilhado/regras/distribuicao.js";
 
 const HOJE = "2026-11-18";
 const nomeDaRota = (id) => ({ centro: "Centro", caucaia: "Caucaia" }[id] || null);
@@ -50,4 +50,19 @@ test("distribuição inteligente: aguardando primeiro, depois a rota que sai pri
 test("distribuição inteligente: menor fila; empate fica com o primeiro; ninguém atuando = null", () => {
   assert.equal(menorFila([{ id: "a", pendente: 30 }, { id: "b", pendente: 5 }, { id: "c", pendente: 5 }]), "b");
   assert.equal(menorFila([]), null);
+});
+
+// v141: o coordenador escolhe as rotas; o aguardando vai sempre e entra no topo da fila
+test("distribuição por rota, empate na menor fila e o aguardando no topo", () => {
+  const hoje = "2026-12-22";
+  const p = (rota, extra = {}) => ({ rota, embarque: hoje, foraDoHorario: false, aguardando: false, ...extra });
+  assert.equal(vaiSozinho(p("centro"), hoje, ["centro"]), true);
+  assert.equal(vaiSozinho(p("norte"), hoje, ["centro"]), false, "rota não escolhida fica na caixa");
+  assert.equal(vaiSozinho(p("norte"), hoje), true, "sem lista (a demonstração): todas as rotas");
+  assert.equal(vaiSozinho(p("centro", { embarque: "2026-12-23" }), hoje, ["centro"]), false, "rota escolhida ainda respeita o dia");
+  assert.equal(vaiSozinho(p("norte", { aguardando: true }), hoje, []), true, "o aguardando vai sempre");
+  assert.equal(menorFila([{ id: "ana", pendente: 1, andamento: true }, { id: "bia", pendente: 1, andamento: false }]), "bia");
+  assert.equal(menorFila([{ id: "ana", pendente: 0, andamento: true }, { id: "bia", pendente: 1 }]), "ana", "a fila menor ganha");
+  assert.equal(posicaoDoAguardando([]), 0);
+  assert.equal(posicaoDoAguardando([{ aguardando: true }, { aguardando: true }, { aguardando: false }, { aguardando: true }]), 2);
 });

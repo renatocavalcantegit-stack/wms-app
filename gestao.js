@@ -11,9 +11,10 @@ import {
 import { CLIENTES } from "./js/demo-clientes.js";
 import { telaOcorrencias, ligarOcorrencias } from "./gestao-ocorrencias.js";
 import { telaAoVivo, ligarAoVivo } from "./gestao-ao-vivo.js";
-import { ligarQuadroReal, desenhar as desenharQuadroReal, resumoDoQuadroReal, textoDaBusca, distribuicaoReal, alternarDistribuicaoReal } from "./gestao-separacao-real.js";
+import { ligarQuadroReal, desenhar as desenharQuadroReal, resumoDoQuadroReal, textoDaBusca, distribuicaoReal, salvarDistribuicaoReal } from "./gestao-separacao-real.js";
 import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDaConferenciaReal, textoDaBuscaDaConferencia,
-  distribuicaoReal as distribuicaoDaConferenciaReal, alternarDistribuicaoReal as alternarDistribuicaoDaConferenciaReal } from "./gestao-conferencia-real.js";
+  distribuicaoReal as distribuicaoDaConferenciaReal, salvarDistribuicaoReal as salvarDistribuicaoDaConferenciaReal } from "./gestao-conferencia-real.js";
+import { nomesDasRotas } from "./compartilhado/regras/distribuicao.js";
 import { ligarAcompanhamento, desenhar as desenharAcompanhamentoReal, resumoDoAcompanhamento, textoDaBuscaDoAcompanhamento } from "./gestao-acompanhamento-real.js";
 import { ligarQuadroDoFaturamento, desenhar as desenharFaturamentoReal, resumoDoFaturamentoReal, textoDaBuscaDoFaturamento, liberarAutomaticamente } from "./gestao-faturamento-real.js";
 import { ligarQuadroDoEmbarque, desenhar as desenharEmbarqueReal, resumoDoEmbarqueReal, textoDaBuscaDoEmbarque } from "./gestao-embarque-real.js";
@@ -533,12 +534,13 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   let flashId = null; // id ou lista de ids destacados no próximo render
   const intelOn = (k) => !MONT && !!db.intel?.[k]; // distribuição inteligente ligada neste quadro?
   // v112: o mesmo botão, para os quadros do servidor (dist = { ligada, porNome, em } ou null na Montagem)
+  // v141: ligada, o botão diz quantas rotas vão sozinhas; clicar abre a janela das rotas (ligar, trocar ou desligar)
   const botaoDaDistribuicao = (dist) => {
     if (!dist) return "";
-    const on = dist.ligada, quem = dist.porNome && dist.em ? ` · ${on ? "ligada" : "desligada"} por ${dist.porNome} às ${fmtTime(dist.em)}` : "";
-    const t = on ? "Ligada: aguardando e pedidos de hoje dentro do horário vão direto para quem está atuando e tem a menor fila, mesmo com esta tela fechada. Clique para desligar."
-      : "Clique para ligar: aguardando e pedidos de hoje dentro do horário vão direto para quem está atuando e tem a menor fila";
-    return `<button class="btn ${on ? "primary" : "ghost"} gx-intel ${on ? "on" : ""}" data-act="intel" title="${esc(t + quem)}"><i></i>Distribuição inteligente${on ? " · ligada" : ""}</button>`;
+    const on = dist.ligada, n = (dist.rotas || []).length, quem = dist.porNome && dist.em ? ` · ${on ? "ligada" : "desligada"} por ${dist.porNome} às ${fmtTime(dist.em)}` : "";
+    const t = on ? `Ligada para ${nomesDasRotas(dist.rotas)}: os pedidos de hoje dentro do horário dessas rotas vão direto para quem está atuando e tem a menor fila, mesmo com esta tela fechada. Clique para trocar as rotas ou desligar.`
+      : "Clique para escolher as rotas e ligar. O aguardando já vai sozinho, no topo da fila de quem está atuando.";
+    return `<button class="btn ${on ? "primary" : "ghost"} gx-intel ${on ? "on" : ""}" data-act="intel" title="${esc(t + quem)}"><i></i>Distribuição inteligente${on ? ` · ${n} rota${n > 1 ? "s" : ""}` : ""}</button>`;
   };
   const isFlash = (id) => flashId === id || (Array.isArray(flashId) && flashId.includes(id));
   let dragId = null, dragGroup = null, pendingRender = false;
@@ -1521,8 +1523,8 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const a = e.target.closest("[data-act]");
     if (a && realFat() && a.dataset.act === "autoDist") return liberarAutomaticamente(); // v110: o Faturamento do servidor
     // v112: a distribuição inteligente da expedição com servidor (quem distribui é o servidor)
-    if (a && realSep() && a.dataset.act === "intel") return alternarDistribuicaoReal();
-    if (a && realConf() && a.dataset.act === "intel") return alternarDistribuicaoDaConferenciaReal();
+    if (a && realSep() && a.dataset.act === "intel") return abrirDistribuicao("Separação", distribuicaoReal(), salvarDistribuicaoReal);
+    if (a && realConf() && a.dataset.act === "intel") return abrirDistribuicao("Conferência", distribuicaoDaConferenciaReal(), salvarDistribuicaoDaConferenciaReal);
     if (a && !real()) action(a.dataset.act);
   });
 
@@ -1705,6 +1707,34 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     p.rota = r;
     log(p, r ? `Rota definida pelo coordenador: ${rotaOf(r).nome}` : "Rota removida pelo coordenador");
     if (!p.embDef || !r) setEmbarque(p);
+  }
+
+  // v141: a janela da distribuição inteligente (só com o servidor): o coordenador escolhe as rotas que vão sozinhas.
+  // A lista fica guardada: da próxima vez, abre com a última escolha. salvar(ligada, rotas) → true se gravou.
+  function abrirDistribuicao(titulo, dist, salvar) {
+    if (!dist) return;
+    const marcadas = new Set(dist.rotas || []);
+    openModal(`<h2>Distribuição inteligente · ${titulo}</h2>
+      <p>Escolha as rotas que vão sozinhas para quem está atuando e tem a menor fila: só o que embarca hoje, dentro do horário de corte. As outras rotas ficam na caixa de entrada para você decidir.</p>
+      <div class="gx-dist-marcar"><button type="button" class="btn ghost" data-distm="todas">Marcar todas</button><button type="button" class="btn ghost" data-distm="nenhuma">Nenhuma</button></div>
+      <div class="gx-dist-rotas">${R.ROTAS.map((r) => `<label class="gx-dist-rota"><input type="checkbox" value="${esc(r.id)}" ${marcadas.has(r.id) ? "checked" : ""}>
+        <i style="background:${esc(r.cor)}"></i><span>${esc(r.nome)}</span><small class="${r.corte ? "" : "gx-dist-falta"}">${r.corte ? `corte ${esc(r.corte)}` : "sem horário de corte: fica na caixa"}</small></label>`).join("")
+        || '<p class="gx-dist-vazio">Nenhuma rota ativa. Configure as rotas no botão Rotas.</p>'}</div>
+      <p class="gx-dist-nota">O <b>aguardando</b> não depende desta lista: vai sempre sozinho para o topo da fila de quem está atuando, mesmo com a distribuição desligada.</p>
+      <div class="m-act">${dist.ligada ? '<button class="btn ghost" id="mDistOff">Desligar</button>' : '<button class="btn ghost" data-close>Cancelar</button>'}<button class="btn primary" id="mDistOk">${dist.ligada ? "Salvar rotas" : "Ligar"}</button></div>`);
+    $("#modal").classList.add("wide");
+    const caixas = () => [...document.querySelectorAll(".gx-dist-rota input")];
+    document.querySelectorAll("[data-distm]").forEach((b) => (b.onclick = () => caixas().forEach((c) => (c.checked = b.dataset.distm === "todas"))));
+    const gravar = async (ligada, rotas, botao) => {
+      botao.disabled = true;
+      if (await salvar(ligada, rotas)) closeModal(); else botao.disabled = false;
+    };
+    $("#mDistOk").onclick = (e) => {
+      const rotas = caixas().filter((c) => c.checked).map((c) => c.value);
+      if (!rotas.length) return toast("Marque ao menos uma rota (ou feche: o aguardando já vai sozinho)");
+      gravar(true, rotas, e.currentTarget);
+    };
+    if ($("#mDistOff")) $("#mDistOff").onclick = (e) => gravar(false, null, e.currentTarget);
   }
 
   function askRota(id, then) {

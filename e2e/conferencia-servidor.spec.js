@@ -156,6 +156,10 @@ async function arrastar(page, id, coluna, posicao = "fim") {
 const designado = async (id) => (await pool.query("SELECT designado_para, ordem_fila FROM conferencias WHERE pedido = $1", [id])).rows[0];
 
 test("Gestão: o quadro da Conferência distribui para o posto e mostra quem está conferindo", async ({ browser }) => {
+  // v141: o aguardando vai sozinho para o topo de uma fila (servidor/testes/distribuicao.test.js); aqui o PV-10404
+  // é um pedido normal, para o coordenador arrastar
+  await pool.query("UPDATE pedidos SET aguardando = false WHERE id = 'PV-10404'");
+  await pool.query("UPDATE conferencias SET designado_para = NULL, ordem_fila = NULL, designado_auto = false, designado_por = NULL WHERE pedido = 'PV-10404'");
   const g = await gestao(browser, "coordenador");
   await expect(g.locator("#actions .gx-sim-aviso")).toHaveCount(0);
   await expect(g.locator('#board .gx-list[data-col="inbox"] .card[data-id="PV-10404"]')).toBeVisible();

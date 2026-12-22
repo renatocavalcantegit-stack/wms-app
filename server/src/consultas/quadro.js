@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { emTransacao } from "../banco.js";
 import { travaParaMover, novaOrdem, unidadeDoPedido } from "../../../compartilhado/regras/fila-do-separador.js";
+import { posicaoDoAguardando } from "../../../compartilhado/regras/distribuicao.js";
 import { validarLote, posicoesDoLote } from "../../../compartilhado/regras/separacao.js";
 import { ehPrioridade, precisaDeRota } from "../../../compartilhado/regras/aguardando.js";
 import { pedirRotaDoCliente } from "./rotas.js";
@@ -82,7 +83,8 @@ async function travarUnidade(c, setor, unidade) {
 // ordem = como a coluna de destino ficou na tela depois de soltar (unidades: pedidos e lotes).
 // v112: auto = quem mandou foi a distribuição inteligente (por = null): só tira da caixa de entrada; se o
 // coordenador já mexeu no pedido, desiste.
-export async function moverNoQuadro(pool, { setor, unidade, para, ordem = [], por, auto = false }) {
+// topo (v141): o aguardando da distribuição entra no topo da fila (atrás dos aguardando que já estão lá)
+export async function moverNoQuadro(pool, { setor, unidade, para, ordem = [], por, auto = false, topo = false }) {
   return emTransacao(pool, async (c) => {
     let pedidos = await travarUnidade(c, setor, unidade);
     // pedido que está num lote anda com o lote inteiro
@@ -107,13 +109,17 @@ export async function moverNoQuadro(pool, { setor, unidade, para, ordem = [], po
 
     // a fila de destino como está agora (só o que ainda não começou: o que está em separação fica no alto da coluna)
     const fila = (await c.query(
-      `SELECT id, lote FROM pedidos
+      `SELECT id, lote, aguardando FROM pedidos
         WHERE setor = $1 AND designado_para = $2 AND status = 'pendente' AND id <> ALL($3) AND (lote IS NULL OR lote <> $4)
         ORDER BY ordem_fila NULLS LAST, chegada, id
         FOR UPDATE`,
       [setor, para, pedidos.map((p) => p.id), unidade],
     )).rows;
     const filaAtual = [...new Set(fila.map(unidadeDoPedido))];
+    if (topo) {
+      const pos = posicaoDoAguardando(filaAtual.map((u) => ({ aguardando: fila.some((p) => unidadeDoPedido(p) === u && p.aguardando) })));
+      ordem = [...filaAtual.slice(0, pos), unidade, ...filaAtual.slice(pos)];
+    }
     const ordemNova = novaOrdem(filaAtual, unidade, ordem);
 
     await c.query(

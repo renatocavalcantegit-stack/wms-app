@@ -24,6 +24,7 @@ import { AGUARDANDO, ehPrioridade } from "./compartilhado/regras/aguardando.js";
 import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
 import { filtrarCaixa, embarqueParaMostrar } from "./compartilhado/regras/filtros-da-caixa.js";
 import { htmlDoFiltro } from "./js/ui-filtro-caixa.js";
+import { nomesDasRotas } from "./compartilhado/regras/distribuicao.js";
 
 const esc = (s) => escapar(s ?? "");
 const RESERVA_MS = 60_000;
@@ -112,16 +113,18 @@ export function resumoDaConferenciaReal() {
 
 // ---------- distribuição inteligente (v112): quem distribui é o servidor; aqui só o interruptor ----------
 export const distribuicaoReal = () => estado.quadro?.distribuicao ?? null; // null = Montagem (não tem)
-export async function alternarDistribuicaoReal() {
-  const atual = distribuicaoReal();
-  if (!atual) return;
-  const r = await ligarDistribuicao(ctx.sess, "conf", !atual.ligada);
-  if (!r.ok) return ctx.toast(r.erro);
+// v141: liga (com as rotas escolhidas), troca as rotas ou desliga. Devolve true se gravou.
+export async function salvarDistribuicaoReal(ligada, rotas = null) {
+  if (!distribuicaoReal()) return false;
+  const r = await ligarDistribuicao(ctx.sess, "conf", ligada, undefined, rotas);
+  if (!r.ok) { ctx.toast(r.erro); return false; }
+  const n = r.distribuicao.rotas.length;
   ctx.toast(r.distribuicao.ligada
-    ? `Distribuição inteligente ligada${r.distribuidos ? ` · ${r.distribuidos} pedido(s) distribuído(s)` : ""} · sem rota, fora do horário e de outros dias continuam na caixa`
-    : "Distribuição inteligente desligada · os pedidos novos ficam na caixa de entrada");
+    ? `Distribuição inteligente ligada para ${n} rota${n > 1 ? "s" : ""}${r.distribuidos ? ` · ${r.distribuidos} pedido(s) distribuído(s)` : ""} · as outras rotas ficam na caixa`
+    : "Distribuição inteligente desligada · os pedidos novos ficam na caixa (o aguardando continua indo sozinho)");
   await recarregar();
   ctx.aoMudar();
+  return true;
 }
 
 export function textoDaBuscaDaConferencia(id) {
@@ -219,7 +222,7 @@ function colunaDaCaixa(caixa) {
     <header class="col-head">
       <div class="ch-row"><h3>Separados</h3><span class="count">${caixa.length}</span></div>
       <p class="ch-sub">${MONT() ? "Aguardando conferente ou conferência dispensada" : "Aguardando conferente"}</p>
-      ${distribuicaoReal()?.ligada ? '<p class="gx-intel-sub"><i></i>Distribuição inteligente ligada: aqui ficam só os que precisam de você (sem rota, fora do horário e de outros dias)</p>' : ""}
+      ${distribuicaoReal()?.ligada ? `<p class="gx-intel-sub"><i></i>Distribuição ligada: ${esc(nomesDasRotas(distribuicaoReal().rotas))}. Aqui ficam as outras rotas e o que precisa de você</p>` : ""}
       ${chips}
       ${extra}
     </header>

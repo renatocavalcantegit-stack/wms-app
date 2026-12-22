@@ -4,6 +4,7 @@
 // O que muda roda numa transação com as linhas travadas (FOR UPDATE), como no quadro da Separação.
 import { emTransacao } from "../banco.js";
 import { travaParaMoverConferencia, travaParaPular, novaOrdem, andamentoDaConferencia } from "../../../compartilhado/regras/fila-do-conferente.js";
+import { posicaoDoAguardando } from "../../../compartilhado/regras/distribuicao.js";
 import { montarConferencias, COLUNAS_DA_CONFERENCIA, CONFERENCIA_A_ENTREGAR } from "./conferencia.js";
 import { ErroDoQuadro } from "./quadro.js";
 import { trocarResponsavel } from "./devolucoes.js";
@@ -53,7 +54,8 @@ const travar = async (c, setor, pedido) =>
 // Muda o pedido de fila. para = login do conferente, null = volta para a caixa de entrada.
 // ordem = como a coluna de destino ficou na tela depois de soltar.
 // v112: auto = quem mandou foi a distribuição inteligente (por = null): só tira da caixa de entrada.
-export async function moverNaConferencia(pool, { setor, pedido, para, ordem = [], por, auto = false }) {
+// topo (v141): o aguardando da distribuição entra no topo da fila (atrás dos aguardando que já estão lá)
+export async function moverNaConferencia(pool, { setor, pedido, para, ordem = [], por, auto = false, topo = false }) {
   return emTransacao(pool, async (c) => {
     const conf = await travar(c, setor, pedido);
     if (!conf) throw new ErroDoQuadro("Pedido não encontrado na conferência.", 404);
@@ -74,13 +76,18 @@ export async function moverNaConferencia(pool, { setor, pedido, para, ordem = []
     if (!conferente) throw new ErroDoQuadro("Conferente não encontrado.", 404);
 
     // a fila de destino como está agora (só o que ainda não começou: o que está em conferência fica no alto)
-    const fila = (await c.query(
-      `SELECT pedido FROM conferencias
-        WHERE setor = $1 AND designado_para = $2 AND status = 'aguardando' AND pedido <> $3
-        ORDER BY ordem_fila NULLS LAST, chegou_em, pedido
-        FOR UPDATE`,
+    const linhas = (await c.query(
+      `SELECT c.pedido, p.aguardando FROM conferencias c JOIN pedidos p ON p.id = c.pedido
+        WHERE c.setor = $1 AND c.designado_para = $2 AND c.status = 'aguardando' AND c.pedido <> $3
+        ORDER BY c.ordem_fila NULLS LAST, c.chegou_em, c.pedido
+        FOR UPDATE OF c`,
       [setor, para, pedido],
-    )).rows.map((x) => x.pedido);
+    )).rows;
+    const fila = linhas.map((x) => x.pedido);
+    if (topo) {
+      const pos = posicaoDoAguardando(linhas);
+      ordem = [...fila.slice(0, pos), pedido, ...fila.slice(pos)];
+    }
     const ordemNova = novaOrdem(fila, pedido, ordem);
     await c.query(
       "UPDATE conferencias SET designado_para = $2, designado_em = now(), designado_por = $3, designado_auto = $4 WHERE pedido = $1",

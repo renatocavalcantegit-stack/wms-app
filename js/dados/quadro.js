@@ -47,9 +47,10 @@ export const pularConferencia = (sessao, setor, pedidos, buscar) =>
   chamar(sessao, "api/quadro/conferencia/pular", { corpo: { setor, pedidos } }, buscar);
 
 // ---------- distribuição inteligente (v112): só a expedição; quadro = "sep" ou "conf" ----------
-// Devolve { ok, distribuicao: { ligada, por, porNome, em }, distribuidos: quantos já foram para as filas }.
-export const ligarDistribuicao = (sessao, quadro, ligada, buscar) =>
-  chamar(sessao, "api/quadro/distribuicao", { metodo: "PUT", corpo: { setor: "exp", quadro, ligada } }, buscar);
+// Devolve { ok, distribuicao: { ligada, rotas, por, porNome, em }, distribuidos: quantos já foram para as filas }.
+// v141: rotas = as que vão sozinhas (sem a lista, fica a guardada; ligar pede ao menos uma)
+export const ligarDistribuicao = (sessao, quadro, ligada, buscar, rotas = null) =>
+  chamar(sessao, "api/quadro/distribuicao", { metodo: "PUT", corpo: { setor: "exp", quadro, ligada, ...(rotas ? { rotas } : {}) } }, buscar);
 
 // ---------- Faturamento (v110) ----------
 // v122: o Acompanhamento (a etapa de cada pedido da Expedição) e a data de embarque que o coordenador define

@@ -19,7 +19,8 @@ async function pedir(login, method, url, payload) {
   const r = await app.inject({ method, url, payload, headers: { authorization: `Bearer ${await entrar(login)}` } });
   return { status: r.statusCode, corpo: r.body ? r.json() : null };
 }
-const ligar = (quadro, ligada, quem = "coordenador") => pedir(quem, "PUT", "/api/quadro/distribuicao", { setor: "exp", quadro, ligada });
+const ligar = (quadro, ligada, quem = "coordenador", rotas = undefined) =>
+  pedir(quem, "PUT", "/api/quadro/distribuicao", { setor: "exp", quadro, ligada, ...(rotas ? { rotas } : {}) });
 const pedido = async (id) => (await pool.query("SELECT designado_para, designado_auto FROM pedidos WHERE id = $1", [id])).rows[0];
 
 before(async () => {
@@ -46,7 +47,7 @@ test("a regra: aguardando e embarque de hoje vão; sem rota, fora do horário e 
   ];
   const plano = planejarDistribuicao(caixa, [{ login: "ana", fila: 1 }, { login: "bia", fila: 0 }], as(8, 0));
   assert.deepEqual(plano, [
-    { unidade: "A", para: "bia" }, // bia 0 → 1
+    { unidade: "A", para: "bia", topo: true }, // bia 0 → 1 (aguardando: no topo da fila)
     { unidade: "C", para: "ana" }, // empate 1 × 1: a primeira da lista → ana 2
     { unidade: "B", para: "bia" }, // bia 1 → 2
     { unidade: "E", para: "ana" },
@@ -56,8 +57,18 @@ test("a regra: aguardando e embarque de hoje vão; sem rota, fora do horário e 
   // o lote conta cada pedido dele na fila
   const lote = { id: "L-2", pedidos: ["P1", "P2", "P3"].map((id) => ({ id, rota: null, aguardando: true, prio: "normal", chegada: as(7, 0) })) };
   assert.deepEqual(planejarDistribuicao([lote, p("Y", null, as(7, 5), { aguardando: true })], [{ login: "ana", fila: 0 }, { login: "bia", fila: 1 }], as(8, 0)),
-    [{ unidade: "L-2", para: "ana" }, { unidade: "Y", para: "bia" }]);
+    [{ unidade: "L-2", para: "ana", topo: true }, { unidade: "Y", para: "bia", topo: true }]);
   assert.deepEqual(planejarDistribuicao(caixa, [], as(8, 0)), [], "ninguém atuando: tudo espera na caixa");
+
+  // v141: só as rotas escolhidas pelo coordenador vão sozinhas (Itaitinga fica na caixa); o aguardando vai sempre
+  assert.deepEqual(planejarDistribuicao(caixa, [{ login: "ana", fila: 0 }], as(8, 0), { rotas: ["centro"] }).map((x) => x.unidade), ["A", "C", "B"]);
+  assert.deepEqual(planejarDistribuicao(caixa, [{ login: "ana", fila: 0 }], as(8, 0), { rotas: [] }).map((x) => x.unidade), ["A"]);
+  // desligada: só o aguardando anda
+  assert.deepEqual(planejarDistribuicao(caixa, [{ login: "ana", fila: 0 }], as(8, 0), { ligada: false, rotas: ["centro"] }),
+    [{ unidade: "A", para: "ana", topo: true }]);
+  // empate na menor fila: vai para quem não está com pedido nas mãos
+  assert.deepEqual(planejarDistribuicao([p("Z", null, as(7, 0), { aguardando: true })],
+    [{ login: "ana", fila: 0, andamento: true }, { login: "bia", fila: 0, andamento: false }], as(8, 0)), [{ unidade: "Z", para: "bia", topo: true }]);
 });
 
 test("Separação: o coordenador liga, o servidor manda o aguardando para quem tem a menor fila; o resto fica", async () => {
@@ -74,17 +85,25 @@ test("Separação: o coordenador liga, o servidor manda o aguardando para quem t
   await pool.query("UPDATE rotas SET corte = NULL WHERE id = 'cascavel'");
   await pool.query("UPDATE pedidos SET aguardando = false, rota = 'cascavel' WHERE id = $1", [semConfig]);
 
-  // desligada: nada anda, mesmo com gente atuando
   await entrar("separador"); await entrar("separador2");
-  assert.deepEqual(await distribuir(pool, "sep"), []);
-
   const atuando = await quemEstaAtuando(pool, "sep");
   assert.deepEqual(atuando.map((x) => x.login).sort(), ["separador", "separador2"], "o conferente (sem operação de separação) não conta");
   const menor = [...atuando].sort((a, b) => a.fila - b.fila)[0].login;
 
-  const r = await ligar("sep", true);
+  // v141: ligar pede as rotas; rota que não existe é recusada
+  assert.equal((await ligar("sep", true)).status, 400, "sem rota escolhida não liga");
+  assert.equal((await ligar("sep", true, "coordenador", ["nao-existe"])).status, 400);
+
+  // v141: DESLIGADA, o aguardando já vai sozinho (como no faturamento); o resto fica na caixa
+  assert.deepEqual(await distribuir(pool, "sep"), [{ unidade: aguardando, para: menor, topo: true }]);
+  assert.deepEqual(await pedido(aguardando), { designado_para: menor, designado_auto: true });
+  assert.equal((await pedido(semRota)).designado_para, null);
+  await pool.query("UPDATE pedidos SET designado_para = NULL, ordem_fila = NULL, designado_auto = false WHERE id = $1", [aguardando]);
+
+  const r = await ligar("sep", true, "coordenador", ["cascavel", "centro"]);
   assert.equal(r.status, 200);
   assert.equal(r.corpo.distribuicao.ligada, true);
+  assert.deepEqual(r.corpo.distribuicao.rotas, ["cascavel", "centro"]);
   assert.equal(r.corpo.distribuicao.porNome, "Usuário Coordenador");
   assert.equal(r.corpo.distribuidos, 1);
   assert.deepEqual(await pedido(aguardando), { designado_para: menor, designado_auto: true });
@@ -105,13 +124,15 @@ test("Separação: o coordenador liga, o servidor manda o aguardando para quem t
 
   // o coletor deu sinal de novo: o servidor distribui sozinho (sem a tela do coordenador)
   await pool.query("UPDATE sessoes SET ultimo_contato = now() WHERE login = 'separador2'");
-  assert.deepEqual(await app.distribuidor.rodarAgora(), { sep: [{ unidade: aguardando, para: "separador2" }] });
+  assert.deepEqual(await app.distribuidor.rodarAgora(), { sep: [{ unidade: aguardando, para: "separador2", topo: true }] });
 
-  // desligada: o que chega fica na caixa
+  // desligada: a lista de rotas fica guardada (a janela abre com ela da próxima vez); religar sem lista usa a guardada
   await ligar("sep", false);
-  await pool.query("UPDATE pedidos SET designado_para = NULL, designado_por = NULL WHERE id = $1", [aguardando]);
-  assert.deepEqual(await distribuir(pool, "sep"), []);
-  assert.equal((await pedir("coordenador", "GET", "/api/quadro/separacao?setor=exp")).corpo.distribuicao.ligada, false);
+  const q = (await pedir("coordenador", "GET", "/api/quadro/separacao?setor=exp")).corpo.distribuicao;
+  assert.equal(q.ligada, false);
+  assert.deepEqual(q.rotas, ["cascavel", "centro"]);
+  assert.equal((await ligar("sep", true)).status, 200);
+  await ligar("sep", false);
   assert.equal((await pedir("montagem", "GET", "/api/quadro/separacao?setor=mont")).corpo.distribuicao, null, "a Montagem não tem");
   assert.equal((await pedir("montagem", "PUT", "/api/quadro/distribuicao", { setor: "mont", quadro: "sep", ligada: true })).status, 400);
 });
@@ -131,12 +152,54 @@ test("Conferência: o conferente com a menor fila recebe; o separador não conta
   assert.deepEqual(atuando.map((x) => x.login).sort(), ["conferente", "conferente2"]);
   const menor = [...atuando].sort((a, b) => a.fila - b.fila)[0].login;
 
-  const r = await ligar("conf", true);
-  assert.equal(r.corpo.distribuidos, 1);
+  // v141: o aguardando vai mesmo com a distribuição desligada
+  assert.deepEqual(await distribuir(pool, "conf"), [{ unidade: vai, para: menor, topo: true }]);
+  const r = await ligar("conf", true, "coordenador", ["centro"]);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.corpo.distribuicao.rotas, ["centro"]);
   const c = (await pool.query("SELECT designado_para, designado_auto FROM conferencias WHERE pedido = $1", [vai])).rows[0];
   assert.deepEqual(c, { designado_para: menor, designado_auto: true });
   const q = (await pedir("coordenador", "GET", "/api/quadro/conferencia?setor=exp")).corpo;
   assert.equal(q.distribuicao.ligada, true);
   assert.equal(q.pedidos.find((x) => x.pedido === vai).designado_auto, true);
   await ligar("conf", false);
+});
+
+// v141: o aguardando entra NO TOPO da fila: atrás só do que está em andamento e dos aguardando que já estão lá
+test("aguardando no topo da fila do separador e do conferente", async () => {
+  await ligar("sep", false); await ligar("conf", false);
+  await pool.query("UPDATE sessoes SET ultimo_contato = now()");
+  // separação: o separador2 sozinho, com uma fila de 3 (um aguardando no topo e dois normais)
+  await pool.query("UPDATE sessoes SET ultimo_contato = now() - interval '1 hour' WHERE login <> 'separador2'");
+  const livres = (await pool.query(
+    "SELECT id FROM pedidos WHERE setor = 'exp' AND status = 'pendente' AND lote IS NULL ORDER BY id LIMIT 4")).rows.map((x) => x.id);
+  assert.equal(livres.length, 4, "a demonstração tem pedidos para o teste");
+  const [jaNoTopo, normal1, normal2, novo] = livres;
+  // a caixa e a fila do separador2 só com estes 4 (o resto sai do caminho)
+  await pool.query("UPDATE pedidos SET status = 'concluido' WHERE setor = 'exp' AND status = 'pendente' AND id <> ALL($1)", [livres]);
+  await pool.query("UPDATE pedidos SET aguardando = false, rota = NULL, designado_por = NULL, designado_para = 'separador2' WHERE id = ANY($1)", [livres]);
+  await pool.query("UPDATE pedidos SET aguardando = true, ordem_fila = 1 WHERE id = $1", [jaNoTopo]);
+  await pool.query("UPDATE pedidos SET ordem_fila = 2 WHERE id = $1", [normal1]);
+  await pool.query("UPDATE pedidos SET ordem_fila = 3 WHERE id = $1", [normal2]);
+  await pool.query("UPDATE pedidos SET aguardando = true, designado_para = NULL, ordem_fila = NULL WHERE id = $1", [novo]);
+  assert.deepEqual(await distribuir(pool, "sep"), [{ unidade: novo, para: "separador2", topo: true }]);
+  const fila = (await pool.query("SELECT id FROM pedidos WHERE designado_para = 'separador2' AND status = 'pendente' ORDER BY ordem_fila")).rows.map((x) => x.id);
+  assert.deepEqual(fila, [jaNoTopo, novo, normal1, normal2], "atrás do aguardando que já estava no topo, à frente dos normais");
+
+  // conferência: a mesma regra
+  await pool.query("UPDATE sessoes SET ultimo_contato = now() - interval '1 hour' WHERE login <> 'conferente'");
+  await pool.query("UPDATE sessoes SET ultimo_contato = now() WHERE login = 'conferente'");
+  const caixa = (await pool.query(
+    `SELECT c.pedido FROM conferencias c JOIN pedidos p ON p.id = c.pedido
+      WHERE c.setor = 'exp' AND c.status = 'aguardando' AND p.status <> 'cancelado' ORDER BY c.pedido`)).rows.map((x) => x.pedido);
+  assert.ok(caixa.length >= 2, "a demonstração tem conferências para o teste");
+  await pool.query("UPDATE pedidos SET aguardando = false WHERE id = ANY($1)", [caixa]);
+  const [normal, chegou] = caixa;
+  await pool.query("UPDATE conferencias SET designado_para = NULL, ordem_fila = NULL, designado_por = NULL WHERE pedido = ANY($1)", [caixa]);
+  await pool.query("UPDATE conferencias SET designado_para = 'conferente', ordem_fila = 1 WHERE pedido = $1", [normal]);
+  await pool.query("UPDATE pedidos SET aguardando = true WHERE id = $1", [chegou]);
+  const feitos = await distribuir(pool, "conf");
+  assert.deepEqual(feitos, [{ unidade: chegou, para: "conferente", topo: true }]);
+  const filaConf = (await pool.query("SELECT pedido FROM conferencias WHERE setor = 'exp' AND designado_para = 'conferente' AND status = 'aguardando' ORDER BY ordem_fila")).rows.map((x) => x.pedido);
+  assert.deepEqual(filaConf, [chegou, normal], "o aguardando passa à frente do normal");
 });

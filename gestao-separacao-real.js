@@ -26,6 +26,7 @@ import { filtrarCaixa, embarqueParaMostrar } from "./compartilhado/regras/filtro
 import { htmlDoFiltro } from "./js/ui-filtro-caixa.js";
 import { MAX_PEDIDOS_LOTE, montarParadas, MIN_PARTES, MAX_PARTES, sugerirDivisao, validarPartes, ruasDaParte } from "./compartilhado/regras/separacao.js";
 import { criarComparador } from "./compartilhado/regras/ordem-separacao.js";
+import { nomesDasRotas } from "./compartilhado/regras/distribuicao.js";
 import { lerOrdemNoServidor } from "./js/dados/ordem-separacao.js";
 
 // v90: a ordem da caminhada (Gestão de Estoque › Rota), para mostrar as paradas do lote como o separador anda
@@ -110,16 +111,18 @@ export function resumoDoQuadroReal() {
 
 // ---------- distribuição inteligente (v112): quem distribui é o servidor; aqui só o interruptor ----------
 export const distribuicaoReal = () => estado.quadro?.distribuicao ?? null; // null = Montagem (não tem)
-export async function alternarDistribuicaoReal() {
-  const atual = distribuicaoReal();
-  if (!atual) return;
-  const r = await ligarDistribuicao(ctx.sess, "sep", !atual.ligada);
-  if (!r.ok) return ctx.toast(r.erro);
+// v141: liga (com as rotas escolhidas), troca as rotas ou desliga. Devolve true se gravou.
+export async function salvarDistribuicaoReal(ligada, rotas = null) {
+  if (!distribuicaoReal()) return false;
+  const r = await ligarDistribuicao(ctx.sess, "sep", ligada, undefined, rotas);
+  if (!r.ok) { ctx.toast(r.erro); return false; }
+  const n = r.distribuicao.rotas.length;
   ctx.toast(r.distribuicao.ligada
-    ? `Distribuição inteligente ligada${r.distribuidos ? ` · ${r.distribuidos} pedido(s) distribuído(s)` : ""} · sem rota, fora do horário e de outros dias continuam na caixa`
-    : "Distribuição inteligente desligada · os pedidos novos ficam na caixa de entrada");
+    ? `Distribuição inteligente ligada para ${n} rota${n > 1 ? "s" : ""}${r.distribuidos ? ` · ${r.distribuidos} pedido(s) distribuído(s)` : ""} · as outras rotas ficam na caixa`
+    : "Distribuição inteligente desligada · os pedidos novos ficam na caixa (o aguardando continua indo sozinho)");
   await recarregar();
   ctx.aoMudar();
+  return true;
 }
 
 // texto da busca do topo (o card some quando não tem o que foi digitado)
@@ -201,7 +204,7 @@ function colunaDaCaixa(caixa) {
     <header class="col-head">
       <div class="ch-row"><h3>Caixa de entrada</h3><span class="count">${caixa.length}</span></div>
       <p class="ch-sub">${MONT() ? "Pedidos de montagem aguardando separador" : "Pedidos recebidos aguardando separador"}</p>
-      ${distribuicaoReal()?.ligada ? '<p class="gx-intel-sub"><i></i>Distribuição inteligente ligada: aqui ficam só os que precisam de você (sem rota, fora do horário e de outros dias)</p>' : ""}
+      ${distribuicaoReal()?.ligada ? `<p class="gx-intel-sub"><i></i>Distribuição ligada: ${esc(nomesDasRotas(distribuicaoReal().rotas))}. Aqui ficam as outras rotas e o que precisa de você</p>` : ""}
       ${chips}
       ${barra}
     </header>
