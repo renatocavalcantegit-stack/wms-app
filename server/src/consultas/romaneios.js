@@ -8,6 +8,7 @@ import { ErroDoQuadro } from "./quadro.js";
 import { numerosDosAcrescimos } from "./conferencia.js";
 import { avisarSituacao } from "./volta-sankhya.js";
 import { PERFIS_DO_EMBARQUE } from "../../../compartilhado/regras/equipe.js";
+import { numeroDoPedido } from "../../../compartilhado/regras/numero-pedido.js";
 
 export { ErroDoQuadro as ErroDoRomaneio };
 const erro = (msg, status = 409) => new ErroDoQuadro(msg, status);
@@ -132,15 +133,48 @@ export function criarRomaneio(pool, { rota, pedidos, por }) {
   });
 }
 
+// v143 (decisão de 22/12/2026): o romaneio aceita pedidos novos até ser FECHADO (antes: só enquanto aberto).
+// Depois que o carregamento começou: a rota não muda; só sai o pedido que ainda não teve volume bipado (o que já está
+// no veículo fica); o pedido novo já vai ao Sankhya como EMBARQUE; e o romaneio que o operador já tinha finalizado
+// (carregado) volta a "carregando", para ele bipar os volumes novos.
 export function editarRomaneio(pool, { id, rota, pedidos }) {
   return emTransacao(pool, async (c) => {
     const r = await travar(c, id);
-    if (r.situacao !== "aberto") throw erro("Romaneio que já começou a carregar não muda");
+    if (r.situacao === "fechado") throw erro("Romaneio fechado não muda");
+    const comecou = r.situacao !== "aberto";
+    if (comecou && rota !== r.rota) throw erro("Depois que o carregamento começa, a rota do romaneio não muda");
     const lista = await conferirPedidos(c, pedidos, id);
+    const antes = (await c.query("SELECT pedido FROM romaneio_pedidos WHERE romaneio_id = $1", [id])).rows.map((x) => x.pedido);
+    const saem = antes.filter((p) => !lista.includes(p));
+    if (comecou) {
+      const noVeiculo = new Set((await c.query("SELECT DISTINCT pedido FROM romaneio_leituras WHERE romaneio_id = $1", [id])).rows.map((x) => x.pedido));
+      const preso = saem.find((p) => noVeiculo.has(p));
+      if (preso) throw erro(`${numeroDoPedido(preso)} já tem volume no veículo · não sai do romaneio`);
+    }
     await c.query("UPDATE romaneios SET rota = $2 WHERE id = $1", [id, rota]);
     await gravarPedidos(c, id, lista);
+    if (comecou) {
+      const novos = lista.filter((p) => !antes.includes(p));
+      if (novos.length) await avisarSituacao(c, novos, "EMBARQUE");
+      if (saem.length) await voltarSituacaoDeAntesDoEmbarque(c, saem);
+      if (novos.length && r.situacao === "carregado") {
+        await c.query("UPDATE romaneios SET situacao = 'carregando', fim = NULL, parcial = false WHERE id = $1", [id]);
+      }
+    }
     return { id, numero: numeroDoRomaneio(id), pedidos: lista };
   });
+}
+
+// v143: o pedido que saiu de um romaneio em carregamento volta, no Sankhya, à situação que tinha antes do EMBARQUE
+// (normalmente LIBFAT). Só com SANKHYA_VOLTA=ligada (avisarSituacao não faz nada desligada).
+async function voltarSituacaoDeAntesDoEmbarque(c, ids) {
+  for (const id of ids) {
+    const s = (await c.query(
+      `SELECT e.campos->>'AD_DOTEO_SITUACAO' AS s FROM integracao_escritas e JOIN pedidos p ON p.nunota = e.nunota
+        WHERE p.id = $1 AND e.campos ? 'AD_DOTEO_SITUACAO' AND e.campos->>'AD_DOTEO_SITUACAO' NOT IN ('EMBARQUE', 'EMBARCADO')
+        ORDER BY e.id DESC LIMIT 1`, [id])).rows[0]?.s;
+    if (s) await avisarSituacao(c, id, s);
+  }
 }
 
 export function desfazerRomaneio(pool, { id }) {

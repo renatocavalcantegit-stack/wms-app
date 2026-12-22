@@ -325,15 +325,18 @@ a.btn { text-decoration: none; }
 .load-n { min-width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--bg); font-family: Montserrat, Inter, sans-serif; font-weight: 800; font-size: 13px; flex-shrink: 0; }
 .load-n svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 
-.truck { background: var(--ink); color: #fff; border-radius: 12px; padding: 16px 18px; display: flex; align-items: center; gap: 16px; position: relative; overflow: hidden; }
+.truck { background: var(--ink); color: #fff; border-radius: 12px; padding: 16px 18px; position: relative; overflow: hidden;
+  /* v143: duas linhas (a doca em cima; a rota e os pedidos embaixo) e o contador à direita: a doca real é longa
+     (R9002-P1-A100-AP101) e, numa linha só, empurrava a tela para o lado no coletor */
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "l c" "r c"; gap: 10px 14px; align-items: center; }
 .truck::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: var(--coral); }
 .truck.full::after { background: #22C55E; }
-.truck-l { display: flex; flex-direction: column; }
-.truck-doca { font-family: Montserrat, Inter, sans-serif; font-weight: 900; font-size: 38px; line-height: 1; }
-.truck-r { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
-.truck-plate { align-self: flex-start; font-family: Montserrat, Inter, sans-serif; font-weight: 800; letter-spacing: 1px; font-size: 15px; background: #fff; color: var(--ink); padding: 4px 10px; border-radius: 7px; border-top: 5px solid #1C4FBF; }
+.truck-l { grid-area: l; display: flex; flex-direction: column; min-width: 0; }
+.truck-doca { font-family: Montserrat, Inter, sans-serif; font-weight: 900; font-size: 24px; line-height: 1.1; letter-spacing: .3px; overflow-wrap: anywhere; }
+.truck-r { grid-area: r; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.truck-plate { font-family: Montserrat, Inter, sans-serif; font-weight: 800; letter-spacing: 1px; font-size: 13px; background: #fff; color: var(--ink); padding: 3px 8px; border-radius: 7px; border-top: 4px solid #1C4FBF; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .truck-sub { font-size: 12px; color: #9D9DA8; }
-.truck-count { position: relative; z-index: 1; text-align: right; font-family: Montserrat, Inter, sans-serif; display: flex; flex-direction: column; align-items: flex-end; }
+.truck-count { grid-area: c; position: relative; z-index: 1; text-align: right; font-family: Montserrat, Inter, sans-serif; display: flex; flex-direction: column; align-items: flex-end; }
 .truck-count b { font-weight: 900; font-size: 34px; line-height: 1; }
 .truck-count span { font-weight: 800; color: #9D9DA8; font-size: 16px; }
 .truck-count small { font-family: Inter, sans-serif; font-size: 11px; color: #9D9DA8; }
@@ -356,7 +359,7 @@ a.btn { text-decoration: none; }
 .last-read.warn .lr-ico { background: var(--warn); } .last-read.warn .lr-ico svg { stroke: #fff; }
 .last-read.warn .lr-s { color: #9A5B00; font-weight: 600; }
 
-.load-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 4px; padding: 0 2px; }
+.load-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; padding: 0 2px; }
 .load-head span { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--ink-2); }
 .load-head small { font-size: 11.5px; color: var(--ink-3); white-space: nowrap; }
 .load-head span { white-space: nowrap; }
@@ -575,3 +578,12 @@ a.btn { text-decoration: none; }
 #soPed { margin-bottom: 10px; }
 /* folha da observação no coletor pequeno: o texto longo rola dentro da caixa, os botões ficam sempre à vista */
 #sheetObsPedido #obpTexto { min-height: 0; overflow-y: auto; flex: 0 1 auto; }
+
+/* v143: as telas do coletor (separação e embarque) nunca rolam para o lado nem ampliam com toque duplo;
+   texto longo quebra a linha (o zoom com os dedos é bloqueado no viewport do index.html) */
+/* clip (e não hidden): corta o que passar sem criar rolagem, e o rodapé fixo do carregamento continua grudado */
+body.coletor-app { overflow-x: clip; touch-action: manipulation; }
+body.coletor-app .view { overflow-x: clip; }
+.carga-veic, .carga-doca { overflow-wrap: anywhere; }
+.carga-doca { flex-basis: 100%; font-size: 12.5px; color: var(--ink-3); }
+

@@ -74,7 +74,8 @@ export const Embarque = (() => {
       if (cur && !$("#viewLoad").hidden) render(); else if (!cur && !$("#viewEmbHome").hidden) home(false);
     } finally { atualizando = false; }
   }
-  if (SRV()) setInterval(() => sincronizar({ lista: !cur }), 30_000);
+  // v143: a lista vem também durante o carregamento (o coordenador pode incluir pedidos até fechar o romaneio)
+  if (SRV()) setInterval(() => sincronizar(), 30_000);
   cargas = load();
 
   function load() {
@@ -164,6 +165,7 @@ export const Embarque = (() => {
       : `<span class="tag">Aberto</span>`;
   }
 
+  const nPedidos = (n) => `${n} ${n === 1 ? "pedido" : "pedidos"}`; // v143
   function card(c) {
     // lista enxuta: número do romaneio, rota, pedidos e volumes (motorista e veículo só no fechamento, na Gestão)
     return `<button class="order carga ${done(c) ? "is-done" : ""}" data-id="${c.id}">
@@ -172,7 +174,8 @@ export const Embarque = (() => {
       </div>
       <div class="carga-row">
         <span class="carga-mot">${esc(c.rota)}</span>
-        <span class="carga-veic">${gruposDaCarga(c).length} pedidos · ${totVol(c)} vol. · doca ${esc(c.doca)}</span>
+        <span class="carga-veic">${nPedidos(gruposDaCarga(c).length)} · ${totVol(c)} vol.</span>
+        <span class="carga-doca">doca ${esc(c.doca)}</span>
       </div>
     </button>`;
   }
@@ -188,7 +191,7 @@ export const Embarque = (() => {
     const el = e.target.closest(".carga"); if (!el) return;
     const c = cargas.find((x) => x.id === el.dataset.id);
     $("#scId").textContent = c.id;
-    $("#scSub").textContent = `${c.rota} · ${gruposDaCarga(c).length} pedidos · ${totVol(c)} volumes`;
+    $("#scSub").textContent = `${c.rota} · ${nPedidos(gruposDaCarga(c).length)} · ${totVol(c)} volumes`;
     $("#scTag").outerHTML = tagOf(c).replace('class="tag', 'id="scTag" class="tag');
     $("#scRota").textContent = c.rota;
     $("#scPed").textContent = gruposDaCarga(c).length;
@@ -225,7 +228,7 @@ export const Embarque = (() => {
     $("#lRota").textContent = `Romaneio · ${c.rota}`;
     $("#lDoca").textContent = c.doca;
     $("#lPlaca").textContent = c.rota;
-    $("#lVeic").textContent = `${gruposDaCarga(c).length} pedidos`;
+    $("#lVeic").textContent = nPedidos(gruposDaCarga(c).length);
     $("#lLidos").textContent = l;
     $("#lTotal").textContent = t;
     $("#lProgress").style.width = (t ? (l / t) * 100 : 0) + "%";
@@ -277,12 +280,18 @@ export const Embarque = (() => {
     const f = $("#loadForm"); f.classList.remove("err"); void f.offsetWidth; f.classList.add("err");
   }
 
-  function handle(raw) {
+  // jaBuscou: v143, o coordenador pode incluir pedidos no romaneio durante o carregamento. Pedido que não está na lista
+  // do aparelho: antes de recusar, pergunta ao servidor (uma vez) se ele entrou neste romaneio.
+  async function handle(raw, jaBuscou = false) {
     if (!cur || !String(raw).trim()) return;
     const v = parseVolume(raw);
     if (!v) return fail("Etiqueta inválida", `Código lido: ${String(raw).slice(0, 40)}`);
 
     const p = cur.pedidos.find((x) => mesmoPedido(x.id, v.id)); // v102: o número digitado vale para PV e RP
+    if (!p && SRV() && !jaBuscou && navigator.onLine !== false) {
+      await sincronizar();
+      return handle(raw, true);
+    }
     if (!p) {
       const other = cargas.find((c) => c !== cur && c.pedidos.some((x) => mesmoPedido(x.id, v.id)));
       return fail(`${v.id} não é deste romaneio`, other ? `Pertence ao ${other.id} · ${other.rota} (doca ${other.doca}). Não embarque.` : "Pedido não está em nenhum romaneio.");

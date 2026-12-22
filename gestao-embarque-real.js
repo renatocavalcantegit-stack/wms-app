@@ -226,8 +226,12 @@ async function mover(id, para, ordem) {
 }
 
 // "Novo romaneio" e "Editar": rota + pedidos faturados na ordem de entrega (os mesmos ids da demonstração)
+// v143: até o romaneio ser fechado dá para incluir pedidos. Depois que o carregamento começou: a rota fica travada e
+// o pedido que já tem volume no veículo não sai (o servidor confere de novo).
 function abrirRomaneio(editar = null) {
-  if (editar && editar.situacao !== "aberto") return ctx.toast("Romaneio que já começou a carregar não muda");
+  if (editar && editar.situacao === "fechado") return ctx.toast("Romaneio fechado não muda");
+  const comecou = !!editar && editar.situacao !== "aberto";
+  const noVeiculo = (id) => comecou && (editar.pedidos.find((p) => p.id === id)?.lidos || []).length > 0;
   const q = estado.quadro;
   // quem pode entrar: os faturados sem romaneio e os que já estão neste romaneio
   const candidatos = [...q.faturados, ...(editar ? editar.pedidos : [])];
@@ -235,10 +239,10 @@ function abrirRomaneio(editar = null) {
   let ids = editar ? editar.pedidos.map((p) => p.id) : [];
   let rota = editar ? editar.rota : "";
   const doId = (id) => candidatos.find((p) => p.id === id);
-  ctx.abrirJanela(`<h2>${editar ? `Editar ${editar.numero}` : "Novo romaneio"}</h2>
-      <p class="rom-sub">Bipe ou digite o pedido ou a NF, na ordem de entrega do motorista</p>
+  ctx.abrirJanela(`<h2>${editar ? `${comecou ? "Incluir pedidos ·" : "Editar"} ${editar.numero}` : "Novo romaneio"}</h2>
+      <p class="rom-sub">${comecou ? "O carregamento já começou: a rota fica a mesma e o pedido que já tem volume no veículo não sai. O operador recebe os novos no coletor." : "Bipe ou digite o pedido ou a NF, na ordem de entrega do motorista"}</p>
       <div class="rom-topo">
-        <select id="romRota"><option value="">Rota…</option>${ROTAS.map((r) => `<option value="${r.id}" ${r.id === rota ? "selected" : ""}>${esc(r.nome)}</option>`).join("")}</select>
+        <select id="romRota" ${comecou ? "disabled" : ""}><option value="">Rota…</option>${ROTAS.map((r) => `<option value="${r.id}" ${r.id === rota ? "selected" : ""}>${esc(r.nome)}</option>`).join("")}</select>
         <form id="romForm" class="rom-bipe"><input id="romIn" list="romSug" autocomplete="off" placeholder="Pedido ou NF" aria-label="Pedido ou NF"><datalist id="romSug">${q.faturados.map((p) => `<option value="${nP(p.id)}">${[textoDaNota(p), esc(p.cliente), esc(nomeDaRota(p.rota))].filter(Boolean).join(" · ")}</option>`).join("")}</datalist></form>
       </div>
       <div id="romLista" class="rom-lista"></div>
@@ -251,7 +255,7 @@ function abrirRomaneio(editar = null) {
     $m("#romLista").innerHTML = ids.length ? ids.map((id, i) => {
       const p = doId(id), outra = rota && p.rota !== rota;
       return `<div class="rom-linha" draggable="true" data-i="${i}"><b>${i + 1}º</b><span>${nP(id)} <small>${esc(p.cliente)}</small>${outra ? ` <em class="rom-outra">${esc(nomeDaRota(p.rota))}</em>` : ""}</span>
-          <span class="rom-nf">${textoDaNota(p)}</span><span class="rom-vol">${p.volumes} vol.</span><button type="button" class="rom-x" data-tirar="${i}" aria-label="Tirar ${nP(id)}">×</button></div>`;
+          <span class="rom-nf">${textoDaNota(p)}</span><span class="rom-vol">${p.volumes} vol.</span>${noVeiculo(id) ? `<span class="rom-x" style="font-size:14px;cursor:default" title="Já tem volume no veículo: não sai">🔒</span>` : `<button type="button" class="rom-x" data-tirar="${i}" aria-label="Tirar ${nP(id)}">×</button>`}</div>`;
     }).join("") : `<p class="rom-vazio">Nenhum pedido ainda</p>`;
   };
   lista();
@@ -363,8 +367,11 @@ function desenharGaveta() {
     return `<tr class="${ok ? "ok" : ""}"><td>${dot}</td><td class="r">${i + 1}º</td><td><b>${nP(p.id)}</b><small>${textoDaNota(p)}</small></td>
       <td>${esc(p.cliente)}<small>${esc(p.cidade || "")}</small></td><td class="r">${n}/${p.volumes}</td></tr>`;
   }).join("");
-  const acoes = r.situacao === "aberto" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" data-geeditar="${r.id}">Editar pedidos e ordem</button><button class="btn ghost" data-gedesfazer="${r.id}">Desfazer romaneio</button></div></section>`
-    : r.situacao === "carregado" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" data-gefechar="${r.id}">Fechar romaneio</button></div></section>`
+  // v143: dá para incluir pedidos até o romaneio ser fechado (também carregando e carregado)
+  const editarBtn = (cls) => `<button class="btn ${cls}" data-geeditar="${r.id}">${r.situacao === "aberto" ? "Editar pedidos e ordem" : "Incluir pedidos"}</button>`;
+  const acoes = r.situacao === "aberto" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act">${editarBtn("primary")}<button class="btn ghost" data-gedesfazer="${r.id}">Desfazer romaneio</button></div></section>`
+    : r.situacao === "carregando" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act">${editarBtn("primary")}</div></section>`
+    : r.situacao === "carregado" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" data-gefechar="${r.id}">Fechar romaneio</button>${editarBtn("ghost")}</div></section>`
     : r.situacao === "fechado" ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><a class="btn primary" href="romaneio.html?id=${r.id}" target="_blank" rel="noopener">Imprimir romaneio</a></div></section>` : "";
   gaveta().innerHTML = `
       <header class="dr-head">

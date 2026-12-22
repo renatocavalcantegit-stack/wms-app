@@ -237,3 +237,36 @@ test("v143: quem é de Retiradas embarca pelo coletor: aparece como operador, re
   assert.equal((await pedir("conferente", "GET", "/api/embarque/meus")).status, 403);
 });
 
+test("v143: inclui pedidos até fechar; depois de começar, a rota fica e o que já tem volume no veículo não sai", async () => {
+  await pool.query(`UPDATE pedidos SET nota_nunota = 500000 + substring(id from 4 for 5)::int, nota_numero = 1, faturado_em = now(),
+                    aguardando = false, cancelado = NULL, acrescimo_de = NULL WHERE id IN ('PV-10421', 'PV-10422', 'PV-10427')`);
+  const { id } = (await pool.query(
+    `INSERT INTO romaneios (rota, criado_por, operador, situacao, inicio, fim, parcial)
+     VALUES ('centro', 'coordenador', 'embarque', 'carregado', now(), now(), false) RETURNING id`)).rows[0];
+  await pool.query("INSERT INTO romaneio_pedidos (romaneio_id, pedido, posicao) VALUES ($1, 'PV-10421', 1)", [id]);
+  await pool.query("INSERT INTO romaneio_leituras (romaneio_id, pedido, volume, por) VALUES ($1, 'PV-10421', 1, 'embarque')", [id]);
+  const editar = (corpo) => coord("POST", `/api/embarque/romaneios/${id}`, corpo);
+  const sit = async () => (await pool.query("SELECT situacao, fim FROM romaneios WHERE id = $1", [id])).rows[0];
+
+  // carregado + pedido novo: volta para "carregando" (o operador bipa os volumes novos)
+  let r = await editar({ rota: "centro", pedidos: ["PV-10421", "PV-10422", "PV-10427"] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(await sit(), { situacao: "carregando", fim: null });
+  const meus = (await emb("GET", "/api/embarque/meus")).corpo.romaneios.find((x) => x.id === id);
+  assert.deepEqual(meus.pedidos.map((p) => p.id), ["PV-10421", "PV-10422", "PV-10427"]);
+
+  // o que já tem volume no veículo não sai; a rota não muda
+  r = await editar({ rota: "centro", pedidos: ["PV-10422"] });
+  assert.match(r.corpo.erro, /10421 já tem volume no veículo/);
+  r = await editar({ rota: "caucaia", pedidos: ["PV-10421", "PV-10422"] });
+  assert.match(r.corpo.erro, /rota do romaneio não muda/);
+  // o que ainda não teve volume bipado sai
+  r = await editar({ rota: "centro", pedidos: ["PV-10421", "PV-10422"] });
+  assert.equal(r.status, 200);
+
+  // fechado: não muda mais
+  await pool.query("UPDATE romaneios SET situacao = 'fechado', fechado_em = now() WHERE id = $1", [id]);
+  r = await editar({ rota: "centro", pedidos: ["PV-10421", "PV-10422", "PV-10427"] });
+  assert.match(r.corpo.erro, /Romaneio fechado não muda/);
+});
+
