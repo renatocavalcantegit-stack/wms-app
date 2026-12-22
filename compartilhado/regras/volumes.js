@@ -27,5 +27,17 @@ export const obsErp = (obs) => {
   return s;
 };
 
+// v142 (decisão de 22/12/2026): o original e os acréscimos faturam numa nota só, e o Sankhya pega a observação e os
+// volumes de UM documento. Por isso todos os documentos do grupo recebem a soma: os tipos somados, os "outros" e os
+// "atenção" juntos (sem repetir). obs: as observações de cada conferência do grupo (as vazias são ignoradas).
+export function somarObservacoes(lista = []) {
+  const obs = lista.filter((o) => o && o.tipos);
+  if (!obs.length) return null;
+  const tipos = {};
+  for (const o of obs) for (const [id, n] of Object.entries(o.tipos)) if (n > 0) tipos[id] = (tipos[id] || 0) + n;
+  const juntar = (lista, campo, sep) => [...new Set(lista.map((o) => String(o[campo] || "").trim()).filter(Boolean))].join(sep);
+  return { tipos, outro: juntar(obs.filter((o) => o.tipos.outro > 0), "outro", " / "), atencao: juntar(obs, "atencao", "; ") };
+}
+
 // resumo curto mostrado nas telas (ex.: "2 Caixa · 1 Pneu + aro")
 export const obsResumo = (obs) => obsLinhas(obs).map(([n, nome]) => `${n} ${nome}`).join(" · ");

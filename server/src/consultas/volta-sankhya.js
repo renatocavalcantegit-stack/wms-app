@@ -10,7 +10,7 @@
 // Tudo só com SANKHYA_VOLTA=ligada no .env. Desligada, nada entra na fila (e nada fica para gravar depois).
 // As regras puras estão em compartilhado/regras/integracao.js (cortesDoPedido, observacaoComBloco, voltaLigada).
 import { voltaLigada, cortesDoPedido } from "../../../compartilhado/regras/integracao.js";
-import { obsErp } from "../../../compartilhado/regras/volumes.js";
+import { obsErp, somarObservacoes } from "../../../compartilhado/regras/volumes.js";
 
 export const voltaAoSankhyaLigada = () => voltaLigada(process.env);
 
@@ -49,13 +49,35 @@ export async function avisarSituacao(conexao, ids, situacao) {
 }
 
 // QTDVOL e o bloco [WMS] VOLUMES na observação (só a Expedição tem volumes)
+// v142 (decisão de 22/12/2026): o original e os acréscimos faturam numa nota só e o Sankhya pega a observação e os
+// volumes de UM documento. Então todos os documentos do grupo recebem a SOMA das conferências já finalizadas do grupo
+// (ex.: 263952 com 1 CX e o acréscimo 263976 com 1 CX → os dois com QTDVOL 2 e "2 CX = 2 VOL."). Só o bloco [WMS]
+// é trocado: o texto do vendedor de cada documento fica como está. Acréscimo cujo original já faturou fica sozinho.
+// Não repete a gravação se o documento já recebeu exatamente isso.
 export async function avisarVolumes(conexao, pedidoId) {
   if (!voltaAoSankhyaLigada()) return;
-  const c = (await conexao.query(
-    `SELECT coalesce(p.nunota, (SELECT min(x.nunota) FROM pedidos x WHERE x.pedido_pai = p.id)) AS nunota, c.setor, c.volumes, c.observacao
-       FROM conferencias c LEFT JOIN pedidos p ON p.id = c.pedido WHERE c.pedido = $1`, [pedidoId])).rows[0];
-  if (!c?.nunota || c.setor !== "exp" || !c.volumes || !c.observacao) return;
-  await pedirEscrita(conexao, c.nunota, { bloco: obsErp(c.observacao), QTDVOL: c.volumes }, { tipo: "observacao" });
+  const grupo = (await conexao.query(
+    `WITH alvo AS (
+       SELECT CASE WHEN o.id IS NOT NULL AND o.nota_nunota IS NULL AND o.cancelado IS NULL THEN o.id ELSE p.id END AS original
+         FROM pedidos p LEFT JOIN pedidos o ON o.id = p.acrescimo_de WHERE p.id = $1)
+     SELECT p.id, coalesce(p.nunota, (SELECT min(x.nunota) FROM pedidos x WHERE x.pedido_pai = p.id)) AS nunota,
+            c.setor, c.volumes, c.observacao, c.status IN ('conferido', 'divergente') AS finalizada
+       FROM alvo JOIN pedidos p ON p.id = alvo.original
+                   OR (p.acrescimo_de = alvo.original AND p.pedido_pai IS NULL AND p.cancelado IS NULL AND p.nota_nunota IS NULL)
+       LEFT JOIN conferencias c ON c.pedido = p.id
+      ORDER BY p.id`, [pedidoId])).rows;
+  const eu = grupo.find((g) => g.id === pedidoId);
+  if (!eu || eu.setor !== "exp" || !eu.volumes || !eu.observacao) return;
+  const prontas = grupo.filter((g) => g.finalizada && g.volumes && g.observacao);
+  if (!prontas.some((g) => g.id === pedidoId)) prontas.push(eu); // volumes corrigidos de uma conferência ainda aberta
+  const volumes = prontas.reduce((t, g) => t + Number(g.volumes), 0);
+  const campos = { bloco: obsErp(somarObservacoes(prontas.map((g) => g.observacao))), QTDVOL: volumes };
+  for (const nunota of new Set(grupo.map((g) => g.nunota).filter(Boolean))) {
+    const ultima = (await conexao.query(
+      "SELECT campos FROM integracao_escritas WHERE nunota = $1 AND tipo = 'observacao' AND tentativas < 50 ORDER BY id DESC LIMIT 1", [nunota])).rows[0];
+    if (ultima && ultima.campos.bloco === campos.bloco && Number(ultima.campos.QTDVOL) === volumes) continue;
+    await pedirEscrita(conexao, nunota, campos, { tipo: "observacao" });
+  }
 }
 
 // O corte de cada linha de origem: o que foi pedido menos o que o conferente contou (só as linhas que mudaram)

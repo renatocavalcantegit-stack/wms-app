@@ -41,7 +41,7 @@ async function novasGravacoes() {
   return r.map((x) => ({ nunota: x.nunota, ...x.campos }));
 }
 const fila = async (codigo) => (await pool.query(
-  "SELECT id, fat_ordem AS ordem FROM pedidos WHERE fat_faturista = $1 AND nota_nunota IS NULL ORDER BY fat_ordem", [codigo])).rows.map((r) => [r.id, r.ordem]);
+  "SELECT id, fat_ordem AS ordem FROM pedidos WHERE fat_faturista = $1 AND nota_nunota IS NULL ORDER BY fat_ordem, acrescimo_de NULLS FIRST, id", [codigo])).rows.map((r) => [r.id, r.ordem]);
 
 before(async () => {
   process.env.SANKHYA_VOLTA = "ligada";
@@ -105,7 +105,7 @@ test("liberar, reordenar e devolver: o Sankhya recebe a liberação e só a orde
   assert.deepEqual(p, { fat_faturista: null, fat_liberado_em: null });
 });
 
-test("acréscimo conferido: o grupo vai junto, em posições seguidas, para a faturista com a menor fila", async () => {
+test("acréscimo conferido: o grupo vai junto, com a mesma ordem (v142), para a faturista com a menor fila", async () => {
   await pool.query("UPDATE conferencias SET status = 'conferido', fim = now(), volumes = 1 WHERE pedido = 'PV-10402'");
   await acertarAcrescimos(pool, "PV-10402");
   assert.deepEqual(await novasGravacoes(), [{ nunota: 310401, AD_DOTEO_SITUACAO: "CONFERIDO" }]);
@@ -113,15 +113,15 @@ test("acréscimo conferido: o grupo vai junto, em posições seguidas, para a fa
   const r = await coord("POST", "/api/faturamento/automatico");
   assert.equal(r.corpo.liberados, 2); // o grupo 10401+10402 e o 10404
   // Erika já tem 1: o grupo (2 pedidos) vai para a Raquel; o 10404 para o Rubens (a menor fila agora)
-  assert.deepEqual(await fila(32), [["PV-10401", 1], ["PV-10402", 2]]);
+  assert.deepEqual(await fila(32), [["PV-10401", 1], ["PV-10402", 1]]);
   assert.deepEqual(await fila(81), [["PV-10404", 1]]);
   const g = await novasGravacoes();
   assert.deepEqual(g.filter((x) => x.AD_DOTEO_LIBFAT).map((x) => [x.nunota, x.AD_DOTEO_FATURISTA, x.AD_DOTEO_ORDEMFAT]).sort(),
-    [[310401, 32, 1], [310402, 32, 2], [310404, 81, 1]]);
+    [[310401, 32, 1], [310402, 32, 1], [310404, 81, 1]]);
 
   // mudar o acréscimo de faturista leva o original junto
   await coord("POST", "/api/faturamento/organizar", { pedidos: ["PV-10402"], faturista: 14, ordem: ["PV-10403", "PV-10402"] });
-  assert.deepEqual(await fila(14), [["PV-10403", 1], ["PV-10401", 2], ["PV-10402", 3]]);
+  assert.deepEqual(await fila(14), [["PV-10403", 1], ["PV-10401", 2], ["PV-10402", 2]]);
   assert.deepEqual(await fila(32), []);
 });
 
@@ -129,9 +129,9 @@ test("faturou: sai do quadro e quem estava atrás sobe; faturista fora do grupo 
   await novasGravacoes();
   sk.notas.push({ pedidoNunota: 310403, nunota: 410403, numero: 236003 });
   await integ.agora();
-  assert.deepEqual(await fila(14), [["PV-10401", 1], ["PV-10402", 2]]);
+  assert.deepEqual(await fila(14), [["PV-10401", 1], ["PV-10402", 1]]);
   const ordens = (await novasGravacoes()).filter((x) => "AD_DOTEO_ORDEMFAT" in x).map((x) => [x.nunota, x.AD_DOTEO_ORDEMFAT]);
-  assert.deepEqual(ordens.sort(), [[310401, 1], [310402, 2]]);
+  assert.deepEqual(ordens.sort(), [[310401, 1], [310402, 1]]);
   let q = (await coord("GET", "/api/faturamento/quadro")).corpo;
   assert.equal(q.pedidos.some((p) => p.id === "PV-10403"), false);
   assert.equal(q.faturistas.find((f) => f.codigo === 14).faturadosHoje, 1);

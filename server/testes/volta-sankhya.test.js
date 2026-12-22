@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { prepararBancoDeTeste } from "./banco-de-teste.js";
 import { criarServidor } from "../src/servidor.js";
 import { ciclo } from "../src/integracao/importar.js";
-import { avisarCorte, avisarSituacao } from "../src/consultas/volta-sankhya.js";
+import { avisarCorte, avisarSituacao, avisarVolumes } from "../src/consultas/volta-sankhya.js";
 import { obsErp } from "../../compartilhado/regras/volumes.js";
 import { USERS } from "../../js/sessao.js";
 
@@ -151,4 +151,28 @@ test("cancelado pelo gestor: CANCELADO; com a chave desligada, nada entra na fil
     payload: { setor: "exp", motivo: "desistencia", referencia: "ALT-77", pedido: "PV-10402", tipo: "cancelamento" } });
   assert.equal(r.statusCode, 200);
   assert.deepEqual(await situacoes(310402), ["CANCELADO"]);
+});
+
+test("v142: o original e o acréscimo recebem a soma dos volumes nos dois documentos; cancelado sai da soma", async () => {
+  // PV-10401 (conferido, 3 CX) ganha o acréscimo PV-10403, conferido com 1 CX + 1 PNEU e um "atenção"
+  await pool.query("UPDATE pedidos SET acrescimo_de = 'PV-10401' WHERE id = 'PV-10403'");
+  await pool.query(
+    `INSERT INTO conferencias (pedido, setor, status, volumes, observacao) VALUES ('PV-10403', 'exp', 'conferido', 2, $1)
+     ON CONFLICT (pedido) DO UPDATE SET status = excluded.status, volumes = excluded.volumes, observacao = excluded.observacao`,
+    [JSON.stringify({ tipos: { caixa: 1, pneu: 1 }, outro: "", atencao: "fragil" })]);
+  await avisarVolumes(pool, "PV-10403");
+  const soma = { bloco: "[WMS] VOLUMES: 4 CX + 1 PNEU = 5 VOL. | ATENCAO: FRAGIL", QTDVOL: 5 };
+  assert.deepEqual((await fila(310401)).at(-1), { tipo: "observacao", sequencia: null, campos: soma });
+  assert.deepEqual((await fila(310403)).at(-1), { tipo: "observacao", sequencia: null, campos: soma });
+
+  // pedir de novo (pelo original) não repete o que os documentos já receberam
+  const antes = (await pool.query("SELECT count(*)::int AS n FROM integracao_escritas")).rows[0].n;
+  await avisarVolumes(pool, "PV-10401");
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM integracao_escritas")).rows[0].n, antes);
+
+  // o acréscimo cancelado sai da soma: o original volta a ter só os volumes dele
+  const r = await app.inject({ method: "POST", url: "/api/ocorrencias", headers: { authorization: `Bearer ${await entrar("coordenador")}` },
+    payload: { setor: "exp", motivo: "desistencia", referencia: "ALT-78", pedido: "PV-10403", tipo: "cancelamento" } });
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual((await fila(310401)).at(-1).campos, { bloco: obsErp({ tipos: { caixa: 3 } }), QTDVOL: 3 });
 });

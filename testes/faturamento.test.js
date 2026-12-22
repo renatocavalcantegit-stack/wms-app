@@ -20,9 +20,9 @@ test("grupos: o acréscimo junto do original; pronto só com todos conferidos", 
   assert.deepEqual([g[1].faturista, g[1].ordem], [14, 1]);
 });
 
-test("ordem da fila: 1, 2, 3… com o acréscimo logo depois do original", () => {
+test("ordem da fila: 1, 2, 3… e o acréscimo com a mesma ordem do original (v142)", () => {
   const g = gruposDoFaturamento(pedidos);
-  assert.deepEqual([...ordemDaFila([g[1], g[0]])], [["PV-2", 1], ["PV-1", 2], ["PV-3", 3]]);
+  assert.deepEqual([...ordemDaFila([g[1], g[0]])], [["PV-2", 1], ["PV-1", 2], ["PV-3", 2]]);
 });
 
 test("soltar: o grupo entra onde o primeiro pedido dele aparece; os que a tela não mandou vão no fim", () => {

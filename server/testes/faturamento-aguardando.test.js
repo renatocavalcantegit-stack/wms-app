@@ -31,7 +31,7 @@ const acao = (tipo, dados) => ({ id: randomUUID(), tipo, dados, feitaEm: new Dat
 const sincronizar = async (login, acoes) =>
   (await app.inject({ method: "POST", url: "/api/sincronizar", headers: { authorization: `Bearer ${await entrar(login)}` }, payload: { acoes } })).json();
 const fila = async (codigo) => (await pool.query(
-  "SELECT id FROM pedidos WHERE fat_faturista = $1 AND nota_nunota IS NULL ORDER BY fat_ordem", [codigo])).rows.map((r) => r.id);
+  "SELECT id FROM pedidos WHERE fat_faturista = $1 AND nota_nunota IS NULL ORDER BY fat_ordem, acrescimo_de NULLS FIRST, id", [codigo])).rows.map((r) => r.id);
 const liberacao = async (nunota) => (await pool.query(
   "SELECT campos FROM integracao_escritas WHERE nunota = $1 AND campos ? 'AD_DOTEO_LIBFAT' ORDER BY id", [nunota])).rows.map((r) => r.campos);
 

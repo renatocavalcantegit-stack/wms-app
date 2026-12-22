@@ -2,7 +2,7 @@
 // Funções puras (sem tela e sem armazenamento): o servidor (src/consultas/faturamento.js) e a tela usam as mesmas.
 //
 // O acréscimo (TOP 1314) fatura junto com o original: os dois formam um GRUPO, que só pode ser liberado quando
-// todos estiverem conferidos, e vão juntos para a mesma faturista, em posições seguidas.
+// todos estiverem conferidos, e vão juntos para a mesma faturista, com a mesma ordem (v142).
 // Acréscimo cujo original já foi faturado fica sozinho.
 import { agruparComAcrescimos, pedidosDoGrupo } from "./acrescimo.js";
 
@@ -21,12 +21,14 @@ export function gruposDoFaturamento(pedidos) {
   });
 }
 
-// A ordem de cada pedido na fila de uma faturista: 1, 2, 3… na ordem dos grupos (o acréscimo logo depois do original).
+// A ordem de cada pedido na fila de uma faturista: 1, 2, 3… na ordem dos grupos.
+// v142 (decisão de 22/12/2026): o acréscimo leva a MESMA ordem do original (é um faturamento só); o próximo grupo
+// continua no número seguinte. Ex.: 263952 e o acréscimo 263976 = 4 e 4; o pedido de trás = 5.
 // grupos: na ordem da fila · devolve Map(id do pedido → ordem)
 export function ordemDaFila(grupos) {
   const m = new Map();
   let n = 0;
-  for (const g of grupos) for (const p of g.pedidos) m.set(p.id, ++n);
+  for (const g of grupos) { n++; for (const p of g.pedidos) m.set(p.id, n); }
   return m;
 }
 
