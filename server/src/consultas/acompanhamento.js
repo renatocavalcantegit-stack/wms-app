@@ -11,7 +11,8 @@ export { ErroDoQuadro as ErroDoAcompanhamento };
 
 // Quais pedidos: os da Expedição em andamento + os que saíram HOJE (embarcados, retirados, cancelados).
 // O que saiu em outro dia fica de fora (a lista não cresce sem parar). As partes de um pedido dividido vêm dentro dele.
-export async function acompanhamento(pool) {
+// v137: soAguardando = o usuário de retiradas (só os pedidos que o cliente vem buscar)
+export async function acompanhamento(pool, { soAguardando = false } = {}) {
   const agora = (await pool.query("SELECT now() AS agora")).rows[0].agora;
   const linhas = (await pool.query(
     `SELECT p.id, p.nunota, p.cliente, p.cliente_codigo AS "clienteCodigo", p.cidade, p.bairro_cliente AS bairro,
@@ -40,11 +41,11 @@ export async function acompanhamento(pool) {
        LEFT JOIN LATERAL (SELECT x.* FROM romaneio_pedidos rp JOIN romaneios x ON x.id = rp.romaneio_id
                            WHERE rp.pedido = p.id ORDER BY x.id DESC LIMIT 1) r ON true
        LEFT JOIN usuarios uo ON uo.login = r.operador
-      WHERE p.setor = 'exp' AND p.pedido_pai IS NULL
+      WHERE p.setor = 'exp' AND p.pedido_pai IS NULL AND ($1::boolean IS FALSE OR p.aguardando)
         AND (p.cancelado IS NULL OR (p.cancelado->>'quando')::timestamptz >= current_date)
         AND (p.retirado_em IS NULL OR p.retirado_em >= current_date)
         AND (r.id IS NULL OR r.situacao <> 'fechado' OR r.fechado_em >= current_date)
-      ORDER BY p.chegada, p.id`)).rows;
+      ORDER BY p.chegada, p.id`, [soAguardando])).rows;
 
   const ids = linhas.filter((p) => p.status === "dividido").map((p) => p.id);
   const partes = ids.length ? (await pool.query(

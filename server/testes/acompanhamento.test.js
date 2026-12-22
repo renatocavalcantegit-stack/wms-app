@@ -54,3 +54,15 @@ test("data de embarque: o coordenador define, vale no quadro da Separação e nu
   const depois = (await pool.query("SELECT embarque_definido, embarque_definido_por, embarque_definido_em FROM pedidos WHERE id = $1", [p.id])).rows[0];
   assert.deepEqual(depois, { embarque_definido: null, embarque_definido_por: null, embarque_definido_em: null });
 });
+
+test("v137: o usuário de retiradas vê o Acompanhamento só dos aguardando; data de embarque ele não muda", async () => {
+  const todos = (await coord("GET", "/api/acompanhamento")).corpo.pedidos;
+  const r = await pedir("retiradas", "GET", "/api/acompanhamento");
+  assert.equal(r.status, 200);
+  const { pedidos } = r.corpo;
+  assert.ok(pedidos.length > 0, "a base de teste tem pedido aguardando");
+  assert.ok(pedidos.every((x) => x.aguardando), "só os aguardando");
+  assert.deepEqual(pedidos.map((x) => x.id), todos.filter((x) => x.aguardando).map((x) => x.id), "todos os aguardando, em qualquer etapa");
+  const outro = todos.find((x) => x.rota && !x.aguardando && !x.cancelado);
+  assert.equal((await pedir("retiradas", "POST", `/api/acompanhamento/${outro.id}/embarque`, { data: amanha() })).status, 403);
+});

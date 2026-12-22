@@ -6,10 +6,14 @@
 // tabela com a etapa de cada pedido. Clicar na etiqueta de embarque abre a janelinha da data (Hoje, Próximo
 // embarque, Outra data, Voltar para a regra da rota): a data definida vale em todos os quadros e só no WMS.
 // As decisões (situação, abas, filtros, ordem) estão em compartilhado/regras/acompanhamento.js.
+//
+// v137: o usuário de retiradas (perfil ret) usa esta mesma tela, só com a aba Aguardando (o servidor só manda esses):
+// vê a situação de cada pedido desde a chegada, abre o pedido só para ver e marca "Retirado" depois do faturamento.
 import { esc as escapar } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { temServidor } from "./js/sessao.js";
 import { buscarAcompanhamento, definirDataDeEmbarque, ouvirQuadro, buscarPedido } from "./js/dados/quadro.js";
+import { marcarRetirado } from "./js/dados/romaneio.js";
 import { secaoDaObservacao } from "./js/ui-observacao.js";
 import { AGUARDANDO } from "./compartilhado/regras/aguardando.js";
 import { ROTAS, rota as rotaPeloId, tag as tagDoEmbarque, iso, fmtDia, proximoEmbarque, regraTexto } from "./compartilhado/regras/rotas.js";
@@ -34,9 +38,11 @@ const rotaTag = (id) => { const r = rotaPeloId(id); return r ? `<span class="rt"
 const agTag = `<span class="rt aguard" style="--rc:${AGUARDANDO.cor}"><i></i>AGUARDANDO</span>`;
 
 // v127: soLeitura = o painel do Gestor Logístico (a mesma tela, sem trocar a data de embarque)
-export async function ligarAcompanhamento({ sess, container, ativa, toast, aoMudar = () => {}, soLeitura = false }) {
+// v137: retiradas = o usuário de retiradas (só a aba Aguardando, sem trocar data, com o botão "Retirado")
+export async function ligarAcompanhamento({ sess, container, ativa, toast, aoMudar = () => {}, soLeitura = false, retiradas = false }) {
   if (!sess?.token || !(await temServidor())) return false;
-  ctx = { sess, container, ativa, toast, aoMudar, soLeitura };
+  ctx = { sess, container, ativa, toast, aoMudar, soLeitura: soLeitura || retiradas, retiradas };
+  if (retiradas) estado.aba = "aguardando";
   await recarregar();
   let espera = null;
   ouvirQuadro(sess, (evento) => {
@@ -61,7 +67,15 @@ async function recarregar() {
 }
 
 // cada pedido com a situação (calculada uma vez por desenho)
-const linhas = () => (estado.dados?.pedidos || []).map((p) => ({ p, sit: situacaoDoPedido(p) }));
+const linhas = () => (estado.dados?.pedidos || []).map((p) => ({ p, sit: situacao(p) }));
+// v137: para quem cuida das retiradas, o faturado ainda não retirado é "Pronto para retirar"
+const prontoParaRetirar = (p, sit) => !!p.aguardando && sit.grp === "emb" && !p.retiradoEm;
+function situacao(p) {
+  const sit = situacaoDoPedido(p);
+  return ctx?.retiradas && prontoParaRetirar(p, sit) ? { ...sit, txt: "Pronto para retirar", cls: "pronto" } : sit;
+}
+const botaoRetirado = (p, sit) => ctx?.retiradas && prontoParaRetirar(p, sit) && p.nota
+  ? `<button class="c-skip ac-ret" data-acretirar="${esc(p.id)}">Retirado</button>` : "";
 
 // Números do topo e o contador vermelho da aba (fora do horário)
 export function resumoDoAcompanhamento() {
@@ -111,7 +125,7 @@ export function desenhar() {
   const semN = todas.filter((l) => naAba(l.p, "semrota")).length;
   const abas = [{ id: "todas", nome: "Todas" }, ...ROTAS, AGUARDANDO, ...(semN ? [{ id: "semrota", nome: "Sem rota", cor: "var(--red-brand)" }] : [])];
   if (!abas.some((x) => x.id === estado.aba)) estado.aba = "todas";
-  const abasHtml = abas.map((r) => {
+  const abasHtml = ctx.retiradas ? "" : abas.map((r) => {
     const ls = todas.filter((l) => naAba(l.p, r.id)), fo = ls.filter((l) => foraPendente(l.p, l.sit, t)).length;
     return `<button class="ac-rt ${estado.aba === r.id ? "active" : ""}" data-acaba="${esc(r.id)}" ${r.cor ? `style="--rc:${r.cor}"` : ""}>${r.cor ? "<i></i>" : ""}${esc(r.nome)}<b>${ls.length}</b>${fo ? `<em title="Fora do horário">${fo}</em>` : ""}</button>`;
   }).join("");
@@ -119,7 +133,8 @@ export function desenhar() {
   const base = todas.filter((l) => naAba(l.p, estado.aba));
   const filtros = filtrosDaAba(base, estado.aba, t);
   if (!filtros.some((f) => f.id === estado.filtro)) estado.filtro = "todos";
-  const filtrosHtml = filtros.map((f) => `<button class="ac-fc ${f.vermelho ? "red" : ""} ${estado.filtro === f.id ? "active" : ""}" data-acfiltro="${f.id}">${esc(f.rotulo)} <b>${f.n}</b></button>`).join("");
+  const rotulo = (f) => (ctx.retiradas && f.id === "emb" ? "Prontos para retirar" : f.rotulo);
+  const filtrosHtml = filtros.map((f) => `<button class="ac-fc ${f.vermelho ? "red" : ""} ${estado.filtro === f.id ? "active" : ""}" data-acfiltro="${f.id}">${esc(rotulo(f))} <b>${f.n}</b></button>`).join("");
 
   const r = rotaPeloId(estado.aba), ehAg = estado.aba === "aguardando", mostraRota = !r && !ehAg;
   const tr = ordenar(base.filter((l) => passaNoFiltro(l, estado.filtro, t)), t).map(({ p, sit }) => {
@@ -132,21 +147,22 @@ export function desenhar() {
         <td class="ac-cli">${p.clienteCodigo ? `<b>${esc(p.clienteCodigo)}</b>` : ""}${esc(p.cliente)}</td>
         <td>${esc(p.vendedor || "—")}</td>
         <td class="ac-loc">${esc(p.cidade || "—")}${lugar ? `<small title="${esc(lugar)}">${esc(lugar)}</small>` : ""}</td>
-        <td>${etiquetaDoEmbarque(p, sit)}<small>${e ? `${fmtDia(e.data)}${e.definido ? " · definida" : ""} · ` : ""}chegou ${hora(p.chegada)}</small></td>
-        <td><span class="spill ${sit.cls}"><i></i>${esc(sit.txt)}</span>${sit.sub ? `<small>${esc(sit.sub)}</small>` : ""}</td>
+        <td>${ctx.retiradas ? `${hora(p.chegada)}<small>${esc(diaDaChegada(p))}</small>` : `${etiquetaDoEmbarque(p, sit)}<small>${e ? `${fmtDia(e.data)}${e.definido ? " · definida" : ""} · ` : ""}chegou ${hora(p.chegada)}</small>`}</td>
+        <td><span class="spill ${sit.cls}"><i></i>${esc(sit.txt)}</span>${sit.sub ? `<small>${esc(sit.sub)}</small>` : ""}${botaoRetirado(p, sit)}</td>
         <td class="ac-ppl">${pessoas(p)}</td>
         <td class="mono">${esc(p.nota || "—")}</td>
-        <td>${esc(p.romaneio?.situacao === "fechado" ? p.romaneio.motorista || "—" : p.romaneio ? p.romaneio.numero : "—")}</td>
+        <td>${ctx.retiradas ? esc(p.conf?.volumes || "—") : esc(p.romaneio?.situacao === "fechado" ? p.romaneio.motorista || "—" : p.romaneio ? p.romaneio.numero : "—")}</td>
       </tr>`;
   }).join("");
-  const regra = ehAg ? `<div class="ac-rule">${agTag}<span>O cliente retira na empresa · sem rota, sem horário de corte e sem romaneio · depois do faturamento fica aguardando retirada</span></div>`
+  const regra = ctx.retiradas ? `<div class="ac-rule">${agTag}<span>O cliente retira na empresa · a situação de cada pedido desde a chegada · depois do faturamento, marque "Retirado" quando ele levar</span>${estado.erro ? `<span class="gx-sim-aviso" title="${esc(estado.erro)}">sem atualizar</span>` : ""}</div>`
+    : ehAg ? `<div class="ac-rule">${agTag}<span>O cliente retira na empresa · sem rota, sem horário de corte e sem romaneio · depois do faturamento fica aguardando retirada</span></div>`
     : r ? `<div class="ac-rule">${rotaTag(r.id)}<span>${esc(regraTexto(r))}</span></div>`
     : `<div class="ac-rule"><b>${estado.aba === "semrota" ? "Pedidos sem rota cadastrada" : "Todas as rotas"}</b>${estado.erro ? `<span class="gx-sim-aviso" title="${esc(estado.erro)}">sem atualizar</span>` : ""}</div>`;
-  b.innerHTML = `<div class="ac-rotas">${abasHtml}</div>
+  b.innerHTML = `${abasHtml ? `<div class="ac-rotas">${abasHtml}</div>` : ""}
       <section class="ac-panel">
         <div class="ac-bar">${regra}<div class="ac-f">${filtrosHtml}</div></div>
         <table class="ac-table">
-          <thead><tr><th>Pedido</th><th>Cliente</th><th>Vendedor</th><th>Cidade / bairro</th><th>Embarque</th><th>Situação</th><th>Separador / conferente</th><th>Nota</th><th>Motorista</th></tr></thead>
+          <thead><tr><th>Pedido</th><th>Cliente</th><th>Vendedor</th><th>Cidade / bairro</th><th>${ctx.retiradas ? "Chegada" : "Embarque"}</th><th>Situação</th><th>Separador / conferente</th><th>Nota</th><th>${ctx.retiradas ? "Volumes" : "Motorista"}</th></tr></thead>
           <tbody>${tr || `<tr><td colspan="9" class="ac-empty">Nenhum pedido neste filtro</td></tr>`}</tbody>
         </table>
       </section>`;
@@ -188,7 +204,7 @@ async function desenharGaveta() {
 }
 
 function htmlDaGaveta(p, { itens = [], ciencias = [], erro = "" }) {
-  const sit = situacaoDoPedido(p), r = rotaPeloId(p.rota), e = embarqueDoPedido(p), rom = p.romaneio;
+  const sit = situacao(p), r = rotaPeloId(p.rota), e = embarqueDoPedido(p), rom = p.romaneio;
   const un = itens.reduce((t, i) => t + Number(i.qtd), 0);
   const temParte = itens.some((i) => i.parte);
   const linhasItens = itens.map((i) => `<tr>
@@ -223,6 +239,7 @@ function htmlDaGaveta(p, { itens = [], ciencias = [], erro = "" }) {
         <div class="dr-f"><small>Romaneio</small>${rom ? `<b>${esc(rom.numero)}${rom.oc ? ` · OC ${esc(rom.oc)}` : ""}</b><span>${rom.situacao === "fechado" ? esc([rom.motorista, rom.veiculo, rom.saida ? `saída ${hora(rom.saida)}` : ""].filter(Boolean).join(" · ")) : rom.operador ? `operador ${esc(rom.operador)}` : "sem operador"}</span>` : `<b>—</b><span>${p.nota ? "faturado · aguardando romaneio" : "ainda não faturado"}</span>`}</div>`}
       </div>
       ${quem || sepInfo ? `<div class="dr-grid">${quem}${sepInfo}</div>` : ""}
+      ${botaoRetirado(p, sit) ? `<section><h4 class="dr-h">Ações</h4><div class="dr-act"><button class="btn primary" data-acretirar="${esc(p.id)}">Retirado pelo cliente</button></div></section>` : ""}
       <div class="dr-nums">
         <div><b>${itens.length || "—"}</b><small>SKUs</small></div>
         <div><b>${un || "—"}</b><small>unidades</small></div>
@@ -266,6 +283,17 @@ async function definir(id, data) {
   await recarregar();
 }
 
+// v137: o cliente levou o pedido (só depois do faturamento; o servidor confere)
+async function retirar(botao) {
+  const id = botao.dataset.acretirar;
+  botao.disabled = true;
+  const r = await marcarRetirado(ctx.sess, id);
+  ctx.toast(r.ok ? `${nP(id)} retirado pelo cliente · baixa registrada` : r.erro);
+  if (!r.ok) botao.disabled = false;
+  await recarregar();
+}
+const diaDaChegada = (p) => { const d = iso(new Date(Date.parse(p.chegada) - estado.diferenca)); return d === hojeIso() ? "hoje" : fmtDia(d); };
+
 function ligarEventos() {
   pop = document.createElement("div"); pop.className = "gx-pop"; pop.hidden = true; document.body.appendChild(pop);
   pop.addEventListener("click", (e) => {
@@ -281,6 +309,8 @@ function ligarEventos() {
     if (et) { e.stopPropagation(); return abrirJanela(et.dataset.acetag, et); }
     const a = e.target.closest("[data-acaba]");
     if (a) { estado.aba = a.dataset.acaba; estado.filtro = "todos"; localStorage.setItem(CHAVE_ABA, estado.aba); desenhar(); ctx.aoMudar(); return; }
+    const ret = e.target.closest("[data-acretirar]");
+    if (ret) { e.stopPropagation(); return retirar(ret); }
     const f = e.target.closest("[data-acfiltro]");
     if (f) { estado.filtro = f.dataset.acfiltro; desenhar(); ctx.aoMudar(); return; }
     const linha = e.target.closest(".ac-row");
@@ -290,6 +320,8 @@ function ligarEventos() {
   gaveta().addEventListener("click", (e) => {
     if (!aberto) return;
     if (e.target.closest("[data-acfechar]")) return fecharGaveta();
+    const ret = e.target.closest("[data-acretirar]");
+    if (ret) return retirar(ret);
     const et = e.target.closest("[data-acetag]");
     if (et) { e.stopPropagation(); abrirJanela(et.dataset.acetag, et); }
   });

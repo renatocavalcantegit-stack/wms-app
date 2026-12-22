@@ -47,11 +47,14 @@ test("aguardando: depois do faturamento fica aguardando retirada no Acompanhamen
   await expect(page.locator(`.ac-row[data-id="${id}"]`)).toContainText("Retirado pelo cliente");
 });
 
-test("retiradas (v104): o usuário de retiradas vê só os aguardando e marca Retirado", async ({ page }) => {
+test("retiradas (v104/v137): o usuário de retiradas vê só os aguardando e marca Retirado", async ({ page }) => {
   await page.evaluate(() => localStorage.setItem("wms-bb-session", JSON.stringify({ login: "retiradas", nome: "Usuário de Retiradas", perfil: "ret", desde: Date.now() })));
   await page.goto("gestao.html");
   await expect(page.locator("#boardTitle")).toHaveText("Retiradas · pedidos aguardando");
   await expect(page.locator("#tabs")).toBeHidden();
+  // v137: abre em Todos (a situação de cada aguardando, desde a chegada); o filtro "Aguardando retirada" mostra os faturados
+  await expect(page.locator('[data-acf="todos"]')).toHaveClass(/active/);
+  await page.locator('[data-acf="emb"]').click();
   await expect(page.locator(".ac-row")).toHaveCount(2);
   const id = await page.locator(".ac-row").first().getAttribute("data-id");
   await page.locator(`[data-retirar="${id}"]`).click();

@@ -279,6 +279,7 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 .spill.erp { background: #EEF2FF; color: #4338CA; }
 .spill.ship { background: #E0F2FE; color: #0369A1; }
 .spill.done { background: var(--ink); color: #fff; }
+.spill.pronto { background: var(--ok); color: #fff; } /* v137: retiradas · faturado, pronto para o cliente levar */
 .spill.cancel { background: #FDECEC; color: var(--red); } /* v122: cancelado no Acompanhamento */
 
 /* popover da data de embarque */
@@ -601,6 +602,7 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 /* v104: usuário de retiradas: só o Acompanhamento dos aguardando */
 .gx-ret #tabs { display: none; }
 .gx-ret .ac-row { cursor: default; }
+.gx-ret-real .ac-row { cursor: pointer; } /* v137: com o servidor, o pedido abre só para ver */
 /* v111: Rotas (menu do usuário) — horário de corte, dias de saída e cor */
 .gq-rt-cor { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--rc); margin-right: 7px; vertical-align: middle; }
 .gx-modal p.gq-rt-fora { font-size: 13px; color: var(--ink-3); }

@@ -16,7 +16,7 @@ import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDa
   distribuicaoReal as distribuicaoDaConferenciaReal, alternarDistribuicaoReal as alternarDistribuicaoDaConferenciaReal } from "./gestao-conferencia-real.js";
 import { ligarAcompanhamento, desenhar as desenharAcompanhamentoReal, resumoDoAcompanhamento, textoDaBuscaDoAcompanhamento } from "./gestao-acompanhamento-real.js";
 import { ligarQuadroDoFaturamento, desenhar as desenharFaturamentoReal, resumoDoFaturamentoReal, textoDaBuscaDoFaturamento, liberarAutomaticamente } from "./gestao-faturamento-real.js";
-import { ligarQuadroDoEmbarque, desenhar as desenharEmbarqueReal, resumoDoEmbarqueReal, textoDaBuscaDoEmbarque, ligarRetiradas, desenharRetiradas, resumoDasRetiradas } from "./gestao-embarque-real.js";
+import { ligarQuadroDoEmbarque, desenhar as desenharEmbarqueReal, resumoDoEmbarqueReal, textoDaBuscaDoEmbarque } from "./gestao-embarque-real.js";
 import { abrirDispositivos } from "./gestao-dispositivos.js";
 import { abrirEquipe } from "./gestao-equipe.js";
 import { abrirRotas } from "./gestao-rotas.js";
@@ -510,7 +510,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   if (!(MONT ? ["sep", "conf"] : ["sep", "conf", "lib", "emb", "rota"]).includes(board)) board = "sep";
   const filters = { sep: "todos", conf: "todos", lib: "todos", emb: "todas" };
   let acRota = localStorage.getItem("wms-bb-gx-acrota") || "todas", acF = "todos";
-  if (RET) { board = "rota"; acRota = "aguardando"; acF = "emb"; document.body.classList.add("gx-ret"); }
+  if (RET) { board = "rota"; acRota = "aguardando"; acF = "todos"; document.body.classList.add("gx-ret"); } // v137: abre em Todos (a situação de cada um)
   let query = "";
   let openRef = null; // { t: "p" | "c", id }
   let sim = localStorage.getItem("wms-bb-gx-sim") !== "off";
@@ -857,7 +857,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     if (realConf()) { desenharConferenciaReal(); applySearch(); tickTimers(); return; }
     if (realFat()) { desenharFaturamentoReal(); applySearch(); return; }
     if (realEmb()) { desenharEmbarqueReal(); applySearch(); return; }
-    if (realRet()) { desenharRetiradas(); applySearch(); return; }
+    if (realRet()) { desenharAcompanhamentoReal(); renderTop(); applySearch(); return; }
     if (realAc()) { desenharAcompanhamentoReal(); renderTop(); applySearch(); return; }
     [...sel].forEach((id) => { if (!db[SELB].inbox.includes(id)) sel.delete(id); });
     [...selSep].forEach((id) => { if (!db.sep.inbox.includes(id)) selSep.delete(id); });
@@ -896,9 +896,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const T = { sep: "Distribuição da separação", conf: "Distribuição da conferência", lib: "Liberação para faturamento", emb: "Embarque · romaneios", rota: "Acompanhamento por rota" };
     $("#boardTitle").textContent = RET ? "Retiradas · pedidos aguardando" : T[board];
     let k = "", a = "";
-    if (realRet()) {
-      const q = resumoDasRetiradas();
-      k = kp(q.total, "pedidos") + kp(q.aguardando, "aguardando retirada") + kp(q.retirados, "retirados hoje", "green");
+    if (realRet()) { // v137: o Acompanhamento só dos aguardando
+      const q = resumoDoAcompanhamento();
+      k = kp(q.pedidos, "pedidos") + kp(q.aguardandoRetirada, "prontos para retirar") + kp(q.retirados, "retirados hoje", "green");
     } else if (realAc()) {
       const q = resumoDoAcompanhamento();
       k = q.aba === "aguardando"
@@ -1345,8 +1345,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   function filtrarBusca() {
     const q = query.trim().toLowerCase();
     const hayP = (p) => p.op ? `${p.id} montagem ${nameOf(p.sep.resp)} ${nameOf(p.conf.resp)}` : `${p.id} ${p.cli.cod} ${p.cli.nome} ${p.vendedor} ${p.aguardando ? "aguardando retirada" : rotaOf(p.rota)?.nome || "sem rota"} ${p.cli.cidade} ${p.cli.bairro} ${p.nota || ""} ${p.carga || ""}`;
-    if (realRet()) { $$(".ac-row").forEach((el) => el.classList.toggle("q-miss", !!q && !el.textContent.toLowerCase().includes(q))); return; }
-    if (realAc()) { $$(".ac-row").forEach((el) => el.classList.toggle("q-miss", !!q && !textoDaBuscaDoAcompanhamento(el.dataset.id).toLowerCase().includes(q))); return; }
+    if (realAc() || realRet()) { $$(".ac-row").forEach((el) => el.classList.toggle("q-miss", !!q && !textoDaBuscaDoAcompanhamento(el.dataset.id).toLowerCase().includes(q))); return; }
     if (real()) {
       const texto = realConf() ? textoDaBuscaDaConferencia : realFat() ? textoDaBuscaDoFaturamento : realEmb() ? textoDaBuscaDoEmbarque : textoDaBusca;
       $$(".card").forEach((el) => el.classList.toggle("q-miss", !!q && !texto(el.dataset.id).toLowerCase().includes(q))); return;
@@ -2332,8 +2331,9 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     ligarAcompanhamento({ sess, container: $("#board"), ativa: () => realAc(), toast, aoMudar: () => { renderTop(); if (realAc()) applySearch(); } })
       .then((ligou) => { acompanhamentoReal = ligou; if (ligou) render(true); });
   }
-  if (RET) ligarRetiradas({ sess, container: $("#board"), toast, aoMudar: () => { renderTop(); applySearch(); } })
-    .then((ligou) => { retiradasReal = ligou; if (ligou) render(true); });
+  // v137: o usuário de retiradas vê o Acompanhamento só dos aguardando (a situação de cada um) e marca "Retirado"
+  if (RET) ligarAcompanhamento({ sess, container: $("#board"), ativa: () => RET, toast, retiradas: true, aoMudar: () => { renderTop(); applySearch(); } })
+    .then((ligou) => { retiradasReal = ligou; if (ligou) { document.body.classList.add("gx-ret-real"); render(true); } });
 
   // ---------- início ----------
   load();

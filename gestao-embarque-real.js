@@ -15,7 +15,6 @@ import { temServidor } from "./js/sessao.js";
 import { ouvirQuadro } from "./js/dados/quadro.js";
 import {
   buscarQuadroDoEmbarque, buscarCadastros, criarRomaneio, editarRomaneio, desfazerRomaneio, moverRomaneio, fecharRomaneio,
-  buscarRetiradas, marcarRetirado,
 } from "./js/dados/romaneio.js";
 import { acharPorPedidoOuNota, validarFechamento, horarioDeSaida, textoDaNota } from "./compartilhado/regras/romaneio.js";
 import { ROTAS, rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
@@ -489,70 +488,4 @@ function ligarEventos() {
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && aberto && document.querySelector("#modal").hidden) fecharGaveta(); });
 }
 
-// ---------- retiradas (v105): o usuário de retiradas vê os pedidos aguardando e marca "Retirado" ----------
-// A mesma tabela do Acompanhamento da demonstração (filtro Aguardando), com os pedidos do servidor.
-
-const ret = { pedidos: null, erro: "", filtro: "emb", ctx: null };
-const SITUACAO_DA_RETIRADA = (p) => p.retiradoEm ? ["fim", "ok", `Retirado ${hora(p.retiradoEm)}`, p.retiradoPor ? `baixa por ${p.retiradoPor}` : ""]
-  : p.nota ? ["emb", "wait", "Aguardando retirada", textoDaNota(p)]
-  : ["conf", "", p.conferencia === "conferido" || p.conferencia === "divergente" ? "Aguardando faturamento" : p.conferencia ? "Em conferência" : "Em separação", ""];
-
-export async function ligarRetiradas({ sess, container, toast, aoMudar = () => {} }) {
-  if (!sess?.token || !(await temServidor())) return false;
-  ret.ctx = { sess, container, toast, aoMudar };
-  await recarregarRetiradas();
-  let espera = null;
-  ouvirQuadro(sess, (evento) => { if (evento === "quadro") { clearTimeout(espera); espera = setTimeout(recarregarRetiradas, 300); } });
-  setInterval(recarregarRetiradas, RESERVA_MS);
-  container.addEventListener("click", async (e) => {
-    const f = e.target.closest("[data-rtfiltro]");
-    if (f) { ret.filtro = f.dataset.rtfiltro; return desenharRetiradas(); }
-    const b = e.target.closest("[data-rtretirar]");
-    if (!b) return;
-    b.disabled = true;
-    const r = await marcarRetirado(sess, b.dataset.rtretirar);
-    toast(r.ok ? `${nP(b.dataset.rtretirar)} retirado pelo cliente · baixa registrada` : r.erro);
-    recarregarRetiradas();
-  });
-  return true;
-}
-async function recarregarRetiradas() {
-  const r = await buscarRetiradas(ret.ctx.sess);
-  if (r.ok) { ret.pedidos = r.pedidos; ret.erro = ""; } else ret.erro = r.erro;
-  desenharRetiradas();
-}
-export function resumoDasRetiradas() {
-  const ps = ret.pedidos || [];
-  return { total: ps.length, aguardando: ps.filter((p) => p.nota && !p.retiradoEm).length, retirados: ps.filter((p) => p.retiradoEm).length };
-}
-export function desenharRetiradas() {
-  const c = ret.ctx;
-  if (!c) return;
-  const b = c.container;
-  b.classList.add("list");
-  if (!ret.pedidos) { b.innerHTML = `<div class="gq-aviso ${ret.erro ? "erro" : ""}">${esc(ret.erro || "Carregando os pedidos do servidor…")}</div>`; return c.aoMudar(); }
-  const grupo = (p) => SITUACAO_DA_RETIRADA(p)[0];
-  const chips = [["todos", "Todos"], ["conf", "Separação / conferência"], ["emb", "Aguardando retirada"], ["fim", "Retirados hoje"]]
-    .map(([id, l]) => `<button class="ac-fc ${ret.filtro === id ? "active" : ""}" data-rtfiltro="${id}">${l} <b>${id === "todos" ? ret.pedidos.length : ret.pedidos.filter((p) => grupo(p) === id).length}</b></button>`).join("");
-  const linhas = ret.pedidos.filter((p) => ret.filtro === "todos" || grupo(p) === ret.filtro).map((p) => {
-    const [, cls, txt, sub] = SITUACAO_DA_RETIRADA(p);
-    return `<tr class="ac-row ${p.retiradoEm ? "fim" : ""}" data-id="${esc(p.id)}">
-        <td><span class="ac-id">${nP(p.id)}</span></td>
-        <td class="ac-cli">${esc(p.cliente)}</td>
-        <td>${esc(p.vendedor || "—")}</td>
-        <td class="ac-loc">${esc(p.cidade || "")}</td>
-        <td><span class="spill ${cls}"><i></i>${esc(txt)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}${p.nota && !p.retiradoEm ? `<button class="c-skip ac-ret" data-rtretirar="${esc(p.id)}">Retirado</button>` : ""}</td>
-        <td>${p.doca ? `<span class="dchip">${esc(p.doca)}</span>` : "—"}</td>
-        <td class="mono">${p.volumes || "—"}</td>
-        <td class="mono">${p.soPedido ? "—" : p.nota || "—"}</td>
-      </tr>`;
-  }).join("");
-  b.innerHTML = (ret.erro ? `<div class="gq-aviso erro">${esc(ret.erro)}</div>` : "") + `<section class="ac-panel">
-      <div class="ac-bar"><div class="ac-rule"><b>Pedidos aguardando</b><span>O cliente retira na empresa · depois do faturamento, marque "Retirado" quando ele levar</span></div><div class="ac-f">${chips}</div></div>
-      <table class="ac-table">
-        <thead><tr><th>Pedido</th><th>Cliente</th><th>Vendedor</th><th>Cidade</th><th>Status</th><th>Doca</th><th>Volumes</th><th>Nota</th></tr></thead>
-        <tbody>${linhas || `<tr><td colspan="8" class="ac-empty">Nenhum pedido neste filtro</td></tr>`}</tbody>
-      </table>
-    </section>`;
-  c.aoMudar();
-}
+// v137: a tela de Retiradas passou a ser o Acompanhamento só dos aguardando (gestao-acompanhamento-real.js, retiradas: true)

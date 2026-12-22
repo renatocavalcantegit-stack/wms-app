@@ -1,4 +1,5 @@
-// O ACOMPANHAMENTO na Gestão de Expedição (v122). Só o coordenador de expedição (perfil coord).
+// O ACOMPANHAMENTO na Gestão de Expedição (v122). O coordenador de expedição (perfil coord) e o Gestor Logístico (glog).
+// v137: o usuário de retiradas (ret) também lê, mas só os pedidos aguardando (o cliente vem buscar).
 //
 //   GET  /api/acompanhamento                  — os pedidos da Expedição em andamento e os que saíram hoje, com a etapa
 //   POST /api/acompanhamento/:pedido/embarque — { data: "AAAA-MM-DD" | null }: a data de embarque que o coordenador
@@ -14,7 +15,12 @@ export function rotasDoAcompanhamento(app, { pool, exigirLogin, tempoReal }) {
     }],
   };
 
-  app.get("/api/acompanhamento", coord, async () => acompanhamento(pool));
+  const leitura = {
+    preHandler: [exigirLogin, async (request, reply) => {
+      if (!["coord", "glog", "ret"].includes(request.usuario.perfil)) return reply.code(403).send({ erro: "Seu perfil não vê o Acompanhamento." });
+    }],
+  };
+  app.get("/api/acompanhamento", leitura, async (request) => acompanhamento(pool, { soAguardando: request.usuario.perfil === "ret" }));
 
   app.post("/api/acompanhamento/:pedido/embarque", {
     ...coord,
