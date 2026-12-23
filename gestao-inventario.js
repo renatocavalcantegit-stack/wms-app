@@ -16,8 +16,10 @@ import {
 import {
   listarInventariosNoServidor, inventarioNoServidor, paresNoServidor, criarInventarioNoServidor,
   finalizarInventarioNoServidor, sincronizarInventarioNoServidor,
+  gravarInventarioNoSankhya, tentarInventarioDeNovoNoSankhya, cancelarInventarioNoSankhya,
 } from "./js/dados/inventario-servidor.js";
 import { ouvirMovimentacao } from "./js/dados/abastecimento.js";
+import { ROTULO_DO_TIPO, ROTULO_DA_SITUACAO as ROTULO_NO_SANKHYA, ROTULO_DO_ENVIO } from "./compartilhado/regras/inventario-sankhya.js";
 
 export const FILTROS_INVENTARIO = { sub: "abertos", invId: null, busca: "", endereco: "", rua: "", status: "", situacao: "", operador: "", ordem: "endereco" };
 
@@ -77,7 +79,7 @@ async function carregarDetalhe(id) {
 }
 // o painel com o que veio do servidor, no formato da demonstração (as mesmas regras e o mesmo desenho)
 function montarDoServidor(d) {
-  const inv = { ...d.inventario, ruas: [], itens: d.itens, rascunhos: {}, novosPadrao: [] };
+  const inv = { ...d.inventario, ruas: [], itens: d.itens, rascunhos: {}, novosPadrao: [], docsSankhya: d.sankhya || [] };
   const db = {
     enderecos: d.enderecos,
     produtos: d.itens.map((i) => ({ codigo: i.produto, descricao: i.descricao })),
@@ -146,6 +148,7 @@ function telaLista(db, f, abas) {
     <div class="ge-actions"><button class="btn primary" id="btNovoInv">Novo inventário</button></div>
   </div>
   ${abas}
+  ${avisoDoSankhya()}
   <div class="ge-card">
     <table class="ge-tab">
       <thead><tr><th class="r">Nº</th><th>Descrição</th><th>Tipo</th><th>Abrangência</th><th class="r">Concluído</th><th class="r">Endereços</th>
@@ -164,6 +167,67 @@ function telaLista(db, f, abas) {
     </table>
     ${rodape}
   </div>`;
+}
+
+// v145: a gravação do inventário no Sankhya (só com o servidor): o aviso, o interruptor e os recusados
+function avisoDoSankhya() {
+  const s = servidor?.lista?.sankhya;
+  if (!s) return "";
+  const quem = s.gravacaoPor ? ` <small class="ge-trf-sub">${s.gravacaoLigada ? "Ligada" : "Desligada"} por ${esc(s.gravacaoPor)} em ${hora(s.gravacaoEm)}.</small>` : "";
+  return `${s.gravacaoLigada
+    ? `<div class="ge-trf-aviso ge-trf-ligada"><span><b>Gravação no Sankhya ligada.</b> Cada inventário sincronizado deixa o Sankhya igual ao WMS nos produtos contados (empresa 1, local 1010000): entrada (TOP 1821) do que falta lá e saída (TOP 1811) do que sobra, contando o que está separado e ainda não faturado e a compra que ainda não foi transferida. Não lance à mão os ajustes desses inventários.${quem}</span>
+        <button class="btn ghost" id="btGravacaoInv" data-ligar="0">Desligar</button></div>`
+    : `<div class="ge-trf-aviso"><span><b>O inventário ainda não vai ao Sankhya.</b> A sincronização ajusta só o WMS: continue lançando os acertos no Sankhya como hoje (TOP 1811 e 1821).${quem}</span>
+        ${s.configurada ? `<button class="btn primary" id="btGravacaoInv" data-ligar="1">Ligar a gravação no Sankhya</button>` : ""}</div>`}
+  ${s.gravacaoLigada && !s.integracaoLigada ? `<p class="ge-msg">A integração com o Sankhya está desligada: nada é lançado até ela ser ligada (aba Integração).</p>` : ""}
+  ${s.recusados ? `<p class="ge-msg">${num(s.recusados)} documento(s) de inventário recusado(s) pelo Sankhya: abra o inventário no Histórico para ver a mensagem.</p>` : ""}`;
+}
+
+// v145: no painel do inventário sincronizado, o que aconteceu no Sankhya
+function quadroDoSankhya(inv) {
+  if (!servidor || inv.status !== "sincronizado" || !inv.sankhya) return "";
+  if (inv.sankhya === "desligada") return `<p class="ge-lote-info">Sankhya: ${ROTULO_DO_ENVIO[inv.sankhya]}.</p>`;
+  if (inv.sankhya === "a_conciliar") {
+    return `<p class="ge-lote-info">Sankhya: ${ROTULO_DO_ENVIO.a_conciliar}…${inv.conciliacaoErro ? ` <b>Última tentativa:</b> ${esc(inv.conciliacaoErro)}` : ""}</p>`;
+  }
+  return `${contaDoSankhya(inv)}${inv.sankhya === "enviado" ? documentosNoSankhya(inv) : ""}`;
+}
+
+// v145: a conta de cada produto (o Sankhya passa a ter o que o WMS tem): o que o WMS tinha, o que o Sankhya tinha e o ajuste
+function contaDoSankhya(inv) {
+  const linhas = inv.conciliacao || [];
+  const desc = new Map((inv.itens || []).map((i) => [String(i.produto), i.descricao]));
+  const sinal = (v) => (v > 0 ? `+${num(v)}` : num(v));
+  return `<div class="ge-card">
+    <p class="ge-lote-info"><b>${ROTULO_DO_ENVIO[inv.sankhya]}.</b> Conferido com o Sankhya em ${hora(inv.conciliadoEm)}.
+      Alvo = prateleira do WMS + separado e não faturado − calendário a separar − compra ainda não transferida.</p>
+    <table class="ge-tab ge-conc">
+    <thead><tr><th>Produto</th><th class="r">Prateleira WMS</th><th class="r">+ Separado não faturado</th><th class="r">− Calendário a separar</th>
+      <th class="r">− Compra não transferida</th><th class="r">= Alvo</th><th class="r">Sankhya estoque</th><th class="r">Sankhya reservado</th><th class="r">Ajuste</th></tr></thead>
+    <tbody>${linhas.map((l) => `<tr>
+      <td><b class="mono">${esc(l.produto)}</b><small class="ge-conc-desc">${esc(desc.get(String(l.produto)) || "")}</small>
+        ${(l.avisos || []).map((a) => `<small class="ge-trf-sub">Atenção: ${esc(a)}</small>`).join("")}</td>
+      <td class="r">${num(l.prateleira)}</td><td class="r">${num(l.separado)}</td><td class="r">${num(l.calendario)}</td>
+      <td class="r">${num(l.compra)}</td><td class="r"><b>${num(l.alvo)}</b></td>
+      <td class="r">${num(l.estoque)}</td><td class="r">${num(l.reservado)}</td>
+      <td class="r ${l.ajuste ? "ge-neg" : ""}"><b>${l.ajuste ? `${sinal(l.ajuste)} (${l.ajuste > 0 ? "1821" : "1811"})` : "—"}</b></td>
+    </tr>`).join("") || `<tr><td colspan="9" class="ge-vazio">Nenhum produto contado.</td></tr>`}</tbody></table></div>`;
+}
+
+// v145: os documentos lançados (no máximo uma 1811 e uma 1821)
+function documentosNoSankhya(inv) {
+  const cor = { a_lancar: "esp", lancada: "ok", recusada: "mal", cancelada: "" };
+  return `<div class="ge-card"><table class="ge-tab">
+    <thead><tr><th>Documento no Sankhya</th><th class="r">Produtos</th><th>Situação</th><th>Nº único</th><th></th></tr></thead>
+    <tbody>${inv.docsSankhya.map((d) => `<tr>
+      <td><b>${ROTULO_DO_TIPO[d.tipo]}</b></td>
+      <td class="r">${num(d.itens.length)}</td>
+      <td><span class="ge-trf-sit ${cor[d.situacao] || ""}">${ROTULO_NO_SANKHYA[d.situacao] || d.situacao}</span>
+        ${d.mensagem ? `<small class="ge-trf-sub">${esc(d.mensagem)}</small>` : ""}${d.avisos ? `<small class="ge-trf-sub">Conferência: ${esc(d.avisos)}</small>` : ""}
+        ${d.situacao === "cancelada" ? `<small class="ge-trf-sub">Cancelado por ${esc(d.canceladaPor || "")} em ${hora(d.canceladaEm)}</small>` : ""}</td>
+      <td class="mono">${d.nunota ?? "—"}</td>
+      <td>${d.situacao === "recusada" ? `<button class="ge-link" data-invsankdenovo="${d.id}">Tentar de novo</button><br><button class="ge-link" data-invsankcancelar="${d.id}">Cancelar</button>` : ""}</td>
+    </tr>`).join("")}</tbody></table></div>`;
 }
 
 // =====================================================================
@@ -189,7 +253,7 @@ function telaHistorico(db, f, abas) {
           <td class="ge-quando">${hora(inv.sincronizado)}<small>${esc(inv.sincronizadoPor || "")}</small></td>
           <td class="r">${num(inv.enderecos)} / ${num(inv.produtos)}</td>
           <td class="r">${num(k.divergencias)}</td><td class="r">${num(ajustes)}</td>
-          <td>${pilula("v", "Sincronizado")}</td></tr>`;
+          <td>${pilula("v", "Sincronizado")}${inv.sankhya && inv.sankhya !== "desligada" ? ` <small class="ge-trf-sub">${ROTULO_DO_ENVIO[inv.sankhya]}</small>` : ""}</td></tr>`;
       }).join("") || `<tr><td colspan="10" class="ge-vazio">Nenhum inventário sincronizado ainda.</td></tr>`}</tbody>
     </table>
     ${rodape}
@@ -243,6 +307,7 @@ function telaPainel(db, f, inv) {
   </div>
   ${inv.sincErro ? `<p class="ge-msg iv-erro">${esc(inv.sincErro)} O inventário continua pendente para nova tentativa.</p>` : ""}
   ${sinc ? `<p class="ge-lote-info ok">Inventário sincronizado: bloqueado e disponível só para consulta.${inv.novosPadrao.length ? ` ${inv.novosPadrao.length} endereço(s) passaram a ser padrão.` : ""}</p>` : ""}
+  ${quadroDoSankhya(inv)}
   <div class="gx-kpis ge-kpis iv-kpis">
     <span class="gx-kpi ge-kpi iv-pct">Concluído <b>${k.pct}%</b></span>
     ${kpi("Endereços", num(k.enderecos), {})}
@@ -397,6 +462,30 @@ export function cliqueInventario(t, db, f) {
     sairDoPainel(); if (servidor) servidor.chaveLista = "";
     Object.assign(f, structuredClone(FILTROS_INVENTARIO), { sub: f.sub }); tela.voltarPagina(); tela.render(); return true;
   }
+  if (servidor && t.id === "btGravacaoInv") {
+    const ligar = t.dataset.ligar === "1";
+    tela.abrirModal(ligar
+      ? `<h2>Ligar a gravação do inventário no Sankhya?</h2>
+        <p>A partir de agora, cada inventário sincronizado deixa o Sankhya igual ao WMS nos produtos contados: o WMS confere o estoque do Sankhya (local 1010000, empresas somadas, contando o que está separado e ainda não faturado e a compra ainda não transferida) e lança a diferença: entrada numa <b>TOP 1821</b> e saída numa <b>TOP 1811</b>, empresa 1, centro de resultado 102002, confirmadas. A conta de cada produto fica no inventário.</p>
+        <p class="ge-msg">Depois de ligar, não lance à mão os acertos desses inventários: o Sankhya seria ajustado duas vezes. Os inventários já sincronizados não são enviados.</p>
+        <div class="m-act"><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-confgravacaoinv="1">Ligar</button></div>`
+      : `<h2>Desligar a gravação do inventário no Sankhya?</h2>
+        <p>Os próximos inventários sincronizados ajustam só o WMS. O que já está na fila continua sendo lançado só se a gravação for ligada de novo.</p>
+        <div class="m-act"><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-confgravacaoinv="0">Desligar</button></div>`);
+    return true;
+  }
+  if (servidor && t.dataset.invsankdenovo) {
+    const id = servidor.detalhe?.inventario.id;
+    noServidor(tentarInventarioDeNovoNoSankhya(servidor.sess, +t.dataset.invsankdenovo), () => "Voltou para a fila: o WMS lança de novo em instantes", id);
+    return true;
+  }
+  if (servidor && t.dataset.invsankcancelar) {
+    tela.abrirModal(`<h2>Cancelar este documento no Sankhya?</h2>
+      <p>O WMS desiste de lançar este ajuste. Use quando já resolveu no Sankhya (lançou à mão ou não precisa).</p>
+      <p class="ge-msg">Se o documento ficou criado sem confirmar no Sankhya, exclua-o lá.</p>
+      <div class="m-act"><button class="btn ghost" data-fechar>Voltar</button><button class="btn primary" data-confinvsankcancelar="${t.dataset.invsankcancelar}">Cancelar o documento</button></div>`);
+    return true;
+  }
   if (t.id === "btNovoInv") {
     Object.assign(novo, { tipo: servidor ? "rotativo" : "completo", descricao: "", ruas: new Set(), marcados: new Set(), fRua: "", fTipo: "", fBusca: "", servidor: null });
     if (servidor) { modalNovo(null); buscarPares(); } else modalNovo(db);
@@ -425,6 +514,8 @@ export function cliqueInventario(t, db, f) {
         ? `<p>Ajusta <b>${num(plano.ajustes.length)}</b> saldo(s) pela última contagem, de uma só vez. Se algum falhar, nenhum é aplicado.</p>`
         : `<p>Tudo o que foi contado bate com o sistema: nenhum saldo vai mudar.</p>`}
       ${semContagem ? `<p class="ge-msg">${num(semContagem)} item(ns) sem contagem mantêm o saldo.</p>` : ""}
+      ${servidor?.lista?.sankhya?.gravacaoLigada && plano.ok
+        ? `<p>Depois, o WMS confere os produtos contados com o <b>Sankhya</b> e lança a diferença (entrada TOP 1821, saída TOP 1811), mesmo nos que bateram aqui: o Sankhya passa a ter o que o WMS tem.</p>` : ""}
       <p>Depois de sincronizado, o inventário fica bloqueado e só para consulta.</p>
       <div class="m-act"><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-confsincinv="${inv.id}">Sincronizar</button></div>`);
     return true;
@@ -433,6 +524,23 @@ export function cliqueInventario(t, db, f) {
 }
 
 export function cliqueModalInventario(t) {
+  if (servidor && t.dataset.confgravacaoinv) {
+    const ligar = t.dataset.confgravacaoinv === "1";
+    tela.fecharModal();
+    gravarInventarioNoSankhya(servidor.sess, ligar).then((r) => {
+      if (!r.ok) return tela.toast(r.erro);
+      servidor.chaveLista = ""; tela.render();
+      tela.toast(ligar ? "Gravação ligada: os próximos inventários vão ao Sankhya." : "Gravação desligada: o inventário ajusta só o WMS.");
+    });
+    return true;
+  }
+  if (servidor && t.dataset.confinvsankcancelar) {
+    const id = servidor.detalhe?.inventario.id;
+    tela.fecharModal();
+    noServidor(cancelarInventarioNoSankhya(servidor.sess, +t.dataset.confinvsankcancelar),
+      (r) => (r.nunota ? `Documento cancelado no WMS. Exclua o ${r.nunota} no Sankhya (ficou sem confirmar).` : "Documento cancelado no WMS."), id);
+    return true;
+  }
   if (servidor && t.dataset.conffinalizarinv) {
     const id = +t.dataset.conffinalizarinv;
     tela.fecharModal();

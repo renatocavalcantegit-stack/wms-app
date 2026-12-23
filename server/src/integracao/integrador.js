@@ -23,6 +23,8 @@ export function criarIntegrador({ pool, fonte, intervaloS = INTERVALO_PADRAO_S, 
       if (r.importados || r.atualizados || r.avisos || r.escritas || r.erros.length) integrador.tempoReal?.avisar("integracao", {});
       // v134: a situação de alguma linha da fila de transferências mudou (a tela Transferências recarrega)
       if (r.transferencias) integrador.tempoReal?.avisar("estoque", { transferencias: true });
+      // v145: um documento do inventário foi lançado ou recusado no Sankhya (a tela Inventário recarrega)
+      if (r.inventarios) integrador.tempoReal?.avisar("movimentacao", {});
       return ultimo;
     });
     fila = vez.catch((e) => log(`Integração: o ciclo falhou: ${e.message}`));

@@ -79,3 +79,19 @@ test("pedido que o Sankhya não devolveu: a linha sai com o que o WMS tem, sem v
   assert.deepEqual(r.semDados, ["PV-9"]);
   assert.equal(r.totais.total, 0);
 });
+
+// v145: a bonificação (brinde, calendário) não tem financeiro no Sankhya: não se cobra na entrega
+test("bonificação: sem cobrança, valor zero e fora do resumo", async () => {
+  const { montarRomaneioImpresso } = await import("../compartilhado/regras/romaneio-impresso.js");
+  const r = montarRomaneioImpresso({
+    romaneio: { numero: "R-0001" },
+    pedidos: [{ id: "PV-1", nunota: 1, documento: 11, nota: 501, volumes: 1 }, { id: "PV-2", nunota: 2, documento: 2, soPedido: true, volumes: 1 }],
+    sankhya: { pedidos: {}, documentos: { 11: { valor: 100, credito: 0, pagto: "Á VISTA DINHEIRO", subtipo: "1" }, 2: { valor: 900.95, credito: 0, pagto: "Á VISTA DINHEIRO", subtipo: "1", semCobranca: true } } },
+  });
+  assert.equal(r.linhas[1].forma, "Sem cobrança");
+  assert.equal(r.linhas[1].valor, 0);
+  assert.match(r.linhas[1].pagto, /Bonificação/);
+  assert.equal(r.totais.total, 100);
+  assert.deepEqual(r.resumo.naEntrega, [{ forma: "À vista (dinheiro)", valor: 100 }]);
+  assert.deepEqual(r.resumo.aPrazo, []);
+});

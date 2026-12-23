@@ -22,19 +22,20 @@ const CONFERIDO = "c.status IN ('conferido', 'divergente')";
 
 // ---------- leitura ----------
 // os pedidos do quadro: os conferidos ainda sem nota e os outros pedidos do grupo deles (acréscimo / original)
+// v145: o pedido que baixa no próprio pedido (o calendário) não passa pela faturista: não tem nota
 async function pedidosDoQuadro(conexao, { travar = false } = {}) {
   const linhas = (await conexao.query(
     `WITH conferidos AS (
        SELECT coalesce(p.acrescimo_de, p.id) AS grupo FROM pedidos p JOIN conferencias c ON c.pedido = p.id
-        WHERE p.setor = 'exp' AND p.pedido_pai IS NULL AND p.cancelado IS NULL AND p.nota_nunota IS NULL AND ${CONFERIDO})
-     SELECT p.id, p.nunota, p.cliente, p.cidade, p.rota, p.aguardando, p.chegada, p.prioridade, p.acrescimo_de AS "acrescimoDe",
+        WHERE p.setor = 'exp' AND p.pedido_pai IS NULL AND p.cancelado IS NULL AND p.nota_nunota IS NULL AND NOT p.baixa_no_pedido AND ${CONFERIDO})
+     SELECT p.id, p.nunota, p.cliente, p.cidade, p.rota, p.aguardando, p.chegada, p.prioridade, p.acrescimo_de AS "acrescimoDe", p.etiqueta,
             to_char(p.embarque_definido, 'YYYY-MM-DD') AS "embarqueDefinido", -- v122
             (${CONFERIDO}) IS TRUE AS conferido, c.status AS conferencia, coalesce(c.volumes, 0) AS volumes, c.fim AS "conferidoEm",
             coalesce(u.nome, c.conferente) AS "conferenteNome",
             p.fat_faturista AS faturista, p.fat_ordem AS ordem, p.fat_liberado_em AS "liberadoEm", l.nome AS "liberadoPor"
        FROM pedidos p LEFT JOIN conferencias c ON c.pedido = p.id
             LEFT JOIN usuarios u ON u.login = c.conferente LEFT JOIN usuarios l ON l.login = p.fat_liberado_por
-      WHERE p.setor = 'exp' AND p.pedido_pai IS NULL AND p.cancelado IS NULL AND p.nota_nunota IS NULL
+      WHERE p.setor = 'exp' AND p.pedido_pai IS NULL AND p.cancelado IS NULL AND p.nota_nunota IS NULL AND NOT p.baixa_no_pedido
         AND coalesce(p.acrescimo_de, p.id) IN (SELECT grupo FROM conferidos)
       ORDER BY c.fim NULLS LAST, p.id
       ${travar ? "FOR UPDATE OF p" : ""}`)).rows;

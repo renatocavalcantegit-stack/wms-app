@@ -19,6 +19,7 @@ import { planejarBaixa } from "../../../compartilhado/regras/baixa-separacao.js"
 import { lerQuantidade, arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
 import { produtoNosVolumes, tirarDoVolumeNoBanco } from "./baixa-separacao.js";
 import { verificarAutomatico } from "./abastecimento.js";
+import { documentosDoInventarioNoSankhya } from "./inventario-sankhya.js";
 
 export class ErroDoInventario extends Error {
   constructor(mensagem, status = 400) { super(mensagem); this.status = status; }
@@ -26,7 +27,8 @@ export class ErroDoInventario extends Error {
 
 // ---------- ler ----------
 const CAMPOS_INV = `id::int AS id, tipo, descricao, status, criado, criado_por AS "criadoPor", finalizado, finalizado_por AS "finalizadoPor",
-  sincronizado, sincronizado_por AS "sincronizadoPor", sinc_erro AS "sincErro"`;
+  sincronizado, sincronizado_por AS "sincronizadoPor", sinc_erro AS "sincErro", sankhya,
+  conciliado_em AS "conciliadoEm", conciliacao_erro AS "conciliacaoErro"`;
 
 // os itens dos inventários (com as contagens em ordem) e os endereços: o formato das regras
 async function itensDe(conexao, ids) {
@@ -78,13 +80,16 @@ export async function listarInventarios(pool, { sub = "abertos" }, pagina, porPa
 
 // Gestão, painel: o inventário inteiro (o rotativo é pequeno: os pares que o gestor escolheu)
 export async function detalheDoInventario(pool, id) {
-  const inv = (await pool.query(`SELECT ${CAMPOS_INV} FROM inventarios WHERE id = $1`, [Number(id) || 0])).rows[0];
+  // v145: só o painel leva a conta de cada produto com o Sankhya (a lista não precisa)
+  const inv = (await pool.query(`SELECT ${CAMPOS_INV}, conciliacao FROM inventarios WHERE id = $1`, [Number(id) || 0])).rows[0];
   if (!inv) return null;
   const ends = await enderecosDe(pool, [inv.id]);
   const itens = (await itensDe(pool, [inv.id])).map((i) => ({ ...i, saldo: saldoComparado(inv, i) }));
   return {
     inventario: { ...inv, enderecos: ends.map((e) => e.id), contados: Object.fromEntries(ends.filter((e) => e.contado).map((e) => [e.id, true])) },
     enderecos: ends.map(({ inventarioId, contado, ...e }) => e), itens,
+    // v145: os documentos do ajuste no Sankhya (1811 saída, 1821 entrada), quando a conta pediu ajuste
+    sankhya: await documentosDoInventarioNoSankhya(pool, inv.id),
   };
 }
 
@@ -165,7 +170,11 @@ export async function sincronizarInventario(conexao, id, usuario) {
       "UPDATE inventario_itens SET ajuste_antes = $4, ajuste_delta = $5, ajuste_depois = $6, ajuste_em = now() WHERE inventario_id = $1 AND endereco_id = $2 AND produto = $3",
       [inv.id, a.enderecoId, a.produto, a.antes, a.delta, a.depois]);
   }
-  await conexao.query("UPDATE inventarios SET status = 'sincronizado', sincronizado = now(), sincronizado_por = $2, sinc_erro = NULL WHERE id = $1", [inv.id, usuario]);
+  // v145: com a gravação ligada, o inventário fica "a conciliar": o ciclo da integração faz a conta de cada produto
+  // contado com o Sankhya (o Sankhya passa a ter o que o WMS tem) e lança a diferença (consultas/inventario-sankhya.js)
+  const ligada = (await conexao.query("SELECT (dados->>'gravarInventario') = 'true' AS ligada FROM integracao_estado WHERE id = 1")).rows[0]?.ligada === true;
+  await conexao.query("UPDATE inventarios SET status = 'sincronizado', sincronizado = now(), sincronizado_por = $2, sinc_erro = NULL, sankhya = $3 WHERE id = $1",
+    [inv.id, usuario, ligada ? "a_conciliar" : "desligada"]);
   // o picking que o ajuste deixou no mínimo ganha a tarefa de abastecimento
   for (const a of plano.ajustes) if (a.delta < 0) await verificarAutomatico(conexao, a.produto, a.enderecoId);
   return { ok: true, ajustes: plano.ajustes.length };

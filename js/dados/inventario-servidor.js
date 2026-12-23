@@ -113,3 +113,7 @@ export const criarInventarioNoServidor = (sessao, descricao, pares) =>
   chamar(sessao, "api/inventario", { metodo: "POST", corpo: { descricao, pares } });
 export const finalizarInventarioNoServidor = (sessao, id) => chamar(sessao, `api/inventario/${id}/finalizar`, { metodo: "POST", corpo: {} });
 export const sincronizarInventarioNoServidor = (sessao, id) => chamar(sessao, `api/inventario/${id}/sincronizar`, { metodo: "POST", corpo: {} });
+// v145: o inventário no Sankhya (TOP 1811 faltas, 1821 sobras) — o interruptor e os documentos recusados
+export const gravarInventarioNoSankhya = (sessao, ligada) => chamar(sessao, "api/inventario/gravacao", { metodo: "POST", corpo: { ligada } });
+export const tentarInventarioDeNovoNoSankhya = (sessao, id) => chamar(sessao, `api/inventario/sankhya/${id}/tentar-de-novo`, { metodo: "POST", corpo: {} });
+export const cancelarInventarioNoSankhya = (sessao, id) => chamar(sessao, `api/inventario/sankhya/${id}/cancelar`, { metodo: "POST", corpo: {} });

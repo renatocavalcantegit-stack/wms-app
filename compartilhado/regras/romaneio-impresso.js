@@ -12,8 +12,11 @@
 //   - na 1229 (financeiro no pedido) aparece só o número do pedido, sem a NF;
 //   - o resumo agrupa pela FORMA DE PAGAMENTO DO PEDIDO (o tipo de venda, a mesma que o motorista lê na linha), em
 //     "Receber na entrega" e "A prazo"; a soma dos dois é o total do romaneio.
+// v145 (23/12/2026): a bonificação (brinde, calendário) não tem financeiro no Sankhya (semCobranca): a linha diz
+// "Sem cobrança", o valor é zero e não entra no resumo (o brinde tem valor e "à vista" no Sankhya, mas não se cobra).
 
 export const NA_ENTREGA = ["À vista (dinheiro)", "PIX na entrega", "Na entrega", "Cartão", "Cheque"];
+export const SEM_COBRANCA = "Sem cobrança";
 
 // A forma de pagamento do pedido para o resumo. pagto = a descrição do tipo de venda (TGFTPV.DESCRTIPVENDA),
 // subtipo = TGFTPV.SUBTIPOVENDA (1 à vista, 2 e 3 a prazo, 4 cheque, 5 duplicata, 7 e 8 cartão).
@@ -49,6 +52,7 @@ export function montarRomaneioImpresso({ romaneio, pedidos = [], sankhya = {} })
     const d = p.documento != null ? doDocumento[p.documento] : null;
     if (!d || contado.has(p.documento)) return { valor: 0, credito: 0, conta: !!d };
     contado.add(p.documento);
+    if (d.semCobranca) return { valor: 0, credito: 0, conta: true };
     const credito = centavos(d.credito);
     return { valor: centavos(Number(d.valor) - credito), credito, conta: true };
   };
@@ -64,7 +68,7 @@ export function montarRomaneioImpresso({ romaneio, pedidos = [], sankhya = {} })
       ordem: 0, pedido: p.nunota ?? p.id, nf: p.soPedido ? null : p.nota ?? null, soPedido: !!p.soPedido,
       data: s.data || "", codParc: s.codParc ?? null, cliente: txt(s.nome || p.cliente), endereco: txt(s.endereco),
       bairro: txt(s.bairro), cidade: txt(s.cidade || p.cidade).toUpperCase(), vendedor: txt(s.vendedor).replace(/^<.*>$/, ""),
-      pagto: txt(d?.pagto), forma: d ? formaDoPedido(d.pagto, d.subtipo) : null,
+      pagto: d?.semCobranca ? "Bonificação: sem cobrança" : txt(d?.pagto), forma: d ? (d.semCobranca ? SEM_COBRANCA : formaDoPedido(d.pagto, d.subtipo)) : null,
       valor: d ? v.valor : null, credito: v.credito, volumes: Number(p.volumes || 0), acrescimos: [],
     };
     linhas.push(linha); porId.set(p.id, linha);
@@ -81,7 +85,7 @@ export function montarRomaneioImpresso({ romaneio, pedidos = [], sankhya = {} })
   linhas.forEach((l, i) => { l.ordem = i + 1; });
 
   const porForma = new Map();
-  for (const l of linhas) if (l.valor != null) porForma.set(l.forma, centavos((porForma.get(l.forma) || 0) + l.valor));
+  for (const l of linhas) if (l.valor != null && l.forma !== SEM_COBRANCA) porForma.set(l.forma, centavos((porForma.get(l.forma) || 0) + l.valor));
   const grupo = (naEntrega) => [...porForma].filter(([f]) => recebeNaEntrega(f) === naEntrega)
     .sort((a, b) => b[1] - a[1]).map(([forma, valor]) => ({ forma, valor }));
   const total = centavos(linhas.reduce((a, l) => a + (l.valor || 0), 0));

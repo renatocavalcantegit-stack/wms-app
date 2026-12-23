@@ -11,9 +11,22 @@
 //   - NOTA DE PRODUÇÃO: TOP 1901, assim que é gerada; só os itens com uso do produto V (a bicicleta pronta).
 //   - REMESSA DE PRODUÇÃO (Montagem): as notas 1224 de cada OP, juntadas pelo pedido 1231 de onde as OPs nasceram.
 //     O número que aparece é o da remessa 1231. Itens: as matérias-primas da 1224, menos o grupo KITS.
+//   - BONIFICAÇÃO (v145, decisão do user em 23/12/2026): os pedidos do grupo "Bonificação" também caem, com as mesmas
+//     condições do pedido de venda. Hoje: o brinde (1051, reserva e fatura pela nota 1151) e o calendário (1299, baixa o
+//     estoque no próprio pedido e nunca vira nota: conta como faturado assim que é conferido). As telas mostram a
+//     etiqueta (etiquetaDaTop) e o romaneio impresso não cobra (a nota não tem financeiro).
 // Ainda vão chegar particularidades e TOPs de saída (o user avisou): elas entram aqui e no SQL do integrador.
 
 export const GRUPO_KITS = 7000000;
+
+// v145: a etiqueta do pedido de bonificação, pelo nome da TOP no Sankhya ("BRINDE" → "Brinde"). O Sankhya escreve sem
+// acento; os nomes conhecidos ganham o acento.
+const COM_ACENTO = { calendario: "Calendário", bonificacao: "Bonificação" };
+export function etiquetaDaTop(descricao) {
+  const d = String(descricao ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  if (!d) return "Bonificação";
+  return d.split(" ").map((w) => COM_ACENTO[w] || (w.length > 2 || d.indexOf(w) === 0 ? w[0].toUpperCase() + w.slice(1) : w)).join(" ");
+}
 export const TOP_ACRESCIMO = 1314;
 export const TOP_ORCAMENTO_ACRESCIMO = 1303;
 export const TOPS_DE_COMPRA = [1301, 1246];

@@ -16,7 +16,7 @@ export async function acompanhamento(pool, { soAguardando = false } = {}) {
   const agora = (await pool.query("SELECT now() AS agora")).rows[0].agora;
   const linhas = (await pool.query(
     `SELECT p.id, p.nunota, p.cliente, p.cliente_codigo AS "clienteCodigo", p.cidade, p.bairro_cliente AS bairro,
-            p.endereco_cliente AS endereco, p.vendedor, p.rota, p.aguardando, p.chegada, p.prioridade, p.acrescimo_de AS "acrescimoDe",
+            p.endereco_cliente AS endereco, p.vendedor, p.rota, p.aguardando, p.chegada, p.prioridade, p.acrescimo_de AS "acrescimoDe", p.etiqueta,
             p.status, us.nome AS separador_nome, coalesce(ud.nome, p.designado_para) AS designado_nome, p.doca,
             (SELECT count(*)::int FROM itens_pedido i WHERE i.pedido_id = p.id) AS itens,
             (SELECT count(*)::int FROM itens_pedido i WHERE i.pedido_id = p.id AND i.status <> 'pendente') AS feitos,
@@ -61,7 +61,7 @@ export async function acompanhamento(pool, { soAguardando = false } = {}) {
     return {
       id: p.id, nunota: p.nunota, cliente: p.cliente, clienteCodigo: p.clienteCodigo, cidade: p.cidade, bairro: p.bairro,
       endereco: p.endereco, vendedor: p.vendedor, rota: p.rota, aguardando: !!p.aguardando, chegada: p.chegada,
-      prioridade: p.prioridade, acrescimoDe: p.acrescimoDe, acrescimoN: p.acrescimoDe ? acrescimos.get(p.id) ?? null : null,
+      prioridade: p.prioridade, etiqueta: p.etiqueta ?? null, acrescimoDe: p.acrescimoDe, acrescimoN: p.acrescimoDe ? acrescimos.get(p.id) ?? null : null,
       embarqueDefinido: p.embarqueDefinido, embarqueDefinidoPor: p.embarqueDefinidoPor,
       cancelado: p.cancelado ? { quando: p.cancelado.quando ?? null, motivo: p.cancelado.motivo ?? "", usuario: p.cancelado.usuario ?? null } : null,
       retiradoEm: p.retiradoEm, retiradoPor: p.retirado_por_nome, nota: p.nota, faturadoEm: p.faturado_em,

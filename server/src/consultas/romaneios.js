@@ -21,7 +21,7 @@ const CONFERIDO = "c.status IN ('conferido', 'divergente')";
 async function pedidosDosRomaneios(conexao, ids) {
   if (!ids.length) return new Map();
   const { rows } = await conexao.query(
-    `SELECT rp.romaneio_id, rp.pedido, rp.posicao, p.cliente, p.cidade, p.rota, p.nota_numero, p.acrescimo_de, p.doca, p.financeiro_no_pedido,
+    `SELECT rp.romaneio_id, rp.pedido, rp.posicao, p.cliente, p.cidade, p.rota, p.nota_numero, p.acrescimo_de, p.doca, p.financeiro_no_pedido, p.etiqueta,
             coalesce(c.volumes, 1) AS volumes, p.observacao_pedido, p.observacao_para, c.observacao AS obs_volumes,
             coalesce((SELECT array_agg(l.volume ORDER BY l.volume) FROM romaneio_leituras l
                        WHERE l.romaneio_id = rp.romaneio_id AND l.pedido = rp.pedido), '{}') AS lidos
@@ -35,7 +35,7 @@ async function pedidosDosRomaneios(conexao, ids) {
   for (const r of rows) {
     if (!por.has(r.romaneio_id)) por.set(r.romaneio_id, []);
     por.get(r.romaneio_id).push({
-      id: r.pedido, posicao: r.posicao, cliente: r.cliente, cidade: r.cidade, rota: r.rota, nota: r.nota_numero, soPedido: !!r.financeiro_no_pedido,
+      id: r.pedido, posicao: r.posicao, cliente: r.cliente, cidade: r.cidade, rota: r.rota, nota: r.nota_numero, soPedido: !!r.financeiro_no_pedido, etiqueta: r.etiqueta ?? null,
       acrescimoDe: r.acrescimo_de, acrescimoN: acrescimos.get(r.pedido) ?? null, doca: r.doca, volumes: r.volumes, lidos: r.lidos, obsPedido: r.observacao_pedido ?? null, obsPara: r.observacao_para ?? null, obs: r.obs_volumes ?? null,
     });
   }
@@ -77,7 +77,7 @@ export async function quadroDoEmbarque(pool) {
 export async function faturadosSemRomaneio(conexao) {
   return (await conexao.query(
     `SELECT p.id, p.cliente, p.cidade, p.rota, p.nota_numero AS nota, coalesce(p.financeiro_no_pedido, false) AS "soPedido",
-            p.acrescimo_de AS "acrescimoDe", coalesce(c.volumes, 1) AS volumes
+            p.acrescimo_de AS "acrescimoDe", p.etiqueta, coalesce(c.volumes, 1) AS volumes
        FROM pedidos p LEFT JOIN conferencias c ON c.pedido = p.id
       WHERE p.setor = 'exp' AND p.nota_nunota IS NOT NULL AND NOT p.aguardando AND p.cancelado IS NULL
         AND NOT EXISTS (SELECT 1 FROM romaneio_pedidos rp WHERE rp.pedido = p.id)
@@ -327,7 +327,7 @@ export function marcarRetirado(pool, { pedido, por }) {
 // pedidos conferidos que ainda não têm a nota de venda CONFIRMADA (o integrador procura no Sankhya; v118: em aberto não vale)
 export async function pedidosSemNota(pool, limite = 300) {
   return (await pool.query(
-    `SELECT p.id, p.nunota FROM pedidos p JOIN conferencias c ON c.pedido = p.id
+    `SELECT p.id, p.nunota, p.baixa_no_pedido AS "baixaNoPedido" FROM pedidos p JOIN conferencias c ON c.pedido = p.id
       WHERE p.setor = 'exp' AND p.nunota IS NOT NULL AND p.nota_nunota IS NULL AND p.cancelado IS NULL AND ${CONFERIDO}
       ORDER BY c.fim DESC LIMIT $1`, [limite])).rows;
 }

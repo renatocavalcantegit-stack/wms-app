@@ -140,7 +140,8 @@ export function desenhar() {
   const tr = ordenar(base.filter((l) => passaNoFiltro(l, estado.filtro, t)), t).map(({ p, sit }) => {
     const fora = foraPendente(p, sit, t), saiu = sit.grp === "fim" || sit.grp === "cancel";
     const e = embarqueDoPedido(p);
-    const acrescimo = p.acrescimoDe ? ` <span class="c-acrescimo">ACRÉSCIMO${p.acrescimoN ? ` ${p.acrescimoN}` : ""} de ${esc(nP(p.acrescimoDe))}</span>` : "";
+    const acrescimo = (p.etiqueta ? ` <span class="c-etiqueta-top">${esc(p.etiqueta.toUpperCase())}</span>` : "") // v145: bonificação
+      + (p.acrescimoDe ? ` <span class="c-acrescimo">ACRÉSCIMO${p.acrescimoN ? ` ${p.acrescimoN}` : ""} de ${esc(nP(p.acrescimoDe))}</span>` : "");
     const lugar = p.bairro || p.endereco || "";
     return `<tr class="ac-row ${fora ? "fora" : ""} ${saiu ? "fim" : ""}" data-id="${esc(p.id)}">
         <td><span class="ac-id">${esc(nP(p.id))}</span>${acrescimo}${mostraRota ? `<small>${p.aguardando ? agTag : rotaTag(p.rota)}</small>` : ""}</td>

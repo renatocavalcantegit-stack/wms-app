@@ -24,7 +24,7 @@ export const TABELAS_APAGADAS = [
   "romaneio_leituras", "romaneio_pedidos", "romaneios", // v105: o romaneio aponta para os pedidos
   "itens_origem", "observacao_ciencias", "conferencia_itens", "conferencias", "ocorrencias", "devolucao_itens", "devolucoes",
   "itens_pedido", "pedidos", "acoes_recebidas", "sessoes", "volumes_conteudo", "volumes_recebimento", "recebimentos",
-  "divergencias_saldo", "tarefas_origens", "inventario_contagens", "inventario_itens", "inventario_enderecos",
+  "divergencias_saldo", "tarefas_origens", "inventario_sankhya", "inventario_contagens", "inventario_itens", "inventario_enderecos",
   "volumes_entrada", "notas_entrada_itens", "notas_entrada", "cargas_entrada", "tarefas_abastecimento", "inventarios",
   "integracao_documentos", "integracao_escritas", "integracao_registros",
 ];

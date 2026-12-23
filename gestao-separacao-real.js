@@ -154,6 +154,8 @@ function card(u, { col, pos = "", primeiro = false }) {
     + (u.ehLote ? `<span class="c-lote">LOTE</span>` : "") + (p.pedido_pai ? `<span class="c-parte">PARTE ${p.parte_numero}/${p.partes_total}</span>` : "")
     + (MONT() && p.prioridade === "alta" ? `<span class="c-prio">PRIORIDADE</span>` : "") + (pos ? `<span class="c-pos">${pos}</span>` : "")
     // v95: o acréscimo mostra de qual pedido é; o pedido que mudou no Sankhya depois de começado ganha o alerta
+    // v145: a bonificação (brinde, calendário) mostra o tipo
+    + (!u.ehLote && p.etiqueta ? `<span class="c-etiqueta-top">${esc(p.etiqueta.toUpperCase())}</span>` : "")
     + (!u.ehLote && p.acrescimo_de ? `<span class="c-acrescimo">ACRÉSCIMO de ${esc(nP(p.acrescimo_de))}</span>` : "")
     + (u.pedidos.some((x) => x.tem_aviso_sankhya) ? `<span class="c-sankhya" title="Mudou no Sankhya depois de começado">MUDOU NO SANKHYA</span>` : "");
   const titulo = u.ehLote ? `${esc(u.id)} · ${u.pedidos.length} pedidos` : esc(p.pedido_pai ? `${nP(p.pedido_pai)} · ${p.parte_numero}/${p.partes_total}` : nP(p.id));

@@ -138,3 +138,11 @@ test("Ordem de carga: no documento que INCLUI o financeiro (o pedido só na 1229
   assert.equal(financeiroNoPedido(I, sem), true); // 1229 → 1230: no pedido
   assert.equal(financeiroNoPedido(P, sem), false); // nenhum: na nota, como antes
 });
+
+// v145: a etiqueta da bonificação pelo nome da TOP
+test("etiqueta da TOP de bonificação: o nome do Sankhya, com acento nos conhecidos", async () => {
+  const { etiquetaDaTop } = await import("../compartilhado/regras/integracao.js");
+  assert.equal(etiquetaDaTop("BRINDE"), "Brinde");
+  assert.equal(etiquetaDaTop("CALENDARIO"), "Calendário");
+  assert.equal(etiquetaDaTop("  "), "Bonificação");
+});

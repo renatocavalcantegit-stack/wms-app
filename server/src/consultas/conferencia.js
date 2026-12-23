@@ -56,6 +56,7 @@ async function montar(pool, conferencias) {
       observacao_pedido: base.observacao_pedido ?? null, observacao_para: base.observacao_para ?? null,
       ciencias: ciencias.get(c.pedido) || [],
       // v103: acréscimo → o original e qual acréscimo ele é (1º, 2º...), para a etiqueta e o embarque
+      etiqueta: base.etiqueta ?? null, // v145: bonificação ("Brinde", "Calendário")
       acrescimo_de: base.acrescimo_de ?? null, acrescimo_numero: base.acrescimo_de ? acrescimos.get(c.pedido) ?? null : null,
       separador_nome: [...new Set(prontas.map((p) => p.separador_nome).filter(Boolean))].join(" + ") || null,
       doca: partes.length ? null : base.doca ?? null,

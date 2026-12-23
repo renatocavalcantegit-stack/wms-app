@@ -163,6 +163,7 @@ function card(c, { col, pos = "", primeiro = false }) {
   const topo = `${marcavel ? `<span class="cb" data-gcsel="${esc(c.pedido)}" title="Selecionar">${marcado ? CHECK : ""}</span>` : ""}${destinoTag(c)}`
     + (c.partes?.length ? `<span class="c-parte" title="Pedido dividido na separação">${c.partes.length} PARTES</span>` : "")
     // v103: acréscimo mostra qual é e de qual pedido (a etiqueta sai com o número do original)
+    + (c.etiqueta ? `<span class="c-etiqueta-top">${esc(c.etiqueta.toUpperCase())}</span>` : "") // v145: bonificação
     + (c.acrescimo_de ? `<span class="c-acrescimo">ACRÉSCIMO${c.acrescimo_numero ? ` ${c.acrescimo_numero}` : ""} de ${esc(nP(c.acrescimo_de))}</span>` : "")
     + (MONT() && c.prioridade === "alta" ? `<span class="c-prio">PRIORIDADE</span>` : "") + (pos ? `<span class="c-pos">${pos}</span>` : "");
   const idade = col === "inbox" ? `<span class="c-age">${haQuanto(agora() - Date.parse(c.chegou_em))}</span>` : "";

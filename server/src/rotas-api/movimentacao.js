@@ -19,6 +19,10 @@
 //   POST   /api/inventario                             { descricao, pares: [{ enderecoId, produto }] }
 //   POST   /api/inventario/:id/finalizar
 //   POST   /api/inventario/:id/sincronizar
+//   v145 (o inventário no Sankhya; a lista GET /api/inventario traz "sankhya": a gravação e os recusados):
+//   POST   /api/inventario/gravacao                    { ligada } o interruptor da gravação no Sankhya
+//   POST   /api/inventario/sankhya/:id/tentar-de-novo  o documento recusado volta para a fila
+//   POST   /api/inventario/sankhya/:id/cancelar        o gestor desiste do documento recusado (resolveu no Sankhya)
 // Estoquista (coletor, só com Wi-Fi; o que ele FAZ vai pela fila, /api/sincronizar):
 //   GET    /api/abastecimento/coletor                  as tarefas pendentes
 //   POST   /api/abastecimento/solicitar                { produto, picking } "Solicitar abastecimento"
@@ -35,13 +39,15 @@ import {
   inventariarDivergencia, ErroDoInventario,
 } from "../consultas/inventario.js";
 import { POR_PAGINA } from "../consultas/notas-entrada.js";
+import { resumoDoInventarioNoSankhya, tentarInventarioDeNovo, cancelarInventarioNoSankhya } from "../consultas/inventario-sankhya.js";
+import { lerEstado, gravarInventarioNoSankhya } from "../integracao/importar.js";
 
 const texto = { type: "string", maxLength: 60 };
 const qtd = { anyOf: [{ type: "number" }, { type: "string", maxLength: 20 }] };
 const paginacao = { pagina: { type: "integer", minimum: 1, default: 1 }, porPagina: { type: "integer", enum: POR_PAGINA, default: 20 } };
 const comId = { type: "object", required: ["id"], properties: { id: { type: "integer", minimum: 1 } } };
 
-export function rotasDaMovimentacao(app, { pool, exigirLogin, tempoReal }) {
+export function rotasDaMovimentacao(app, { pool, exigirLogin, tempoReal, integrador = null }) {
   const soPerfil = (perfil, msg) => async (request, reply) => {
     if (request.usuario.perfil !== perfil) return reply.code(403).send({ erro: msg });
   };
@@ -140,7 +146,48 @@ export function rotasDaMovimentacao(app, { pool, exigirLogin, tempoReal }) {
   app.get("/api/inventario", {
     ...doGestor,
     schema: { querystring: { type: "object", properties: { sub: { type: "string", enum: ["abertos", "historico"], default: "abertos" }, ...paginacao } } },
-  }, (request) => listarInventarios(pool, { sub: request.query.sub }, request.query.pagina, request.query.porPagina));
+  }, async (request) => ({
+    ...(await listarInventarios(pool, { sub: request.query.sub }, request.query.pagina, request.query.porPagina)),
+    sankhya: await gravacaoDoInventario(),
+  }));
+
+  // ---------- v145: o inventário no Sankhya (TOP 1811 faltas, 1821 sobras) ----------
+  const podeGravar = () => !!integrador?.fonte?.lancarInventario;
+  async function gravacaoDoInventario() {
+    const estado = await lerEstado(pool);
+    return {
+      configurada: podeGravar(),
+      gravacaoLigada: podeGravar() && estado?.gravarInventario === true,
+      gravacaoPor: estado?.gravarInventarioPor ?? null,
+      gravacaoEm: estado?.gravarInventarioEm ?? null,
+      integracaoLigada: !!estado?.ligada,
+      ...(await resumoDoInventarioNoSankhya(pool)),
+    };
+  }
+  app.post("/api/inventario/gravacao", {
+    ...doGestor,
+    schema: { body: { type: "object", properties: { ligada: { type: "boolean" } }, required: ["ligada"] } },
+  }, async (request, reply) => {
+    const ligada = request.body.ligada;
+    if (ligada && !podeGravar()) return reply.code(409).send({ erro: "O Sankhya não está configurado neste servidor (credencial no .env)." });
+    if (ligada === (await gravacaoDoInventario()).gravacaoLigada) return { ok: true, gravacaoLigada: ligada };
+    await gravarInventarioNoSankhya(pool, request.usuario.login, ligada);
+    tempoReal.avisar("movimentacao", {});
+    tempoReal.avisar("integracao", {});
+    return { ok: true, gravacaoLigada: ligada };
+  });
+  app.post("/api/inventario/sankhya/:id/tentar-de-novo", { ...doGestor, schema: { params: comId } }, async (request, reply) => {
+    if (!(await gravacaoDoInventario()).gravacaoLigada) return reply.code(409).send({ erro: "A gravação do inventário no Sankhya está desligada." });
+    if (!(await tentarInventarioDeNovo(pool, request.params.id))) return reply.code(409).send({ erro: "Este documento não está recusado." });
+    tempoReal.avisar("movimentacao", {});
+    return { ok: true };
+  });
+  app.post("/api/inventario/sankhya/:id/cancelar", { ...doGestor, schema: { params: comId } }, async (request, reply) => {
+    const r = await cancelarInventarioNoSankhya(pool, request.usuario, request.params.id);
+    if (!r) return reply.code(409).send({ erro: "Este documento não está recusado." });
+    tempoReal.avisar("movimentacao", {});
+    return { ok: true, nunota: r.nunota };
+  });
   app.get("/api/inventario/pares", {
     ...doGestor,
     schema: { querystring: { type: "object", properties: {

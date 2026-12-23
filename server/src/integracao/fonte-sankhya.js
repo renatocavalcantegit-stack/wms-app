@@ -7,10 +7,11 @@
 //   TPRIPROC (OP → pedido 1231), TGFVAR (origem do acréscimo).
 import {
   TOP_ACRESCIMO, TOP_ORCAMENTO_ACRESCIMO, TOPS_DE_COMPRA, TOP_PRODUCAO, TOP_REMESSA_OP,
-  dataDoSankhya, dataHoraDoSankhya, financeiroNoPedido, dataHoraParaOSankhya,
+  dataDoSankhya, dataHoraDoSankhya, financeiroNoPedido, dataHoraParaOSankhya, etiquetaDaTop,
 } from "../../../compartilhado/regras/integracao.js";
-import { TOP_TRANSFERENCIA, LOCAL_DOCA, MARCA_DO_WMS } from "../../../compartilhado/regras/transferencia-sankhya.js";
+import { TOP_TRANSFERENCIA, LOCAL_DOCA, LOCAL_ESTOQUE, MARCA_DO_WMS } from "../../../compartilhado/regras/transferencia-sankhya.js";
 import { lancarParte } from "./lancador-transferencias.js";
+import { lancarDocumentoDoInventario } from "./lancador-inventario.js";
 
 const LIMITE = 200; // documentos por busca (o resto vem no próximo ciclo, segundos depois)
 
@@ -35,10 +36,12 @@ const GRUPO_FATURAMENTO = 5;
 // v121: o tipo de título do crédito do cliente já pago (CREDITO CLIENTE): sai do valor a receber na entrega
 const TITULO_CREDITO_CLIENTE = 7;
 const TOP_ATUAL = `TOP_ATUAL AS (
-  SELECT CODTIPOPER, GRUPO, ORCAMENTO, ATIVO, ROW_NUMBER() OVER (PARTITION BY CODTIPOPER ORDER BY DHALTER DESC) AS RN FROM TGFTOP)`;
-// pedido de venda que cai no WMS: grupo "Pedido de Venda", não orçamento, TOP ativa, CR começando com 1, liberado
+  SELECT CODTIPOPER, GRUPO, ORCAMENTO, ATIVO, ATUALEST, DESCROPER, ROW_NUMBER() OVER (PARTITION BY CODTIPOPER ORDER BY DHALTER DESC) AS RN FROM TGFTOP)`;
+// pedido de venda que cai no WMS: grupo "Pedido de Venda" ou (v145) "Bonificação", não orçamento, TOP ativa, CR começando
+// com 1, liberado
+const EH_BONIFICACAO = `UPPER(LTRIM(RTRIM(T.GRUPO))) LIKE 'BONIFICA%'`;
 const EH_PEDIDO = `C.TIPMOV = 'P' AND C.STATUSNOTA = 'L'
-  AND UPPER(LTRIM(RTRIM(T.GRUPO))) = 'PEDIDO DE VENDA' AND ISNULL(T.ORCAMENTO, 'N') <> 'S' AND T.ATIVO = 'S'
+  AND (UPPER(LTRIM(RTRIM(T.GRUPO))) = 'PEDIDO DE VENDA' OR ${EH_BONIFICACAO}) AND ISNULL(T.ORCAMENTO, 'N') <> 'S' AND T.ATIVO = 'S'
   AND CONVERT(varchar(20), C.CODCENCUS) LIKE '1%'`;
 
 export function criarFonteSankhya(cliente) {
@@ -54,6 +57,7 @@ export function criarFonteSankhya(cliente) {
     const linhas = await q(`WITH ${TOP_ATUAL}
       SELECT TOP ${LIMITE} C.NUNOTA, C.NUMNOTA, C.CODTIPOPER, C.DTMOV, C.DTNEG, C.DTALTER, C.CODPARC, P.NOMEPARC,
              C.AD_PEDAGUARDANDO, CONVERT(varchar(4000), C.OBSERVACAO) AS OBSERVACAO, V.APELIDO,
+             CASE WHEN ${EH_BONIFICACAO} THEN T.DESCROPER END AS BONIFICACAO, T.ATUALEST,
              COALESCE(C.AD_PEDIDOORIGINAL, (SELECT TOP 1 O.AD_PEDIDOORIGINAL FROM TGFVAR VA JOIN TGFCAB O ON O.NUNOTA = VA.NUNOTAORIG
                 WHERE VA.NUNOTA = C.NUNOTA AND O.CODTIPOPER = ${TOP_ORCAMENTO_ACRESCIMO} AND O.AD_PEDIDOORIGINAL IS NOT NULL)) AS ORIGINAL
         FROM TGFCAB C
@@ -66,6 +70,9 @@ export function criarFonteSankhya(cliente) {
       ...cabecalho(r), aguardando: texto(r.AD_PEDAGUARDANDO).toUpperCase() === "S", observacao: texto(r.OBSERVACAO),
       vendedor: texto(r.APELIDO), acrescimo: Number(r.CODTIPOPER) === TOP_ACRESCIMO,
       original: r.ORIGINAL == null ? null : Number(r.ORIGINAL),
+      // v145: o grupo Bonificação ganha a etiqueta (o nome da TOP: "Brinde", "Calendário"); a TOP que baixa o estoque
+      // no próprio pedido (ATUALEST B, ex.: o calendário 1299) nunca vira nota
+      etiqueta: r.BONIFICACAO == null ? null : etiquetaDaTop(r.BONIFICACAO), baixaNoPedido: texto(r.ATUALEST).toUpperCase() === "B",
     }));
   }
 
@@ -226,9 +233,29 @@ export function criarFonteSankhya(cliente) {
       return [...porPedido.values()];
     },
 
+    // v145: o lado do Sankhya da conta do inventário (só leitura). Para os produtos: o estoque e o reservado no local
+    // 1010000 (estoque próprio, empresas somadas) e, dos pedidos que o WMS já separou, quais itens ainda reservam lá
+    // (não faturados): pendentes = ["nunota:produto"].
+    async estoqueParaConciliar(produtos, nunotas = []) {
+      const estoque = {}, reservado = {}, pendentes = [];
+      for (let i = 0; i < produtos.length; i += 300) {
+        const parte = produtos.slice(i, i + 300);
+        const linhas = await q(`SELECT CODPROD, SUM(ESTOQUE) AS ESTOQUE, SUM(RESERVADO) AS RESERVADO FROM TGFEST
+            WHERE CODLOCAL = ${LOCAL_ESTOQUE} AND CODPARC = 0 AND TIPO = 'P' AND CODPROD IN (${lista(parte)}) GROUP BY CODPROD`);
+        for (const r of linhas) { estoque[String(r.CODPROD)] = Number(r.ESTOQUE || 0); reservado[String(r.CODPROD)] = Number(r.RESERVADO || 0); }
+      }
+      for (let i = 0; i < nunotas.length; i += 300) {
+        const linhas = await q(`SELECT DISTINCT NUNOTA, CODPROD FROM TGFITE
+            WHERE NUNOTA IN (${lista(nunotas.slice(i, i + 300))}) AND CODPROD IN (${lista(produtos)}) AND PENDENTE = 'S' AND RESERVA = 'S'`);
+        for (const r of linhas) pendentes.push(`${Number(r.NUNOTA)}:${String(r.CODPROD)}`);
+      }
+      return { estoque, reservado, pendentes };
+    },
+
     // v121: o ROMANEIO IMPRESSO (só leitura). pedidos = os NUNOTA dos pedidos (cliente, endereço, vendedor);
     // documentos = os NUNOTA do financeiro de cada um (a nota de venda; na 1229, o próprio pedido): valor, forma de
     // pagamento (tipo de venda da versão do documento) e o crédito do cliente já pago (título CREDITO CLIENTE, 7).
+    // v145: e se a TOP do documento gera financeiro (a bonificação não gera: semCobranca).
     async dadosDoRomaneio(pedidos, documentos) {
       const [cab, docs] = await Promise.all([
         pedidos.length ? q(`SELECT C.NUNOTA, CONVERT(varchar(10), C.DTNEG, 103) AS DTNEG, C.CODPARC, P.NOMEPARC,
@@ -239,6 +266,7 @@ export function criarFonteSankhya(cliente) {
             LEFT JOIN TGFVEN V ON V.CODVEND = C.CODVEND
            WHERE C.NUNOTA IN (${lista(pedidos)})`) : [],
         documentos.length ? q(`SELECT D.NUNOTA, D.VLRNOTA, TPV.DESCRTIPVENDA, TPV.SUBTIPOVENDA,
+            (SELECT TOP 1 F.ATUALFIN FROM TGFTOP F WHERE F.CODTIPOPER = D.CODTIPOPER ORDER BY F.DHALTER DESC) AS ATUALFIN,
             (SELECT SUM(F.VLRDESDOB) FROM TGFFIN F WHERE F.NUNOTA = D.NUNOTA AND F.RECDESP = 1 AND F.CODTIPTIT = ${TITULO_CREDITO_CLIENTE}) AS CREDITO
             FROM TGFCAB D LEFT JOIN TGFTPV TPV ON TPV.CODTIPVENDA = D.CODTIPVENDA AND TPV.DHALTER = D.DHTIPVENDA
            WHERE D.NUNOTA IN (${lista(documentos)})`) : [],
@@ -250,6 +278,8 @@ export function criarFonteSankhya(cliente) {
         }])),
         documentos: Object.fromEntries(docs.map((r) => [Number(r.NUNOTA), {
           valor: Number(r.VLRNOTA || 0), credito: Number(r.CREDITO || 0), pagto: texto(r.DESCRTIPVENDA), subtipo: texto(r.SUBTIPOVENDA),
+          // v145: a TOP do documento não gera financeiro (bonificação: brinde 1151, calendário 1299): nada a cobrar
+          semCobranca: Number(r.ATUALFIN) === 0,
         }])),
       };
     },
@@ -335,6 +365,12 @@ export function criarFonteSankhya(cliente) {
     // Nunca lança erro: devolve { resultado: lancada|recusada|falhou, ... } (ver lancador-transferencias.js).
     lancarTransferencia(parte, { log } = {}) {
       return lancarParte(cliente, parte, { data: dataHoraParaOSankhya(new Date()).slice(0, 10), log });
+    },
+
+    // v145: lança UM documento do ajuste do inventário (TOP 1811 faltas ou 1821 sobras, empresa 1, local 1010000)
+    // e confirma. Nunca lança erro: devolve { resultado: lancada|recusada|falhou, ... } (ver lancador-inventario.js).
+    lancarInventario(doc, { log } = {}) {
+      return lancarDocumentoDoInventario(cliente, doc, { data: dataHoraParaOSankhya(new Date()).slice(0, 10), log });
     },
 
     // Cria a Ordem de carga do Atacado (CODEMP 1), do jeito que as ordens lançadas à mão estão hoje: Tipo de carga R,

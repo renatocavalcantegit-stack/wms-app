@@ -24,6 +24,7 @@ import { acertarAcrescimos, acertarFilas } from "../consultas/faturamento.js";
 import { observacaoComBloco } from "../../../compartilhado/regras/integracao.js";
 import { enderecarItensSemPicking } from "../consultas/sem-picking.js";
 import { conferirTransferencias, lancarTransferencias } from "../consultas/transferencias-sankhya.js";
+import { conciliarInventarios, lancarInventarios } from "../consultas/inventario-sankhya.js";
 
 const ESCRITAS_POR_CICLO = 20;
 // v122: texto do Sankhya sem espaços sobrando; vazio vira null
@@ -83,6 +84,18 @@ export async function gravarTransferenciasNoSankhya(pool, login, ligada) {
   return lerEstado(pool);
 }
 
+// v145: o interruptor da gravação do inventário no Sankhya (aba Inventário, gestor de estoque). Ligada, a sincronização
+// põe os ajustes na fila (TOP 1811 faltas, 1821 sobras) e o ciclo lança; desligada, o Sankhya continua sendo ajustado à mão.
+export async function gravarInventarioNoSankhya(pool, login, ligada) {
+  await emTransacao(pool, async (c) => {
+    await gravarEstado(c, { gravarInventario: !!ligada, gravarInventarioPor: login, gravarInventarioEm: new Date().toISOString() });
+    await registrar(c, ligada ? "ligada" : "desligada", ligada
+      ? `Gravação do inventário no Sankhya ligada por ${login}: cada inventário sincronizado lança os ajustes (TOP 1811 faltas, 1821 sobras).`
+      : `Gravação do inventário no Sankhya desligada por ${login}: os ajustes do inventário ficam só no WMS.`);
+  });
+  return lerEstado(pool);
+}
+
 // ---------- o ciclo ----------
 // Devolve { ligada, importados, atualizados, avisos, escritas, erros: [...] }
 export async function ciclo(pool, fonte) {
@@ -120,6 +133,20 @@ export async function ciclo(pool, fonte) {
       const mexeu = r.criadas + r.lancadas + r.recusadas;
       if (mexeu) resumo.transferencias = (resumo.transferencias || 0) + mexeu;
       if (r.recusadas) resumo.erros.push(`lançar transferências: ${r.recusadas} recusada(s) pelo Sankhya (ver a aba Transferências)`);
+    });
+  }
+  // v145: o inventário no Sankhya (só com a gravação ligada). Depois do faturamento e das transferências, para a conta
+  // usar o que o WMS acabou de saber: concilia os inventários sincronizados e lança os documentos da fila.
+  if (fonte.lancarInventario && fonte.estoqueParaConciliar && estado.gravarInventario === true) {
+    await parte("conciliar inventários", async () => {
+      const r = await conciliarInventarios(pool, fonte);
+      if (r.conciliados + r.semAjuste) resumo.inventarios = r.conciliados + r.semAjuste;
+      if (r.falharam) resumo.erros.push(`conciliar inventários: ${r.falharam} não conferido(s) com o Sankhya (tenta de novo)`);
+    });
+    await parte("lançar inventários", async () => {
+      const r = await lancarInventarios(pool, fonte);
+      if (r.lancados + r.recusados) resumo.inventarios = (resumo.inventarios || 0) + r.lancados + r.recusados;
+      if (r.recusados) resumo.erros.push(`lançar inventários: ${r.recusados} recusado(s) pelo Sankhya (ver a aba Inventário)`);
     });
   }
   // por último: a marca de importado do que acabou de entrar sai no mesmo ciclo
@@ -202,10 +229,14 @@ export async function atualizarRotas(pool, fonte, { forcar = false } = {}) {
 
 // ---------- 7) v105: faturamento e Ordem de carga ----------
 // o pedido conferido que ganhou nota de venda no Sankhya passa a poder entrar num romaneio
+// v145: o pedido que baixa o estoque no próprio pedido (o calendário 1299) nunca vira nota: conferido, o documento dele
+// é o próprio pedido (como o financeiro no pedido da 1229) e ele já pode entrar num romaneio.
 async function trazerFaturamentos(pool, fonte, resumo) {
   const semNota = await pedidosSemNota(pool);
   if (!semNota.length) return;
-  const notas = await fonte.faturamentos(semNota.map((p) => p.nunota));
+  const proprios = semNota.filter((p) => p.baixaNoPedido).map((p) => ({ pedidoNunota: p.nunota, nunota: p.nunota, numero: null, financeiroNoPedido: true }));
+  const comNota = semNota.filter((p) => !p.baixaNoPedido);
+  const notas = [...proprios, ...(comNota.length ? await fonte.faturamentos(comNota.map((p) => p.nunota)) : [])];
   const n = await gravarNotas(pool, notas);
   if (n) await acertarFilas(pool); // v110: quem faturou sai da fila da faturista; os de trás sobem (ORDEMFAT)
   if (n) { resumo.atualizados += n; await registrar(pool, "atualizado", `${n} pedido(s) faturado(s) no Sankhya: já podem entrar num romaneio.`); }
@@ -357,19 +388,21 @@ async function trazerPedidos(pool, fonte, marco, resumo) {
       const rota = p.aguardando ? null : rotaDoCliente(cli, await listarRotas(c)); // v111: pelo código da rota do Sankhya
       await c.query(
         `INSERT INTO pedidos (id, setor, cliente, cidade, prioridade, chegada, status, rota, aguardando, observacao_pedido,
-                              nunota, top, dtmov, dtneg, cliente_codigo, endereco_cliente, vendedor, rota_sankhya, acrescimo_de, importado_em, bairro_cliente)
-         VALUES ($1, 'exp', $2, $3, 'normal', now(), 'pendente', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), $16)`,
+                              nunota, top, dtmov, dtneg, cliente_codigo, endereco_cliente, vendedor, rota_sankhya, acrescimo_de, importado_em, bairro_cliente,
+                              etiqueta, baixa_no_pedido)
+         VALUES ($1, 'exp', $2, $3, 'normal', now(), 'pendente', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), $16, $17, $18)`,
         [id, cli.nome || p.parceiroNome || `Parceiro ${p.parceiro}`, cidadeDoCliente(cli.cidade, cli.uf),
           rota, !!p.aguardando, p.observacao || null,
           p.nunota, p.top, p.dtmov, p.dtneg, p.parceiro, enderecoDoCliente(cli), p.vendedor || null, cli.rota || null,
-          p.acrescimo && p.original ? idDoPedido(p.original) : null, limpoOuNulo(cli.bairro)], // v122: o bairro à parte
+          p.acrescimo && p.original ? idDoPedido(p.original) : null, limpoOuNulo(cli.bairro), // v122: o bairro à parte
+          p.etiqueta || null, !!p.baixaNoPedido], // v145: bonificação (brinde, calendário)
       );
       await gravarItens(c, id, await montarItens(c, suas));
       await c.query("INSERT INTO integracao_documentos (nunota, tipo, wms_id, dtalter, assinatura) VALUES ($1, $2, $3, $4, $5)",
         [p.nunota, tipo, id, p.dtalter, assinaturaDosItens(suas)]);
       await pedirEscrita(c, p.nunota, marcaDeImportado("AGSEP"));
       if (p.acrescimo && p.original) await acertarAcrescimos(c, id); // v110: o original conferido passa a esperar (AGACRESC)
-      await registrar(c, "importado", `${p.acrescimo ? "Acréscimo" : "Pedido"} ${id} · ${cli.nome || p.parceiroNome} · ${suas.length} linha(s)${p.acrescimo ? ` · original ${p.original ? idDoPedido(p.original) : "não informado"}` : ""}.`, { documento: id, nunota: p.nunota });
+      await registrar(c, "importado", `${p.acrescimo ? "Acréscimo" : "Pedido"} ${id}${p.etiqueta ? ` (${p.etiqueta})` : ""} · ${cli.nome || p.parceiroNome} · ${suas.length} linha(s)${p.acrescimo ? ` · original ${p.original ? idDoPedido(p.original) : "não informado"}` : ""}.`, { documento: id, nunota: p.nunota });
       resumo.importados++;
     });
   }

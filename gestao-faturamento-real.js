@@ -116,7 +116,8 @@ function card(g, { col, pos = "" }) {
   const cls = ["card", "cc", marcado && "sel", !g.pronto && "gf-espera"].filter(Boolean).join(" ");
   const esquerda = caixa ? (g.pronto ? `<span class="cb" data-gfsel="${esc(g.id)}" title="Selecionar">${marcado ? CHECK : ""}</span>` : "") : esc(pos);
   const acrescimos = g.pedidos.length - 1;
-  const tags = (p.acrescimoDe ? `<span class="c-acrescimo">ACRÉSCIMO de ${esc(nP(p.acrescimoDe))}</span>` : "")
+  const tags = (p.etiqueta ? `<span class="c-etiqueta-top">${esc(p.etiqueta.toUpperCase())}</span>` : "") // v145: bonificação
+    + (p.acrescimoDe ? `<span class="c-acrescimo">ACRÉSCIMO de ${esc(nP(p.acrescimoDe))}</span>` : "")
     + (acrescimos ? `<span class="c-acrescimo">+${acrescimos} ACRÉSC.</span>` : "");
   return `<article class="${cls}" draggable="${g.pronto}" data-id="${esc(g.id)}" style="--rc:${corDe(p) || "var(--red-brand)"}">
     <span class="cc-pos">${esquerda}</span>

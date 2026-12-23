@@ -1060,6 +1060,49 @@ produção por um interruptor.
   Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
   (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
 
+## Inventário no Sankhya (v145)
+
+O inventário rotativo trabalha com **quanto ficou** (decisão do user em 23/12/2026): o Sankhya passa a ter o que o WMS
+tem nos produtos contados. Ex.: o WMS ficou com 10 e o Sankhya tem 2 → entrada de 8 (não uma baixa de 10).
+
+- **Interruptor:** `integracao_estado.dados.gravarInventario`, vem **desligado**; o gestor de estoque liga na aba
+  Inventário (`POST /api/inventario/gravacao`, fica no histórico da Integração). Desligado, a sincronização ajusta só o WMS
+  (`inventarios.sankhya = 'desligada'`).
+- **Sincronizar** (ligado): `inventarios.sankhya = 'a_conciliar'`. Nada vai ao Sankhya na transação da sincronização.
+- **Conciliar** (ciclo, `consultas/inventario-sankhya.js` → `conciliarInventarios`): para cada produto contado,
+  `alvo = prateleira + separado − calendário − compra` e `ajuste = alvo − estoque do Sankhya`. Regra pura:
+  `conciliarInventario` em `compartilhado/regras/inventario-sankhya.js`.
+
+  | Parte | De onde vem |
+  |---|---|
+  | prateleira | `saldos` do produto em todos os endereços do WMS |
+  | separado | `movimentos` de separação de pedidos sem nota no WMS (menos a devolução do mesmo pedido), só os itens que ainda reservam no Sankhya (`TGFITE PENDENTE = 'S' e RESERVA = 'S'`) |
+  | calendário | itens pendentes de pedidos que baixam no próprio pedido (`pedidos.baixa_no_pedido`, a TOP 1299) |
+  | compra | recebimentos de compra ainda na doca do WMS + a fila de transferência 1950 ainda não transferida |
+  | estoque, reservado | `TGFEST` do local 1010000, estoque próprio, **empresas somadas** (`fonte.estoqueParaConciliar`) |
+
+  A conta fica em `inventarios.conciliacao` (jsonb) com `conciliado_em`. Tudo zero → `sem_ajuste`. Sankhya fora do ar →
+  continua `a_conciliar`, com a mensagem em `conciliacao_erro`, e o próximo ciclo tenta de novo.
+- **Lançar** (`lancarInventarios` → `src/integracao/lancador-inventario.js`): no máximo uma **TOP 1811** (o que o
+  Sankhya tem a mais, saída) e uma **TOP 1821** (o que tem a menos, entrada) por inventário (`inventario_sankhya`),
+  empresa 1, local 1010000, parceiro 0, natureza 0, centro de resultado 102002, confirmadas. O preço é o custo (o
+  Sankhya põe; conferido no sandbox). A marca `WMS inventario <id> <saida|entrada> -` na observação: procura antes de
+  criar, nunca duplica. Recusa → o gestor tenta de novo ou cancela no painel do inventário.
+- **Migração 041.** No PC do servidor: `npm run migrar` antes de reiniciar.
+
+## Bonificação: brinde e calendário (v145)
+
+- **Entram no WMS** os pedidos do grupo **Bonificação** do Sankhya, com as mesmas condições do pedido de venda
+  (`EH_PEDIDO` em `fonte-sankhya.js`). Hoje: brinde **1051** (reserva e fatura pela nota 1151) e calendário **1299**
+  (baixa o estoque no próprio pedido, `ATUALEST = 'B'`, nunca vira nota).
+- `pedidos.etiqueta` (o nome da TOP: "Brinde", "Calendário"): aparece nos cards da Separação, Conferência, Faturamento,
+  Acompanhamento e Embarque.
+- `pedidos.baixa_no_pedido`: o calendário não passa pela faturista. Conferido, o ciclo marca como faturado com o próprio
+  pedido como documento (`financeiro_no_pedido`, como a 1229) e ele já pode entrar no romaneio.
+- **Romaneio impresso:** a TOP do documento sem financeiro (`ATUALFIN = 0`) sai como **Sem cobrança**, valor zero e
+  fora do resumo (o brinde tem valor e "à vista" no Sankhya, mas não se cobra).
+- **Migração 042.** No PC do servidor: `npm run migrar` antes de reiniciar.
+
 ## Relatórios do Gestor Logístico (v123)
 
 Aprovado em 17/12/2026. Perfil `glog` (Gestor Logístico): só vê. Tela `painel.html` / `painel.js`; tabelas e contas em

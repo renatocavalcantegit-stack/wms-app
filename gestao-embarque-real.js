@@ -254,7 +254,7 @@ function abrirRomaneio(editar = null) {
   const lista = () => {
     $m("#romLista").innerHTML = ids.length ? ids.map((id, i) => {
       const p = doId(id), outra = rota && p.rota !== rota;
-      return `<div class="rom-linha" draggable="true" data-i="${i}"><b>${i + 1}º</b><span>${nP(id)} <small>${esc(p.cliente)}</small>${outra ? ` <em class="rom-outra">${esc(nomeDaRota(p.rota))}</em>` : ""}</span>
+      return `<div class="rom-linha" draggable="true" data-i="${i}"><b>${i + 1}º</b><span>${nP(id)} <small>${esc(p.cliente)}</small>${p.etiqueta ? ` <span class="c-etiqueta-top">${esc(p.etiqueta.toUpperCase())}</span>` : ""}${outra ? ` <em class="rom-outra">${esc(nomeDaRota(p.rota))}</em>` : ""}</span>
           <span class="rom-nf">${textoDaNota(p)}</span><span class="rom-vol">${p.volumes} vol.</span>${noVeiculo(id) ? `<span class="rom-x" style="font-size:14px;cursor:default" title="Já tem volume no veículo: não sai">🔒</span>` : `<button type="button" class="rom-x" data-tirar="${i}" aria-label="Tirar ${nP(id)}">×</button>`}</div>`;
     }).join("") : `<p class="rom-vazio">Nenhum pedido ainda</p>`;
   };
