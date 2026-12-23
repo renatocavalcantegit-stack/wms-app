@@ -5,7 +5,8 @@
 //
 // As quatro ações, uma para cada coisa que o separador faz no coletor:
 //   separacao.iniciar  { pedido, lote?, posicao? }                       abriu o pedido (sozinho ou num lote)
-//   separacao.item     { pedido, sequencia, qtdSeparada, status, motivo? } confirmou um item (ok) ou registrou falta
+//   separacao.item     { pedido, sequencia, qtdSeparada, status, motivo? } confirmou um item (ok) ou registrou falta;
+//                      v146: status "aguardando" = achou menos e o resto vem do abastecimento (o item segue pendente)
 //   separacao.concluir { pedido, doca }                                   leu o QR da doca de expedição
 //   separacao.reabrir  { pedido }                                         não existe mais (v91): sempre recusada
 //   separacao.ocorrencia { pedido }                                       confirmou o pedido do gestor (corte/devolução, v75)
@@ -25,6 +26,7 @@
 // Por que gravar o VALOR e não somar? Se o coletor reenviar a mesma ação, o resultado é o mesmo.
 import { lerQuantidade, quantidadeValida, formatarQtd, arredondarQtd } from "./quantidade.js";
 import { confirmarDevolucaoDaLinha } from "./ocorrencias.js";
+import { LIBERADO, AGUARDANDO, MOTIVO_SEM_ABASTECIMENTO, MSG_AINDA_AGUARDANDO } from "./abastecimento-do-pedido.js";
 
 export const TIPOS_DA_SEPARACAO = ["separacao.iniciar", "separacao.item", "separacao.concluir", "separacao.reabrir", "separacao.ocorrencia", "separacao.entregar"];
 
@@ -117,7 +119,16 @@ export function avaliarAcaoDaSeparacao(acao, pedido, itens) {
       if (!motivo) return recusada("INFORME O MOTIVO DA FALTA.");
       return aplicada({}, [{ sequencia: item.sequencia, qtdSeparada: qtd, status: "falta", motivo }]);
     }
-    return recusada("STATUS DO ITEM TEM QUE SER ok OU falta.");
+    // v146: achou menos e o resto vem do abastecimento: o item segue pendente com o que já está na caixa e o servidor
+    // cria a tarefa (abastecer). Se a tarefa já tinha terminado (coletor sem rede), a falta é de verdade.
+    if (dados.status === "aguardando") {
+      if (qtd >= item.qtd) return recusada("AGUARDANDO ABASTECIMENTO TEM QUE SER MENOR QUE A QUANTIDADE DO PEDIDO.");
+      if (item.abastecimento === LIBERADO) {
+        return aplicada({}, [{ sequencia: item.sequencia, qtdSeparada: qtd, status: "falta", motivo: MOTIVO_SEM_ABASTECIMENTO }]);
+      }
+      return { ...aplicada({}, [{ sequencia: item.sequencia, qtdSeparada: qtd, status: "pendente", motivo: "" }]), abastecer: [item.sequencia] };
+    }
+    return recusada("STATUS DO ITEM TEM QUE SER ok, falta OU aguardando.");
   }
 
   if (tipo === "separacao.concluir") {
@@ -127,6 +138,7 @@ export function avaliarAcaoDaSeparacao(acao, pedido, itens) {
     if (pedido.status !== "andamento") return recusada("PEDIDO NÃO ESTÁ EM SEPARAÇÃO.");
     const doca = String(dados.doca ?? "").trim();
     if (!doca) return recusada("INFORME A DOCA DE EXPEDIÇÃO.");
+    if (itens.some((i) => i.status === "pendente" && i.abastecimento === AGUARDANDO)) return recusada(MSG_AINDA_AGUARDANDO);
     if (itens.some((i) => i.status === "pendente")) return recusada("AINDA HÁ ITEM PENDENTE NO PEDIDO.");
     return aplicada({ status: "concluido", fim: feitaEm, doca });
   }

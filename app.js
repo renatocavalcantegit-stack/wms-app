@@ -36,7 +36,12 @@ import { Embarque } from "./embarque.js";
 import { lerCodigoDoEndereco, acharEndereco, compararEnderecos, enderecoConfere } from "./compartilhado/regras/enderecos.js";
 import {
   validarDocaExpedicao, validarLote, posicoesDoLote, montarParadas, paradaConcluida, caixaDaVez, outrasCaixasPendentes, MAX_PEDIDOS_LOTE,
+  paradaAguardando,
 } from "./compartilhado/regras/separacao.js";
+// v146: abastecimento pelo pedido (o item que o picking não cobre espera a tarefa urgente; pula, mas não finaliza)
+import {
+  aguardandoAbastecimento, podeAguardar, jaSeparado, aSeparar, separavel, soAguardando, itensAguardando, MSG_AGUARDANDO, AGUARDANDO, LIBERADO,
+} from "./compartilhado/regras/abastecimento-do-pedido.js";
 import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } from "./compartilhado/regras/quantidade.js";
 
 (() => {
@@ -79,7 +84,8 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   const ordemDo = (id, congelar = true) => ordemCongelada(id, ordemAgora(), congelar);
   // os índices dos itens do pedido na ordem de visita (os itens não mudam de lugar)
   const rotaDo = (o, congelar = true) => rotaDosItens(o.itens, ordemDo(o.id, congelar));
-  const primeiroPendente = (o) => rotaDo(o).find((k) => o.itens[k].status === "pendente") ?? 0;
+  // v146: o primeiro que dá para separar agora (o que espera o abastecimento fica para depois)
+  const primeiroPendente = (o) => rotaDo(o).find((k) => separavel(o.itens[k])) ?? rotaDo(o).find((k) => o.itens[k].status === "pendente") ?? 0;
   const pedido = (id) => orders.find((x) => x.id === id);
   const pedidosDoLote = (l) => l.pedidos.map(pedido).filter(Boolean);
   const loteAtivo = (l) => l.status !== "concluido";
@@ -402,6 +408,13 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
           });
           l.ocorrenciaPendente = true; mudou = true;
         }
+        // v146: o abastecimento terminou (item liberado) ou o servidor transformou a espera em falta
+        s.itens.forEach((si, n) => {
+          const li = l.itens[n];
+          if (!li || li.sku !== si.sku || li.status !== "pendente") return;
+          if (si.status === "falta") { Object.assign(li, { status: "falta", sep: si.sep, motivo: si.motivo, abast: si.abast }); mudou = true; return; }
+          if (si.status === "pendente" && si.abast !== li.abast) { Object.assign(li, { abast: si.abast, sep: si.sep }); mudou = true; }
+        });
       }
       if (mudou) { save(); recarregarPorOutraTela(); }
     } finally { baixando = false; }
@@ -525,17 +538,20 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       : o.cancelado ? `<span class="tag alta">Cancelado</span>`
       : outro ? `<span class="tag andamento">Com ${esc(String(o.operador).split(" ")[0])}</span>`
       : o.status === "concluido" ? `<span class="tag concluido">Concluído</span>`
+      : o.status === "andamento" && soAguardando(o.itens) ? `<span class="tag sp-abast">Aguardando abastecimento</span>`
       : o.status === "andamento" ? `<span class="tag andamento">Em separação</span>`
       : ehAguardando(o) ? `<span class="tag alta">Aguardando</span>`
       : prioridade(o) ? `<span class="tag alta">Prioridade</span>` : `<span class="tag">Pendente</span>`;
     const extra = o.parte ? `<p class="order-note">Pedido dividido pelo coordenador · ${esc(o.parte.ruas || "")}</p>` : "";
     const doca = o.doca ? `<p class="order-note ok">Deixado na doca ${o.doca.codigo}</p>` : "";
+    const nAbast = o.status !== "concluido" ? itensAguardando(o.itens).length : 0; // v146
+    const abast = nAbast ? `<p class="order-note sp-abast-nota">${nAbast} item(ns) aguardando abastecimento</p>` : "";
     return `<button class="order ${o.status === "concluido" ? "is-done" : ""} ${(selecionando && !sel) || outro ? "is-off" : ""} ${marcado ? "is-sel" : ""}" data-id="${esc(o.id)}">
       <div class="order-top">
         ${sel ? `<span class="order-cb">${marcado ? CHECK : ""}</span>` : ""}
         <div class="grow"><p class="order-id">${esc(nomeDo(o))}</p><p class="order-client">${esc(o.cliente)}</p></div>${tag}
       </div>
-      ${extra}${faixaDaObservacao(o.obsPedido)}
+      ${extra}${abast}${faixaDaObservacao(o.obsPedido)}
       <div class="order-meta"><span><b>${o.itens.length}</b> itens</span><span><b>${units(o)}</b> un.</span>${rotaDoPedido(o) ? etiquetaDaRota(rotaDoPedido(o)) : `<span>${o.cidade}</span>`}<span>${o.hora}</span></div>
       ${o.status !== "pendente" ? `<div class="order-bar"><i style="width:${pct}%"></i></div>` : ""}
       ${doca}
@@ -640,12 +656,14 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     // item zerado pelo gestor antes de separar: aparece riscado e não pode ser escolhido
     if (i.status === "cortado") return `<div class="line sp-cortado"><span class="dot"></span><span class="line-addr">${i.end}</span>
       <span class="line-desc">${esc(i.desc)}<small>${i.sku} · cortado pelo gestor</small></span><span class="line-q">0</span></div>`;
+    const espera = aguardandoAbastecimento(i); // v146
     const dot = i.status === "ok" ? `<span class="dot ok">${CHECK}</span>`
-      : i.status === "falta" ? `<span class="dot falta">!</span>` : `<span class="dot"></span>`;
+      : i.status === "falta" ? `<span class="dot falta">!</span>` : espera ? `<span class="dot sp-abast">…</span>` : `<span class="dot"></span>`;
+    const abast = espera ? " · aguardando abastecimento" : i.status === "pendente" && i.abast === LIBERADO ? " · abastecido" : "";
     return `<button class="line ${cur ? "current" : ""}" ${idx != null ? `data-idx="${idx}"` : ""}>
       ${dot}<span class="line-addr">${i.end}</span>
-      <span class="line-desc">${esc(i.desc)}<small>${i.sku}${i.status === "falta" ? " · " + esc(i.motivo) : ""}${i.devolver > 0 ? ` · devolver ${fq(i.devolver)} ao estoque` : ""}</small></span>
-      <span class="line-q">${i.status === "pendente" ? fq(i.qtd) : fq(i.sep) + "/" + fq(i.qtd)}</span>
+      <span class="line-desc">${esc(i.desc)}<small>${i.sku}${i.status === "falta" ? " · " + esc(i.motivo) : ""}${abast}${i.devolver > 0 ? ` · devolver ${fq(i.devolver)} ao estoque` : ""}</small></span>
+      <span class="line-q">${i.status === "pendente" && !jaSeparado(i) ? fq(i.qtd) : fq(i.sep) + "/" + fq(i.qtd)}</span>
     </button>`;
   }
 
@@ -667,9 +685,10 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       o.atual = primeiroPendente(o); // v90: o primeiro da caminhada (e congela a ordem para este pedido)
       registrar("separacao.iniciar", { pedido: o.id });
     }
-    // começa no primeiro item ainda a separar (pula o que o gestor cortou)
-    if (o.itens[o.atual || 0]?.status !== "pendente") o.atual = primeiroPendente(o);
+    // começa no primeiro item ainda a separar (pula o que o gestor cortou e o que espera o abastecimento)
+    if (!separavel(o.itens[o.atual || 0] || {})) o.atual = primeiroPendente(o);
     current = o; lote = null; save(); closeSheets();
+    if (soAguardando(o.itens)) return aguardarNoFim(); // v146: só falta o que espera o abastecimento
     // todos os itens já resolvidos (saiu do app na hora de ler a doca): vai direto para a doca
     if (!o.itens.some((i) => i.status === "pendente")) { abrirDoca({ pedidos: [o.id], lote: null }); mostrarPedidoDoGestor(); return; }
     show("viewPick"); renderPick(true);
@@ -703,7 +722,9 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     }
     lote = l; current = null; save(); closeSheets();
     if (paradas().every(paradaConcluida)) return abrirDoca({ pedidos: [...l.pedidos], lote: l.id });
-    if (paradaConcluida(paradas()[l.atual] || { linhas: [] })) proximaParada();
+    if (paradas().every((p) => paradaConcluida(p) || paradaAguardando(p))) return aguardarNoFim(); // v146
+    const daVez = paradas()[l.atual] || { linhas: [] };
+    if (paradaConcluida(daVez) || paradaAguardando(daVez)) proximaParada();
     show("viewPick"); renderPick(true);
     exigirObservacao(pedidosDoLote(l), "inicio", mostrarPedidoDoGestor); // um pedido do lote depois do outro
   }
@@ -733,7 +754,8 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     $("#pickOrder").textContent = nomeDo(o);
     $("#pickClient").textContent = o.cliente;
     $("#pickProgress").style.width = (doneCount(o) / o.itens.length) * 100 + "%";
-    $("#pickStep").textContent = `Item ${rotaDo(o).indexOf(o.atual) + 1} de ${o.itens.length}` + (i.status === "ok" ? " · confirmado" : i.status === "falta" ? " · falta registrada" : "");
+    $("#pickStep").textContent = `Item ${rotaDo(o).indexOf(o.atual) + 1} de ${o.itens.length}` + (i.status === "ok" ? " · confirmado" : i.status === "falta" ? " · falta registrada"
+      : aguardandoAbastecimento(i) ? " · aguardando abastecimento" : jaSeparado(i) ? ` · ${fq(jaSeparado(i))} já na caixa` : "");
     desenharEndereco(i.end);
     $("#prodThumb").innerHTML = ICONS[i.tipo] || ICONS.peca;
     $("#prodDesc").textContent = i.desc;
@@ -745,8 +767,25 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     renderQty();
     setMsg("");
     $("#scanInput").value = "";
+    mostrarEspera(aguardandoAbastecimento(i)); // v146
+    if (i.status === "pendente" && i.abast === LIBERADO && jaSeparado(i)) setMsg(`Abastecido · pegue os ${fq(aSeparar(i))} que faltam`, "ok");
     if (anim) { const c = $("#pickCard"); c.classList.remove("enter"); void c.offsetWidth; c.classList.add("enter"); }
   }
+
+  // v146: o item espera o abastecimento: não lê nada; o separador pula e volta quando a tarefa terminar
+  function mostrarEspera(espera) {
+    $("#btnPular").hidden = !espera;
+    $("#btnShort").hidden = espera;
+    $("#btnConfirm").hidden = espera;
+    if (espera) { $("#addrStatus").textContent = "Aguardando abastecimento"; setMsg("Aguardando abastecimento · pule este item e volte depois", "err"); }
+  }
+  $("#btnPular").addEventListener("click", () => {
+    if (!current || lote) return;
+    const o = current, rota = rotaDo(o), aqui = rota.indexOf(o.atual);
+    const prox = rota.find((k, n) => n > aqui && separavel(o.itens[k])) ?? rota.find((k) => separavel(o.itens[k]));
+    if (prox == null) return aguardarNoFim();
+    o.atual = prox; save(); renderPick(true);
+  });
 
   // endereço da prateleira (R3001-P7-A100-AP101) em 4 blocos grandes; números longos ganham letra menor
   function desenharEndereco(end) {
@@ -772,6 +811,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     renderEndereco();
     renderQty();
     setMsg("");
+    mostrarEspera(false); // v146: a parada que só espera o abastecimento é pulada antes de chegar aqui
     $("#scanInput").value = "";
     if (anim) { const c = $("#pickCard"); c.classList.remove("enter"); void c.offsetWidth; c.classList.add("enter"); }
   }
@@ -783,7 +823,8 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   const chaveProduto = () => (lote ? `${parada().end}|${parada().sku}` : `${item().end}|${item().sku}`);
   const produtoOk = () => enderecoOk() && dono().prodOk === chaveProduto();
   const etapa = () => (!enderecoOk() ? "endereco" : !produtoOk() ? "produto" : "quantidade");
-  const solicitado = () => (lote ? vez()?.qtd ?? 0 : item().qtd);
+  // v146: o que falta pegar (o item que esperou o abastecimento já tem uma parte na caixa)
+  const solicitado = () => (lote ? (vez() ? arredondarQtd(vez().qtd - (vez().status === "pendente" ? Number(vez().sep) || 0 : 0)) : 0) : aSeparar(item()));
   const ehDaVez = (code) => ehCodigoDoProduto(lote ? parada() : item(), code);
   // quantidade digitada: null = ainda vazio · NaN = inválida · pode ser quebrada ("101,5" → 101.5, até 3 casas)
   const digitado = () => {
@@ -802,10 +843,11 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       : n > 1 ? `Caixa <b>${cx.pos}</b> da vez · ${n} caixas nesta parada, uma de cada vez` : `Caixa <b>${cx.pos}</b>`;
     $("#loteBox").innerHTML = `<p class="lote-h">${titulo}</p>` + p.linhas.map((l) => {
       const o = pedido(l.pedido), daVez = mesmaCaixa(l, cx), falta = l.status === "falta";
-      const q = daVez ? (v != null && !Number.isNaN(v) ? fq(v) : "–") : l.status === "pendente" ? "–" : fq(l.sep);
+      const espera = l.status === "pendente" && l.abast === AGUARDANDO; // v146
+      const q = daVez ? (v != null && !Number.isNaN(v) ? fq(v) : "–") : l.status === "pendente" && !l.sep ? "–" : fq(l.sep);
       const cls = daVez ? "atual" : l.status === "ok" ? "cheia" : falta ? "falta" : "espera";
       return `<div class="caixa ${cls}">
-        <b class="cx-pos big">${l.pos}</b><span class="caixa-ped">${esc(nP(l.pedido))}<small>${esc(o.cliente)}${falta ? ` · falta ${fq(arredondarQtd(l.qtd - l.sep))}` : ""}</small></span>
+        <b class="cx-pos big">${l.pos}</b><span class="caixa-ped">${esc(nP(l.pedido))}<small>${esc(o.cliente)}${falta ? ` · falta ${fq(arredondarQtd(l.qtd - l.sep))}` : ""}${espera ? " · aguardando abastecimento" : ""}</small></span>
         <span class="caixa-q">${q}<small>/${fq(l.qtd)}</small></span></div>`;
     }).join("");
   }
@@ -867,6 +909,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     if (!code) return;
     $("#scanInput").value = "";
     if (mostrarPedidoDoGestor()) return; // primeiro confirma o que o gestor mudou
+    if (!lote && current && aguardandoAbastecimento(item())) return erroLeitura(MSG_AGUARDANDO); // v146
     if (etapa() === "endereco") return lerEndereco(code);
     if (etapa() === "produto") return lerProduto(code);
     setMsg("Produto já confirmado · digite a quantidade"); focarQuantidade();
@@ -926,8 +969,9 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       return depoisDaCaixa(`Caixa ${l.pos} confirmada`);
     }
     const i = item();
-    Object.assign(i, { sep: v, status: "ok", motivo: "" }); save();
-    registrar("separacao.item", { pedido: current.id, sequencia: seqDoItem(i, current.itens.indexOf(i)), qtdSeparada: v, status: "ok", endereco: enderecoLido() });
+    const sep = arredondarQtd(jaSeparado(i) + v); // v146: o que já estava na caixa + o que pegou agora
+    Object.assign(i, { sep, status: "ok", motivo: "" }); save();
+    registrar("separacao.item", { pedido: current.id, sequencia: seqDoItem(i, current.itens.indexOf(i)), qtdSeparada: sep, status: "ok", endereco: enderecoLido() });
     baixar(current.id, i);
     next();
   }
@@ -945,7 +989,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // lote: terminou a caixa da vez. Ainda tem caixa nesta parada? Pede a próxima, sem bipar o endereço e o
   // produto de novo. Senão, vai para a próxima parada.
   function depoisDaCaixa(msg) {
-    if (paradaConcluida(parada())) return next();
+    if (paradaConcluida(parada()) || paradaAguardando(parada())) return next(); // v146
     renderParada(false);
     setMsg(`${msg} · agora a caixa ${vez().pos}`, "ok");
     focarQuantidade();
@@ -956,24 +1000,47 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     const o = current;
     // v90: o próximo na ORDEM DA CAMINHADA depois do atual; se não houver, o primeiro que ficou para trás
     const rota = rotaDo(o), aqui = rota.indexOf(o.atual);
-    const pend = rota.find((k, n) => n > aqui && o.itens[k].status === "pendente");
-    const any = pend ?? rota.find((k) => o.itens[k].status === "pendente");
+    const pend = rota.find((k, n) => n > aqui && separavel(o.itens[k]));
+    const any = pend ?? rota.find((k) => separavel(o.itens[k]));
+    if (any == null && soAguardando(o.itens)) return aguardarNoFim(); // v146: só falta o que espera o abastecimento
     if (any == null) return abrirDoca({ pedidos: [o.id], lote: null });
     o.atual = any; save(); renderPick(true);
   }
   function proximaParada(desenhar = false) {
     const ps = paradas();
-    const pend = ps.findIndex((x, k) => k > lote.atual && !paradaConcluida(x));
-    const any = pend >= 0 ? pend : ps.findIndex((x) => !paradaConcluida(x));
+    const daVez = (x) => !paradaConcluida(x) && !paradaAguardando(x); // v146: a que só espera o abastecimento fica para depois
+    const pend = ps.findIndex((x, k) => k > lote.atual && daVez(x));
+    const any = pend >= 0 ? pend : ps.findIndex(daVez);
+    if (any < 0 && ps.some(paradaAguardando)) return aguardarNoFim();
     if (any < 0) return abrirDoca({ pedidos: [...lote.pedidos], lote: lote.id });
     lote.atual = any; save();
     if (desenhar) renderPick(true);
   }
 
+  // v146: só falta o que espera o abastecimento. Não dá para ler a doca: o separador pausa e volta quando a tarefa
+  // terminar (o coletor confere no servidor a cada 15 s com o pedido aberto, e a lista a cada 30 s).
+  function aguardarNoFim() {
+    const ps = lote ? pedidosDoLote(lote) : current ? [current] : [];
+    const n = ps.reduce((t, o) => t + itensAguardando(o.itens).length, 0);
+    current = null; lote = null; save(); closeSheets(); renderHome(); show("viewHome");
+    beep(false); vibrate([80, 50, 80]);
+    toast(`Aguardando abastecimento de ${n} item(ns) · separe outro pedido e volte quando liberar`);
+  }
+
   // falta
   let reason = "Endereço vazio";
+  // v146: no item que tem saldo em outro endereço (e ainda não passou por um abastecimento), a falta vira
+  // "aguardando abastecimento": o separador pega o que tem e o resto vem da tarefa urgente
+  let aguardar = false;
+  const itemDaFalta = () => (lote ? itemDaLinha(vez()) : item());
   function openShort(qtd) {
     const total = solicitado();
+    aguardar = podeAguardar(itemDaFalta());
+    $("#shortTitulo").textContent = aguardar ? "Faltou no endereço" : "Registrar falta";
+    $("#shortDica").hidden = !aguardar;
+    $("#shortReasons").hidden = aguardar;
+    $("#shortGo").textContent = aguardar ? "Aguardar abastecimento" : "Confirmar falta";
+    $("#shortGo").className = `btn ${aguardar ? "primary" : "danger"} block`;
     $("#shortDesc").textContent = lote
       ? `${parada().desc} · caixa ${vez().pos} (${vez().pedido}) · solicitado ${fq(total)} un.`
       : `${item().desc} · solicitado ${fq(total)} un.`;
@@ -997,9 +1064,17 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // lote: a falta é da caixa da vez (o que o separador colocou nela)
   function lancarFalta(l, q, motivo) {
     const i = itemDaLinha(l);
-    Object.assign(i, { sep: q, status: "falta", motivo });
-    registrar("separacao.item", { pedido: l.pedido, sequencia: seqDoItem(i, l.idx), qtdSeparada: q, status: "falta", motivo, endereco: enderecoLido() });
+    const sep = arredondarQtd(jaSeparado(i) + q); // v146: o que já estava na caixa + o que achou agora
+    Object.assign(i, { sep, status: "falta", motivo });
+    registrar("separacao.item", { pedido: l.pedido, sequencia: seqDoItem(i, l.idx), qtdSeparada: sep, status: "falta", motivo, endereco: enderecoLido() });
     baixar(l.pedido, i);
+  }
+  // v146: pega o que achou e o resto espera o abastecimento (o item continua pendente; a tarefa nasce no servidor)
+  function aguardarAbastecimento(pedidoId, i, idx, q) {
+    const sep = arredondarQtd(jaSeparado(i) + q);
+    Object.assign(i, { sep, abast: AGUARDANDO });
+    registrar("separacao.item", { pedido: pedidoId, sequencia: seqDoItem(i, idx), qtdSeparada: sep, status: "aguardando", endereco: enderecoLido() });
+    baixar(pedidoId, { ...i, sep: q });
   }
   function fecharFaltaDoLote(l, q) {
     save(); closeSheets(); vibrate(40);
@@ -1009,9 +1084,25 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // endereço vazio (falta com 0): pergunta se as outras caixas desta parada também ficam com falta
   let faltaPendente = null; // { caixa, outras, motivo }
   $("#shortGo").addEventListener("click", () => {
+    if (aguardar) {
+      const q = quantidadeDaFalta(solicitado()); if (q == null) return;
+      if (lote) {
+        // a caixa da vez fica com o que ele achou; as outras desta parada não vão ter nada até o abastecimento
+        const l = vez();
+        aguardarAbastecimento(l.pedido, itemDaLinha(l), l.idx, q);
+        outrasCaixasPendentes(parada(), l).forEach((x) => podeAguardar(itemDaLinha(x)) && aguardarAbastecimento(x.pedido, itemDaLinha(x), x.idx, 0));
+        save(); closeSheets(); vibrate(40);
+        toast(`Caixa ${l.pos} aguardando abastecimento · siga para a próxima parada`);
+        return depoisDaCaixa("Aguardando abastecimento");
+      }
+      aguardarAbastecimento(current.id, item(), current.itens.indexOf(item()), q);
+      save(); closeSheets(); vibrate(40);
+      toast("Aguardando abastecimento · siga para o próximo item");
+      return next();
+    }
     if (lote) {
       const l = vez();
-      const q = quantidadeDaFalta(l.qtd); if (q == null) return;
+      const q = quantidadeDaFalta(solicitado()); if (q == null) return;
       lancarFalta(l, q, reason);
       const outras = q === 0 ? outrasCaixasPendentes(parada(), l) : [];
       if (!outras.length) return fecharFaltaDoLote(l, q);
@@ -1025,12 +1116,13 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       return;
     }
     const i = item();
-    const q = quantidadeDaFalta(i.qtd); if (q == null) return;
-    Object.assign(i, { sep: q, status: "falta", motivo: reason });
-    registrar("separacao.item", { pedido: current.id, sequencia: seqDoItem(i, current.itens.indexOf(i)), qtdSeparada: q, status: "falta", motivo: reason, endereco: enderecoLido() });
+    const q = quantidadeDaFalta(solicitado()); if (q == null) return;
+    const sep = arredondarQtd(jaSeparado(i) + q); // v146: o que já estava na caixa + o que achou agora
+    Object.assign(i, { sep, status: "falta", motivo: reason });
+    registrar("separacao.item", { pedido: current.id, sequencia: seqDoItem(i, current.itens.indexOf(i)), qtdSeparada: sep, status: "falta", motivo: reason, endereco: enderecoLido() });
     save(); closeSheets(); vibrate(40);
-    baixar(current.id, i);
-    toast(`Falta registrada · ${fq(q)}/${fq(i.qtd)}`);
+    baixar(current.id, { ...i, sep: q });
+    toast(`Falta registrada · ${fq(sep)}/${fq(i.qtd)}`);
     next();
   });
 
@@ -1053,8 +1145,9 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     if (lote) {
       $("#listTitle").textContent = "Paradas do lote";
       $("#pickItems").innerHTML = paradas().map((p, k) => {
-        const st = paradaConcluida(p) ? (p.linhas.some((l) => l.status === "falta") ? "falta" : "ok") : "pendente";
-        const dot = st === "ok" ? `<span class="dot ok">${CHECK}</span>` : st === "falta" ? `<span class="dot falta">!</span>` : `<span class="dot"></span>`;
+        const st = paradaConcluida(p) ? (p.linhas.some((l) => l.status === "falta") ? "falta" : "ok") : paradaAguardando(p) ? "abast" : "pendente";
+        const dot = st === "ok" ? `<span class="dot ok">${CHECK}</span>` : st === "falta" ? `<span class="dot falta">!</span>`
+          : st === "abast" ? `<span class="dot sp-abast">…</span>` : `<span class="dot"></span>`; // v146
         return `<button class="line ${k === lote.atual ? "current" : ""}" data-idx="${k}">${dot}<span class="line-addr">${p.end}</span>
           <span class="line-desc">${esc(p.desc)}<small>${p.linhas.map((l) => `${l.pos} ${fq(l.qtd)}`).join(" · ")}</small></span><span class="line-q">${st === "pendente" ? fq(p.total) : fq(p.lido) + "/" + fq(p.total)}</span></button>`;
       }).join("");
@@ -1066,6 +1159,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   });
   $("#pickItems").addEventListener("click", (e) => {
     const l = e.target.closest(".line[data-idx]"); if (!l) return;
+    if (lote && paradaAguardando(paradas()[+l.dataset.idx])) return toast(MSG_AGUARDANDO); // v146
     if (lote) lote.atual = +l.dataset.idx; else current.atual = +l.dataset.idx;
     save(); closeSheets(); renderPick(true);
   });

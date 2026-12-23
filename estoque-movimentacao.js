@@ -198,13 +198,13 @@ async function solicitar(produto, pickingId) {
 function desenharTarefa(t) {
   const p = produtoPorCodigo(db, t.produto), pk = enderecoPorId(db, t.pickingId);
   $("#abTopo").innerHTML = `${cartaoProduto(p, `<p class="mv-pk">Destino: <b>${pk.codigo}</b> · ${num(abastecidoDaTarefa(t))} de ${num(planejadoDaTarefa(t))}</p>`)}`;
-  const origens = `<p class="es-h">Origens no aéreo</p><div class="es-lista">${t.origens.map((o) => {
+  const origens = `<p class="es-h">Origens</p><div class="es-lista">${t.origens.map((o) => {
     const e = enderecoPorId(db, o.enderecoId), feito = o.feito >= o.qtd;
-    return `<div class="line rc-item ${feito ? "ok" : ""} ${o.enderecoId === ab.origemId ? "current" : ""}">${tipoTag("aereo")}<span class="line-addr">${e.codigo}</span><span class="line-desc"></span><span class="line-q">${num(o.feito)}<small>/${num(o.qtd)}</small></span></div>`;
+    return `<div class="line rc-item ${feito ? "ok" : ""} ${o.enderecoId === ab.origemId ? "current" : ""}">${tipoTag(e?.tipo || "aereo")}<span class="line-addr">${e.codigo}</span><span class="line-desc"></span><span class="line-q">${num(o.feito)}<small>/${num(o.qtd)}</small></span></div>`;
   }).join("")}</div>`;
   if (!ab.origemId) {
     $("#abPasso").textContent = "1 · Leia o QR da origem";
-    $("#abInput").placeholder = "Bipe o QR do aéreo ou digite o ID";
+    $("#abInput").placeholder = "Bipe o QR da origem ou digite o ID"; // v146: aéreo ou outro picking
     $("#abRes").innerHTML = origens;
     return;
   }

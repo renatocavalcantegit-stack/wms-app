@@ -1060,6 +1060,33 @@ produção por um interruptor.
   Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
   (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
 
+## Abastecimento pelo pedido (v146)
+
+Decisão do user (23/12/2026): o pedido pede 10, o picking tem 8 e outro endereço tem 1000 → o item **não é cortado**:
+espera uma tarefa de abastecimento **urgente**. Regras puras em `compartilhado/regras/abastecimento-do-pedido.js`.
+
+- **Na importação** (`prepararAbastecimentoDoPedido`, chamada em `gravarItens`): para cada item no picking, marca
+  `itens_pedido.abastecivel` (há saldo do produto em outro endereço) e, se o picking não cobre o pedido com o que outros
+  pedidos ainda vão tirar dele, cria a tarefa (`quem = 'pedido'`, `pedido` = o pedido) e o item nasce
+  `abastecimento = 'aguardando'`. Se já há tarefa aberta para o produto e o picking, o item espera essa (que fica urgente).
+- **Quanto traz:** até o máximo do picking, nunca menos que o que falta (`quantoAbastecer`). Sem mínimo/máximo, o que falta.
+- **De onde:** o aéreo primeiro (a regra de sempre) e, o que faltar, **outro picking** do produto (descontando o reservado
+  por outras tarefas e o que a separação ainda vai tirar dele). A tarefa automática (mínimo/máximo) continua só do aéreo.
+- **Na separação:** achou menos num item abastecível → o coletor manda `separacao.item` com `status: "aguardando"` e a
+  quantidade que pegou (sai do saldo na hora). O servidor cria a tarefa (traz pelo menos o que faltou, mesmo com o saldo
+  do WMS errado). Sem saldo em outro endereço, vira **falta** com o motivo "Sem saldo para abastecer" (corte).
+  Sem rede, o coletor decide pela marca `abastecivel` que veio com o pedido.
+- **Aguardando:** o separador **pula** o item e segue; **não finaliza** (`separacao.concluir` recusa com
+  "AINDA HÁ ITEM AGUARDANDO ABASTECIMENTO."). Só restando item aguardando, o coletor volta à lista com o aviso.
+- **A tarefa terminou** (concluída, parcial ou cancelada, pelo coletor ou pelo gestor): `liberarItensDaTarefa` →
+  `abastecimento = 'liberado'`. O coletor vê em até 15 s (pedido aberto) ou 30 s (lista). Ele pega o que falta (o que já
+  estava na caixa conta) e, se ainda faltar, a falta é de verdade (corte, como sempre).
+- **Telas:** cartão do coletor e da Gestão com "N item(ns) aguardando abastecimento"; a gaveta da Separação e o
+  Acompanhamento marcam o item; o Abastecimento mostra "Pedido PV-…" em quem pediu.
+- **Mínimo 10 / máximo 100** em todo picking sem limite: `npm run limites-padrao` (prévia) e
+  `npm run limites-padrao -- --gravar <banco>`. Não cria tarefas na hora: elas nascem na próxima baixa do picking.
+- **Migração 043.** No PC do servidor: `npm run migrar` antes de reiniciar.
+
 ## Inventário no Sankhya (v145)
 
 O inventário rotativo trabalha com **quanto ficou** (decisão do user em 23/12/2026): o Sankhya passa a ter o que o WMS

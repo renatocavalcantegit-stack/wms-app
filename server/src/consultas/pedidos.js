@@ -25,7 +25,7 @@ export async function listarPedidos(pool, { setor, status = null }) {
 // (o coletor confere o bipe no próprio aparelho, mesmo sem rede).
 export const COLUNAS_DO_ITEM = `
   i.pedido_id, i.sequencia, i.produto, pr.descricao, pr.un, pr.checkout, i.endereco_codigo,
-  i.qtd, i.qtd_separada, i.status, i.motivo, i.qtd_pedida, i.qtd_devolver,
+  i.qtd, i.qtd_separada, i.status, i.motivo, i.qtd_pedida, i.qtd_devolver, i.abastecimento, i.abastecivel,
   coalesce(
     (SELECT array_agg(e.codigo ORDER BY e.qtd, e.id) FROM embalagens e
       WHERE e.produto = i.produto AND e.codigo IS NOT NULL),

@@ -184,8 +184,15 @@ function card(u, { col, pos = "", primeiro = false }) {
     ${corpo}
     <div class="c-nums"><span><b>${itens}</b> SKUs</span><span><b>${numero(un)}</b> un.</span>${idade}</div>
     ${marcaDaObservacao(u.pedidos.some((x) => x.tem_observacao))}
+    ${abastecimentoDoCard(u)}
     ${vivoHtml}
   </article>`;
+}
+
+// v146: itens que esperam o abastecimento urgente (o separador pula, mas não finaliza)
+function abastecimentoDoCard(u) {
+  const n = u.pedidos.reduce((t, x) => t + (x.itens_abastecimento || 0), 0);
+  return n ? `<p class="c-abast-card">${n} item(ns) aguardando abastecimento</p>` : "";
 }
 
 function colunaDaCaixa(caixa) {
@@ -487,7 +494,7 @@ function htmlDoPedido(p) {
   const acoes = p.lote ? "" : acoesDeMover({ id: p.id, andamento: vivo }, p.status === "pendente" ? onde : null, botaoDaDivisao(p));
   const linhas = itens.map((i) => `<tr class="${i.status !== "pendente" && i.qtd_separada >= i.qtd ? "ok" : ""} ${atual === i ? "now" : ""}">
       <td>${pontinho(i, p)}</td><td><span class="gaddr">${esc(i.endereco_codigo)}</span></td>
-      <td>${esc(i.descricao)}${atual === i ? `<span class="now-tag">agora</span>` : ""}<small>${esc(i.produto)}${i.status === "falta" ? ` · falta${i.motivo ? `: ${esc(i.motivo)}` : ""}` : ""}</small></td>
+      <td>${esc(i.descricao)}${atual === i ? `<span class="now-tag">agora</span>` : ""}<small>${esc(i.produto)}${i.status === "falta" ? ` · falta${i.motivo ? `: ${esc(i.motivo)}` : ""}` : ""}${i.status === "pendente" && i.abastecimento === "aguardando" ? `<span class="c-abast">aguardando abastecimento</span>` : ""}</small></td>
       <td class="r">${i.qtd}</td><td class="r">${i.status === "pendente" && !i.qtd_separada ? 0 : i.qtd_separada}</td></tr>`).join("");
   return `
     <header class="dr-head">

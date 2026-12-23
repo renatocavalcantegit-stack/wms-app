@@ -38,6 +38,7 @@ export async function quadroDaSeparacao(pool, setor) {
             (coalesce(trim(p.observacao_pedido), '') <> '')              AS tem_observacao,
             count(i.*)::int                                              AS itens,
             count(i.*) FILTER (WHERE i.status <> 'pendente')::int        AS itens_feitos,
+            count(i.*) FILTER (WHERE i.status = 'pendente' AND i.abastecimento = 'aguardando')::int AS itens_abastecimento, -- v146
             coalesce(sum(i.qtd), 0)                                      AS unidades,
             coalesce(sum(i.qtd_separada) FILTER (WHERE i.status <> 'pendente'), 0) AS unidades_feitas,
             (SELECT json_build_object('endereco', ia.endereco_codigo, 'descricao', pr.descricao)

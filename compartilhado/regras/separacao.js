@@ -3,6 +3,7 @@
 // Usadas pelo coletor (app.js), pela Conferência (junção das partes) e pelo painel do coordenador (gestao.js).
 import { compararEnderecos, MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "./enderecos.js";
 import { somarQtd } from "./quantidade.js";
+import { AGUARDANDO } from "./abastecimento-do-pedido.js";
 
 // =====================================================================
 // DOCA DE EXPEDIÇÃO (onde o separador deixa a mercadoria para o conferente)
@@ -54,7 +55,8 @@ export function montarParadas(pedidos, posicoes, comparar = compararEnderecos) {
       if (i.status === "cortado") return; // o gestor zerou antes de separar: não vira parada
       const chave = `${i.end}|${i.sku}`;
       if (!mapa.has(chave)) mapa.set(chave, { end: i.end, sku: i.sku, ean: i.ean, eans: i.eans, desc: i.desc, tipo: i.tipo, linhas: [] });
-      mapa.get(chave).linhas.push({ pedido: p.id, pos: posicoes[p.id], idx, qtd: i.qtd, sep: i.sep, status: i.status });
+      mapa.get(chave).linhas.push({ pedido: p.id, pos: posicoes[p.id], idx, qtd: i.qtd, sep: i.sep, status: i.status,
+        abast: i.abast ?? null, abastecivel: !!i.abastecivel }); // v146: abastecimento pelo pedido
     });
   }
   return [...mapa.values()]
@@ -68,12 +70,15 @@ export const destinoDaLeitura = (parada) => parada.linhas.find((l) => l.sep < l.
 // QUANTIDADE POR CAIXA no lote (v50): depois do endereço e do produto, o coletor pede a quantidade
 // de UMA caixa por vez, na ordem das posições (A primeiro: é o pedido de maior prioridade).
 // A caixa da vez é a primeira que ainda está pendente; null quando a parada terminou.
-export const caixaDaVez = (parada) => parada.linhas.find((l) => l.status === "pendente") || null;
+// v146: a caixa que espera o abastecimento não é da vez (o separador volta nela quando a tarefa terminar)
+export const caixaDaVez = (parada) => parada.linhas.find((l) => l.status === "pendente" && l.abast !== AGUARDANDO) || null;
+// v146: a parada só tem caixa aguardando abastecimento (pula; não dá para finalizar o lote)
+export const paradaAguardando = (parada) => !paradaConcluida(parada) && !caixaDaVez(parada);
 
 // endereço vazio: lançou falta com 0 na caixa da vez. As outras caixas pendentes desta parada também não
 // vão ter nada; o coletor pergunta se marca a falta nelas de uma vez (em vez de uma por uma).
 export const outrasCaixasPendentes = (parada, caixa) =>
-  parada.linhas.filter((l) => l.status === "pendente" && !(l.pedido === caixa.pedido && l.idx === caixa.idx));
+  parada.linhas.filter((l) => l.status === "pendente" && l.abast !== AGUARDANDO && !(l.pedido === caixa.pedido && l.idx === caixa.idx));
 
 // =====================================================================
 // PEDIDO GRANDE DIVIDIDO (só o coordenador): 2 a 4 partes, cada uma para um separador

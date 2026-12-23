@@ -16,7 +16,7 @@ const ANDAMENTO_DE_TELA = ["atual", "endOk", "prodOk"];
 // antes do "atual" já estão resolvidos lá. Senão (banco re-semeado, pedido separado de novo, concluído antes)
 // era de outra separação: começa do primeiro item, sem endereço nem produto confirmados.
 const telaValida = (l, s) => s.status === "andamento" && l.status !== "concluido"
-  && (s.itens || []).slice(0, l.atual || 0).every((i) => i.status !== "pendente");
+  && (s.itens || []).slice(0, l.atual || 0).every((i) => i.status !== "pendente" || i.abast === "aguardando"); // v146: pulou o item que espera o abastecimento
 
 // locais / doServidor = pedidos no formato do coletor · lotesLocais = lotes do aparelho
 // comFila = Set com os IDs dos pedidos que têm ação na fila de envio

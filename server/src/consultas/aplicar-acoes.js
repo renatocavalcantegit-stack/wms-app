@@ -8,7 +8,7 @@ import { aplicarCiencia } from "./observacao.js";
 import { aplicarAcaoDaRecepcao } from "./recepcao.js";
 import { aplicarTransferencia } from "./transferencia.js";
 import { baixarDaSeparacao } from "./baixa-separacao.js";
-import { aplicarAcaoDoAbastecimento, verificarAutomatico } from "./abastecimento.js";
+import { aplicarAcaoDoAbastecimento, verificarAutomatico, aguardarAbastecimentoDoItem } from "./abastecimento.js";
 import { aplicarAcaoDoInventario } from "./inventario.js";
 import { quantoBaixar } from "../../../compartilhado/regras/baixa-separacao.js";
 import { avisarSituacao } from "./volta-sankhya.js";
@@ -55,7 +55,8 @@ export async function aplicarAcao(conexao, usuario, acao) {
   // qtdPedida/devolver (v75): o corte do gestor e o que ainda tem que sair da caixa
   const itens = pedido
     ? (await conexao.query(
-      `SELECT sequencia, produto, endereco_codigo AS "enderecoCodigo", qtd, status, motivo, qtd_separada AS "qtdSeparada", qtd_pedida AS "qtdPedida", qtd_devolver AS devolver
+      `SELECT sequencia, produto, endereco_codigo AS "enderecoCodigo", qtd, status, motivo, qtd_separada AS "qtdSeparada", qtd_pedida AS "qtdPedida", qtd_devolver AS devolver,
+              abastecimento
          FROM itens_pedido WHERE pedido_id = $1 ORDER BY sequencia`, [pedidoId])).rows
     : [];
 
@@ -86,6 +87,9 @@ export async function aplicarAcao(conexao, usuario, acao) {
       await verificarAutomatico(conexao, item.produto, enderecoId);
     }
   }
+  // v146: achou menos num item abastecível: o que pegou já saiu do saldo; o resto espera a tarefa urgente
+  // (sem saldo em outro endereço, vira falta de verdade e entra no corte logo abaixo)
+  for (const sequencia of r.abastecer || []) await aguardarAbastecimentoDoItem(conexao, pedidoId, sequencia);
   // v75: o que saiu da caixa (o separador confirmou o pedido do gestor, ou pegou sem rede um item de pedido cancelado)
   // vira entrada pendente no estoque, entregue por ele. Pedido cancelado: soma na devolução que ainda espera a entrega.
   const pedidoOriginal = pedido?.pedidoPai || pedido?.id;

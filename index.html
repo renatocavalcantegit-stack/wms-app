@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=145">
+  <link rel="stylesheet" href="styles.css?v=146">
 </head>
 <body class="coletor-app">
 
@@ -184,6 +184,7 @@
     <footer class="pick-foot">
       <button id="btnShort" class="btn ghost"><span class="sp-longo">Registrar falta</span><span class="sp-curto">Falta</span></button>
       <button id="btnConfirm" class="btn primary grow" data-tecla="Enter">Confirmar item</button>
+      <button id="btnPular" class="btn primary grow" hidden>Pular item · aguardando abastecimento</button>
     </footer>
   </section>
 
@@ -453,8 +454,9 @@
 
   <div id="sheetShort" class="sheet" hidden>
     <div class="sheet-grip"></div>
-    <p class="sheet-title">Registrar falta</p>
+    <p class="sheet-title" id="shortTitulo">Registrar falta</p>
     <p id="shortDesc" class="muted"></p>
+    <p id="shortDica" class="sp-abast-dica" hidden>Pegue o que tem no endereço. O que falta vem do abastecimento: siga para os outros itens e volte quando ele for liberado.</p>
     <div id="shortCampos">
     <label class="field">
       <span>Quantidade encontrada</span>
@@ -498,6 +500,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=145"></script>
+  <script type="module" src="app.js?v=146"></script>
 </body>
 </html>

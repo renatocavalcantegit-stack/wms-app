@@ -25,6 +25,7 @@ import { observacaoComBloco } from "../../../compartilhado/regras/integracao.js"
 import { enderecarItensSemPicking } from "../consultas/sem-picking.js";
 import { conferirTransferencias, lancarTransferencias } from "../consultas/transferencias-sankhya.js";
 import { conciliarInventarios, lancarInventarios } from "../consultas/inventario-sankhya.js";
+import { prepararAbastecimentoDoPedido } from "../consultas/abastecimento.js";
 
 const ESCRITAS_POR_CICLO = 20;
 // v122: texto do Sankhya sem espaços sobrando; vazio vira null
@@ -354,6 +355,8 @@ async function gravarItens(c, pedidoId, itens) {
        FROM jsonb_to_recordset($2::jsonb) AS x(produto text, nunota int, sequencia int, qtd numeric, "corteAnterior" numeric)`,
     [pedidoId, JSON.stringify(origens)],
   );
+  // v146: o picking não cobre o pedido e há saldo em outro endereço → o item já nasce esperando a tarefa urgente
+  await prepararAbastecimentoDoPedido(c, pedidoId);
 }
 
 // ---------- 1) pedidos de venda e acréscimos ----------

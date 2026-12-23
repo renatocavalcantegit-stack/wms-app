@@ -13,6 +13,10 @@
 //     picking), "abastecimento.parcial" e "abastecimento.cancelar". A tarefa não fica presa a ninguém: cada passo é
 //     conferido aqui; se outro coletor já retirou a origem, o passo é recusado e o coletor avisa.
 //   - Produto dentro de palete no aéreo: sai sem bipar o palete (o solto primeiro, depois o de dentro do volume).
+//   - v146, ABASTECIMENTO PELO PEDIDO (compartilhado/regras/abastecimento-do-pedido.js): o picking não cobre o pedido →
+//     tarefa URGENTE (quem = 'pedido'), que traz até o máximo e nunca menos que o que falta; a origem é o aéreo e, se não
+//     der, outro picking do produto. Os itens esperam a tarefa (itens_pedido.abastecimento); quando ela termina
+//     (concluída, parcial ou cancelada), ficam liberados (liberarItensDaTarefa).
 import {
   validarLimite, necessidade, precisaAbastecer, escolherOrigens, validarAbastecimento, statusDepoisDoPasso,
   abastecidoDaTarefa, tarefaPendente, PRIORIDADES,
@@ -22,6 +26,7 @@ import { MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "../../../comp
 import { planejarBaixa } from "../../../compartilhado/regras/baixa-separacao.js";
 import { lerQuantidade, arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
 import { produtoNosVolumes, tirarDoVolumeNoBanco } from "./baixa-separacao.js";
+import { quantoAbastecer, origensDoPedido, faltaNoPicking, MOTIVO_SEM_ABASTECIMENTO, MSG_SEM_OUTRA_ORIGEM } from "../../../compartilhado/regras/abastecimento-do-pedido.js";
 
 export class ErroDoAbastecimento extends Error {
   constructor(mensagem, status = 400) { super(mensagem); this.status = status; }
@@ -50,29 +55,55 @@ async function aereosDisponiveis(conexao, produto) {
   return rows.map((r) => ({ endereco: r, saldo: Number(r.saldo) }));
 }
 
-// monta e grava a tarefa. quem: "sistema" (automática), "coletor" ou "gestor".
-// Devolve { ok: true, tarefa: { id, planejado, origens } } ou { ok: false, msg }.
-export async function criarTarefa(conexao, { produto, pickingId, prioridade = "normal", quem, usuario = null }) {
+// v146: os OUTROS pickings do produto (origem da tarefa do pedido quando o aéreo não dá), descontando o que as tarefas
+// pendentes já reservaram e o que a separação ainda vai tirar de cada um
+async function pickingsDisponiveis(conexao, produto, pickingId) {
+  const { rows } = await conexao.query(
+    `SELECT e.id, e.codigo, e.tipo, e.ativo, e.rua, e.predio, e.andar, e.apto,
+            s.qtd - coalesce((SELECT sum(o.qtd - o.feito) FROM tarefas_origens o JOIN tarefas_abastecimento t ON t.id = o.tarefa_id
+                               WHERE t.${PENDENTE} AND t.produto = s.produto AND o.endereco_id = e.id), 0)
+                  - coalesce((SELECT sum(i.qtd - i.qtd_separada) FROM itens_pedido i JOIN pedidos p ON p.id = i.pedido_id
+                               WHERE i.produto = s.produto AND i.endereco_codigo = e.codigo AND i.status = 'pendente'
+                                 AND p.status IN ('pendente', 'andamento')), 0) AS saldo
+       FROM saldos s JOIN enderecos e ON e.id = s.endereco_id
+      WHERE s.produto = $1 AND s.qtd > 0 AND e.tipo = 'picking' AND e.id <> $2`,
+    [produto, pickingId],
+  );
+  return rows.map((r) => ({ endereco: r, saldo: Number(r.saldo) }));
+}
+
+// monta e grava a tarefa. quem: "sistema" (automática), "coletor", "gestor" ou "pedido" (v146).
+// v146, quem = "pedido": falta = o que os pedidos precisam além do saldo; dá certo mesmo sem mínimo/máximo, traz até o
+// máximo (nunca menos que a falta) e também tira de outro picking. pedido = o pedido que pediu (para a tela).
+// Devolve { ok: true, tarefa: { id, planejado, origens } } ou { ok: false, msg, tarefaId? } (tarefaId: a que já está aberta).
+export async function criarTarefa(conexao, { produto, pickingId, prioridade = "normal", quem, usuario = null, falta: faltaDoPedido = 0, pedido = null }) {
   const picking = await lerEndereco(conexao, pickingId);
   if (!picking) return { ok: false, msg: MSG_ENDERECO_NAO_ENCONTRADO };
   if (!picking.ativo) return { ok: false, msg: MSG_ENDERECO_INATIVO };
   if (picking.tipo !== "picking") return { ok: false, msg: MSG_NAO_E_PICKING };
   if (!PRIORIDADES[prioridade]) prioridade = "normal";
-  const aberta = await conexao.query(`SELECT 1 FROM tarefas_abastecimento WHERE produto = $1 AND picking_id = $2 AND ${PENDENTE}`, [produto, picking.id]);
-  if (aberta.rowCount) return { ok: false, msg: MSG_TAREFA_JA_ABERTA };
+  const aberta = await conexao.query(`SELECT id::int AS id FROM tarefas_abastecimento WHERE produto = $1 AND picking_id = $2 AND ${PENDENTE}`, [produto, picking.id]);
+  if (aberta.rowCount) return { ok: false, msg: MSG_TAREFA_JA_ABERTA, tarefaId: aberta.rows[0].id };
   const limite = await limiteDe(conexao, produto, picking.id);
-  if (!limite) return { ok: false, msg: MSG_SEM_MAXIMO };
-  const falta = necessidade(await saldoDe(conexao, picking.id, produto), limite.maximo);
+  const doPedido = quem === "pedido";
+  if (!limite && !doPedido) return { ok: false, msg: MSG_SEM_MAXIMO };
+  const saldo = await saldoDe(conexao, picking.id, produto);
+  const falta = doPedido
+    ? quantoAbastecer({ saldo, maximo: limite ? Number(limite.maximo) : null, falta: faltaDoPedido })
+    : necessidade(saldo, limite.maximo);
   if (falta <= 0) return { ok: false, msg: MSG_PICKING_CHEIO };
-  const origens = escolherOrigens(await aereosDisponiveis(conexao, produto), falta, picking);
-  if (!origens.length) return { ok: false, msg: MSG_SEM_AEREO };
+  const aereos = await aereosDisponiveis(conexao, produto);
+  const origens = doPedido
+    ? origensDoPedido(aereos, await pickingsDisponiveis(conexao, produto, picking.id), falta, picking)
+    : escolherOrigens(aereos, falta, picking);
+  if (!origens.length) return { ok: false, msg: doPedido ? MSG_SEM_OUTRA_ORIGEM : MSG_SEM_AEREO };
   // SAVEPOINT: se outro pedido criou a mesma tarefa ao mesmo tempo, o índice recusa e a transação de fora segue viva
   await conexao.query("SAVEPOINT nova_tarefa");
   try {
     const { rows: [t] } = await conexao.query(
-      `INSERT INTO tarefas_abastecimento (produto, picking_id, prioridade, quem, usuario, necessidade)
-       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::int`,
-      [produto, picking.id, prioridade, quem, usuario, falta],
+      `INSERT INTO tarefas_abastecimento (produto, picking_id, prioridade, quem, usuario, necessidade, pedido)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::int`,
+      [produto, picking.id, prioridade, quem, usuario, falta, pedido],
     );
     for (const [ordem, o] of origens.entries()) {
       await conexao.query("INSERT INTO tarefas_origens (tarefa_id, endereco_id, ordem, qtd) VALUES ($1, $2, $3, $4)", [t.id, o.enderecoId, ordem + 1, o.qtd]);
@@ -84,6 +115,84 @@ export async function criarTarefa(conexao, { produto, pickingId, prioridade = "n
     if (e.code === "23505") return { ok: false, msg: MSG_TAREFA_JA_ABERTA };
     throw e;
   }
+}
+
+// ---------- v146: abastecimento pelo pedido ----------
+// o picking do item (o código do pedido + o produto: na base há códigos repetidos, vale o associado ao produto)
+async function pickingDoItem(conexao, produto, codigo) {
+  return (await conexao.query(
+    `SELECT e.id FROM associacoes a JOIN enderecos e ON e.id = a.endereco_id
+      WHERE a.produto = $1 AND e.codigo = $2 AND e.ativo AND e.tipo = 'picking' ORDER BY e.id LIMIT 1`, [produto, codigo])).rows[0]?.id ?? null;
+}
+// o que os OUTROS pedidos ainda vão tirar deste picking (itens pendentes de pedidos não finalizados)
+async function demandaNoPicking(conexao, produto, codigo, foraDoPedido) {
+  return Number((await conexao.query(
+    `SELECT coalesce(sum(i.qtd - i.qtd_separada), 0) AS q FROM itens_pedido i JOIN pedidos p ON p.id = i.pedido_id
+      WHERE i.produto = $1 AND i.endereco_codigo = $2 AND i.status = 'pendente' AND p.status IN ('pendente', 'andamento')
+        AND i.pedido_id <> $3`, [produto, codigo, foraDoPedido])).rows[0].q);
+}
+// o item passa a esperar a tarefa (nova ou a que já está aberta para o produto e o picking). Devolve a tarefa ou null.
+// achouMenos: o separador viu que o picking não tinha (o saldo do WMS pode estar errado): traz pelo menos o que faltou
+async function esperarTarefa(conexao, { pedido, sequencia, produto, codigo, qtd, separado = 0, achouMenos = false }) {
+  const pickingId = await pickingDoItem(conexao, produto, codigo);
+  if (!pickingId) return null;
+  const saldo = await saldoDe(conexao, pickingId, produto);
+  const resta = Number(qtd) - Number(separado);
+  const calculada = faltaNoPicking({ qtd: resta, demanda: await demandaNoPicking(conexao, produto, codigo, pedido), saldo });
+  const falta = achouMenos ? Math.max(calculada, resta) : calculada;
+  const r = await criarTarefa(conexao, { produto, pickingId, prioridade: "urgente", quem: "pedido", falta, pedido });
+  const tarefaId = r.ok ? r.tarefa.id : r.tarefaId ?? null;
+  if (!tarefaId) return null;
+  // a tarefa que já estava aberta passa a ser urgente: tem pedido esperando por ela
+  if (!r.ok) await conexao.query("UPDATE tarefas_abastecimento SET prioridade = 'urgente' WHERE id = $1", [tarefaId]);
+  await conexao.query(
+    "UPDATE itens_pedido SET abastecimento = 'aguardando', tarefa_abastecimento = $3 WHERE pedido_id = $1 AND sequencia = $2",
+    [pedido, sequencia, tarefaId]);
+  return tarefaId;
+}
+
+// IMPORTAÇÃO: o pedido acabou de chegar (ou foi trocado antes de alguém começar). Para cada item no picking: marca se
+// há saldo do produto em outro endereço (abastecivel, o coletor decide sem rede) e, se o picking não cobre o pedido
+// com o que outros pedidos ainda vão tirar dele, o item já nasce esperando a tarefa urgente.
+// Devolve quantos itens ficaram aguardando.
+export async function prepararAbastecimentoDoPedido(conexao, pedidoId) {
+  const { rows: itens } = await conexao.query(
+    `SELECT i.sequencia, i.produto, i.endereco_codigo AS codigo, i.qtd, e.id AS "pickingId", coalesce(s.qtd, 0) AS saldo,
+            EXISTS (SELECT 1 FROM saldos o JOIN enderecos oe ON oe.id = o.endereco_id
+                     WHERE o.produto = i.produto AND o.qtd > 0 AND oe.ativo AND oe.tipo IN ('aereo', 'picking') AND oe.id <> e.id) AS outro
+       FROM itens_pedido i
+       JOIN LATERAL (SELECT e.id FROM associacoes a JOIN enderecos e ON e.id = a.endereco_id
+                      WHERE a.produto = i.produto AND e.codigo = i.endereco_codigo AND e.ativo AND e.tipo = 'picking'
+                      ORDER BY e.id LIMIT 1) e ON true
+       LEFT JOIN saldos s ON s.endereco_id = e.id AND s.produto = i.produto
+      WHERE i.pedido_id = $1 AND i.status = 'pendente'`, [pedidoId]);
+  let aguardando = 0;
+  for (const i of itens.filter((x) => x.outro)) {
+    await conexao.query("UPDATE itens_pedido SET abastecivel = true WHERE pedido_id = $1 AND sequencia = $2", [pedidoId, i.sequencia]);
+    const falta = faltaNoPicking({ qtd: i.qtd, demanda: await demandaNoPicking(conexao, i.produto, i.codigo, pedidoId), saldo: i.saldo });
+    if (falta > 0 && await esperarTarefa(conexao, { pedido: pedidoId, sequencia: i.sequencia, produto: i.produto, codigo: i.codigo, qtd: i.qtd })) aguardando++;
+  }
+  return aguardando;
+}
+
+// SEPARAÇÃO: o separador achou menos que o pedido num item abastecível (ação "aguardando"). O que ele pegou já saiu do
+// saldo; o resto espera a tarefa. Sem tarefa possível (nenhum saldo em outro endereço), a falta é de verdade.
+// Devolve true se o item ficou aguardando.
+export async function aguardarAbastecimentoDoItem(conexao, pedidoId, sequencia) {
+  const i = (await conexao.query(
+    `SELECT sequencia, produto, endereco_codigo AS codigo, qtd, qtd_separada AS separado FROM itens_pedido
+      WHERE pedido_id = $1 AND sequencia = $2`, [pedidoId, sequencia])).rows[0];
+  if (!i) return false;
+  if (await esperarTarefa(conexao, { pedido: pedidoId, ...i, achouMenos: true })) return true;
+  await conexao.query("UPDATE itens_pedido SET status = 'falta', motivo = $3 WHERE pedido_id = $1 AND sequencia = $2",
+    [pedidoId, sequencia, MOTIVO_SEM_ABASTECIMENTO]);
+  return false;
+}
+
+// a tarefa terminou (concluída, parcial ou cancelada): os itens que esperavam por ela ficam liberados para o separador
+export async function liberarItensDaTarefa(conexao, tarefaId) {
+  return (await conexao.query(
+    "UPDATE itens_pedido SET abastecimento = 'liberado' WHERE tarefa_abastecimento = $1 AND abastecimento = 'aguardando'", [tarefaId])).rowCount;
 }
 
 // abastecimento AUTOMÁTICO: depois de tudo o que tira saldo de um endereço. Só vale para picking com mínimo/máximo
@@ -193,7 +302,7 @@ async function detalhar(conexao, tarefas) {
   return tarefas.map((t) => ({ ...t, origens: origens.filter((o) => o.tarefaId === t.id).map(({ tarefaId, ...o }) => o) }));
 }
 const CAMPOS_TAREFA = `t.id::int AS id, t.produto, p.descricao, p.un, t.picking_id AS "pickingId", e.codigo AS "pickingCodigo",
-  t.prioridade, t.status, t.quem, t.usuario, t.criada, t.fim, t.necessidade,
+  t.prioridade, t.status, t.quem, t.usuario, t.criada, t.fim, t.necessidade, t.pedido,
   coalesce(s.qtd, 0) AS saldo, l.minimo, l.maximo`;
 const DE_TAREFA = `FROM tarefas_abastecimento t JOIN produtos p ON p.codigo = t.produto JOIN enderecos e ON e.id = t.picking_id
   LEFT JOIN saldos s ON s.endereco_id = t.picking_id AND s.produto = t.produto
@@ -267,6 +376,7 @@ export async function cancelarTarefa(conexao, id, usuario) {
   const t = await tarefaTravada(conexao, id);
   if (!t || !tarefaPendente(t)) throw new ErroDoAbastecimento(MSG_TAREFA_INDISPONIVEL);
   await conexao.query("UPDATE tarefas_abastecimento SET status = 'cancelada', fim = now(), usuario = coalesce($2, usuario) WHERE id = $1", [t.id, usuario]);
+  await liberarItensDaTarefa(conexao, t.id); // v146
 }
 
 // ---------- as ações que chegam da fila do coletor ----------
@@ -290,11 +400,13 @@ export async function aplicarAcaoDoAbastecimento(conexao, usuario, acao) {
 
   if (acao.tipo === "abastecimento.cancelar") {
     await conexao.query("UPDATE tarefas_abastecimento SET status = 'cancelada', fim = $2, usuario = $3 WHERE id = $1", [t.id, acao.feitaEm, usuario.login]);
+    await liberarItensDaTarefa(conexao, t.id); // v146
     return APLICADA;
   }
   if (acao.tipo === "abastecimento.parcial") {
     if (abastecidoDaTarefa(tarefa) === 0) return recusa("NADA FOI ABASTECIDO AINDA. PARA DESISTIR, CANCELE A TAREFA.");
     await conexao.query("UPDATE tarefas_abastecimento SET status = 'parcial', fim = $2, usuario = $3 WHERE id = $1", [t.id, acao.feitaEm, usuario.login]);
+    await liberarItensDaTarefa(conexao, t.id); // v146
     return APLICADA;
   }
 
@@ -326,5 +438,6 @@ export async function aplicarAcaoDoAbastecimento(conexao, usuario, acao) {
   await conexao.query(
     "UPDATE tarefas_abastecimento SET status = $2, usuario = $3, fim = CASE WHEN $2 = 'concluida' THEN $4::timestamptz END WHERE id = $1",
     [t.id, status, usuario.login, acao.feitaEm]);
+  if (status === "concluida") await liberarItensDaTarefa(conexao, t.id); // v146
   return APLICADA;
 }

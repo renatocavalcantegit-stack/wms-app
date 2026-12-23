@@ -211,7 +211,7 @@ function htmlDaGaveta(p, { itens = [], ciencias = [], erro = "" }) {
   const linhasItens = itens.map((i) => `<tr>
       <td>${i.status === "pendente" ? `<span class="sdot"></span>` : `<span class="sdot ok"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-11"/></svg></span>`}</td>
       <td><span class="gaddr">${esc(i.endereco_codigo)}</span>${temParte ? `<small>parte ${esc(i.parte)}</small>` : ""}</td>
-      <td>${esc(i.descricao)}<small>${esc(i.produto)}${i.status === "falta" ? ` · falta${i.motivo ? `: ${esc(i.motivo)}` : ""}` : ""}</small></td>
+      <td>${esc(i.descricao)}<small>${esc(i.produto)}${i.status === "falta" ? ` · falta${i.motivo ? `: ${esc(i.motivo)}` : ""}` : ""}${i.status === "pendente" && i.abastecimento === "aguardando" ? `<span class="c-abast">aguardando abastecimento</span>` : ""}</small></td>
       <td class="r">${i.qtd}</td><td class="r">${i.status === "pendente" && !i.qtd_separada ? 0 : i.qtd_separada}</td></tr>`).join("");
   const partes = p.sep.partes || [];
   const sepInfo = partes.length ? `<div class="dr-f"><small>Pedido dividido</small><b>${partes.length} partes</b><span>${partes.map((x) =>

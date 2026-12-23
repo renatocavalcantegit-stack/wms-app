@@ -88,7 +88,7 @@ async function noServidor(promessa, ok) {
 
 const num = (n) => Number(n).toLocaleString("pt-BR");
 const hora = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-const QUEM = { sistema: "Automática", coletor: "Coletor", gestor: "Gestor" };
+const QUEM = { sistema: "Automática", coletor: "Coletor", gestor: "Gestor", pedido: "Pedido" }; // v146: nasceu do pedido
 const COR_STATUS = { aberta: "g", andamento: "y", concluida: "v", parcial: "y", cancelada: "x" };
 const pilula = (cor, texto) => `<span class="ge-st ${cor}">${texto}</span>`;
 const pilulaPrioridade = (p) => pilula(p === "urgente" ? "r" : "g", PRIORIDADES[p]);
@@ -192,7 +192,7 @@ function linhaTarefa(t) {
     <td class="r">${num(abastecidoDaTarefa(t))} / ${num(planejadoDaTarefa(t))}</td>
     <td>${pilulaPrioridade(t.prioridade)}</td>
     <td>${pilula(COR_STATUS[t.status], STATUS_TAREFA[t.status])}</td>
-    <td class="ge-quando">${hora(t.criada)}<small>${QUEM[t.quem] || t.quem}${t.usuario ? ` · ${esc(t.usuario)}` : ""}</small></td>
+    <td class="ge-quando">${hora(t.criada)}<small>${QUEM[t.quem] || t.quem}${t.pedido ? ` ${esc(t.pedido)}` : ""}${t.usuario ? ` · ${esc(t.usuario)}` : ""}</small></td>
     <td class="r ge-acoes">${acoes}</td>
   </tr>`;
 }

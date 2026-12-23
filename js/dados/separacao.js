@@ -98,6 +98,8 @@ export function pedidoDoServidor(p) {
       checkout: i.checkout, tipo: tipoDoProduto(i.descricao), end: i.endereco_codigo,
       qtd: i.qtd, sep: i.qtd_separada, status: i.status, motivo: i.motivo,
       qtdPedida: i.qtd_pedida ?? i.qtd, devolver: i.qtd_devolver || 0,
+      // v146: abastecimento pelo pedido ("aguardando" | "liberado" | null) e se havia saldo em outro endereço
+      abast: i.abastecimento || null, abastecivel: !!i.abastecivel,
     })),
   };
 }
