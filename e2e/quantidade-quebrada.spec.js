@@ -32,16 +32,14 @@ test("separa 1,5 com falta, o picking baixa 1,5 e a conferência a granel lança
     await page.locator("#qtyInput").fill("1,2345");
     await expect(page.locator("#scanMsg")).toContainText("Quantidade inválida");
     await expect(page.locator("#btnConfirm")).toBeDisabled();
+    // v147: sem janela nem motivo; sem saldo em outro endereço (demonstração), o corte é registrado na hora
     await digitarQuantidade(page, "1,5");
-    await expect(page.locator("#sheetShort")).toBeVisible();
-    await expect(page.locator("#shortQty")).toHaveValue("1,5");
-    await page.locator("#shortReasons .chip").first().click();
-    await page.locator("#shortGo").click();
+    await expect(page.locator("#sheetShort")).toBeHidden();
   }
   await lerDoca(page, "R9002-P1-A100-AP101");
 
   const separado = (await separacao(page)).find((o) => o.id === "PV-10421").itens.find((i) => i.sku === "536");
-  expect([separado.sep, separado.status]).toEqual([1.5, "falta"]);
+  expect([separado.sep, separado.status, separado.motivo]).toEqual([1.5, "falta", "Quantidade insuficiente"]);
   expect(saldo(await estoque(page), i536.end, "536")).toBeCloseTo(antes - 1.5, 3);
 
   // conferência: o granel abre com o que falta (1,5) e o Enter lança 1,5

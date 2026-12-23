@@ -959,7 +959,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     if (etapa() !== "quantidade") return;
     const v = digitado(), total = solicitado();
     if (v == null || Number.isNaN(v) || v > total) return;
-    if (v < total) { openShort(v); return; }
+    if (v < total) { resolverFalta(v); return; } // v147: sem janela, o sistema decide (abastecimento ou corte)
     if (lote) {
       // só a caixa da vez: a parada termina quando todas as caixas foram confirmadas
       const l = vez(), i = itemDaLinha(l);
@@ -1019,48 +1019,32 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
 
   // v146: só falta o que espera o abastecimento. Não dá para ler a doca: o separador pausa e volta quando a tarefa
   // terminar (o coletor confere no servidor a cada 15 s com o pedido aberto, e a lista a cada 30 s).
-  function aguardarNoFim() {
+  function aguardarNoFim(msg) {
     const ps = lote ? pedidosDoLote(lote) : current ? [current] : [];
     const n = ps.reduce((t, o) => t + itensAguardando(o.itens).length, 0);
     current = null; lote = null; save(); closeSheets(); renderHome(); show("viewHome");
     beep(false); vibrate([80, 50, 80]);
-    toast(`Aguardando abastecimento de ${n} item(ns) · separe outro pedido e volte quando liberar`);
+    toast(msg || `Aguardando abastecimento de ${n} item(ns) · separe outro pedido e volte quando liberar`);
   }
 
-  // falta
-  let reason = "Endereço vazio";
-  // v146: no item que tem saldo em outro endereço (e ainda não passou por um abastecimento), a falta vira
-  // "aguardando abastecimento": o separador pega o que tem e o resto vem da tarefa urgente
-  let aguardar = false;
+  // FALTA (v147, decisão do user em 23/12/2026): sem escolher motivo. O separador confere no endereço e pega o que tem;
+  // confirmou menos que o pedido (ou tocou em "Endereço vazio" = 0), o sistema decide sozinho:
+  //   o produto tem saldo em outro endereço (e o item ainda não passou por um abastecimento) → aguarda a tarefa de
+  //     abastecimento urgente: ele pula o item (no último, volta à lista e aguarda);
+  //   não tem → é furo de estoque: corte registrado, ele segue. O servidor avisa o gestor de estoque (divergência)
+  //     quando o sistema ainda tinha saldo ali (no abastecimento também).
+  // Sem rede, a decisão é a do coletor (pela marca "abastecivel" que veio com o pedido).
   const itemDaFalta = () => (lote ? itemDaLinha(vez()) : item());
-  function openShort(qtd) {
-    const total = solicitado();
-    aguardar = podeAguardar(itemDaFalta());
-    $("#shortTitulo").textContent = aguardar ? "Faltou no endereço" : "Registrar falta";
-    $("#shortDica").hidden = !aguardar;
-    $("#shortReasons").hidden = aguardar;
-    $("#shortGo").textContent = aguardar ? "Aguardar abastecimento" : "Confirmar falta";
-    $("#shortGo").className = `btn ${aguardar ? "primary" : "danger"} block`;
+  const motivoDaFalta = (q) => (q > 0 ? "Quantidade insuficiente" : "Endereço vazio");
+  function openShort() {
     $("#shortDesc").textContent = lote
-      ? `${parada().desc} · caixa ${vez().pos} (${vez().pedido}) · solicitado ${fq(total)} un.`
-      : `${item().desc} · solicitado ${fq(total)} un.`;
+      ? `${parada().desc} · caixa ${vez().pos} (${vez().pedido}) · solicitado ${fq(solicitado())} un.`
+      : `${item().desc} · solicitado ${fq(solicitado())} un.`;
     $("#shortCampos").hidden = false; $("#shortTodas").hidden = true;
-    $("#shortQty").value = fq(qtd ?? (Number.isNaN(digitado()) ? 0 : digitado() ?? 0));
     openSheet("sheetShort");
   }
   $("#btnShort").addEventListener("click", () => enderecoOk() && openShort());
-  $("#shortReasons").addEventListener("click", (e) => {
-    const c = e.target.closest(".chip"); if (!c) return;
-    reason = c.dataset.r;
-    $$("#shortReasons .chip").forEach((x) => x.classList.toggle("active", x === c));
-  });
-  // quanto achou na falta: de zero até menos que o solicitado (pode ser quebrado). null = inválido, avisa e não fecha.
-  function quantidadeDaFalta(total) {
-    const q = lerQuantidade($("#shortQty").value.trim() || "0");
-    if (quantidadeValida(q) && q < total) return q;
-    toast(`Informe de 0 até menos que ${fq(total)} (até 3 casas depois da vírgula).`);
-    return null;
-  }
+  $("#shortGo").addEventListener("click", () => resolverFalta(0));
   // lote: a falta é da caixa da vez (o que o separador colocou nela)
   function lancarFalta(l, q, motivo) {
     const i = itemDaLinha(l);
@@ -1078,61 +1062,61 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   }
   function fecharFaltaDoLote(l, q) {
     save(); closeSheets(); vibrate(40);
-    toast(`Falta registrada · caixa ${l.pos} ${fq(q)}/${fq(l.qtd)}`);
-    depoisDaCaixa(`Falta na caixa ${l.pos}`);
+    toast(`Corte registrado · caixa ${l.pos} ${fq(q)}/${fq(l.qtd)}`);
+    depoisDaCaixa(`Corte na caixa ${l.pos}`);
   }
-  // endereço vazio (falta com 0): pergunta se as outras caixas desta parada também ficam com falta
+  // endereço vazio no lote (corte com 0): pergunta se as outras caixas desta parada também ficam sem o produto
   let faltaPendente = null; // { caixa, outras, motivo }
-  $("#shortGo").addEventListener("click", () => {
-    if (aguardar) {
-      const q = quantidadeDaFalta(solicitado()); if (q == null) return;
+  function resolverFalta(q) {
+    const motivo = motivoDaFalta(q);
+    if (podeAguardar(itemDaFalta())) {
       if (lote) {
         // a caixa da vez fica com o que ele achou; as outras desta parada não vão ter nada até o abastecimento
         const l = vez();
         aguardarAbastecimento(l.pedido, itemDaLinha(l), l.idx, q);
         outrasCaixasPendentes(parada(), l).forEach((x) => podeAguardar(itemDaLinha(x)) && aguardarAbastecimento(x.pedido, itemDaLinha(x), x.idx, 0));
         save(); closeSheets(); vibrate(40);
-        toast(`Caixa ${l.pos} aguardando abastecimento · siga para a próxima parada`);
+        toast("Produto gerou tarefa de abastecimento · siga para a próxima parada");
         return depoisDaCaixa("Aguardando abastecimento");
       }
       aguardarAbastecimento(current.id, item(), current.itens.indexOf(item()), q);
       save(); closeSheets(); vibrate(40);
-      toast("Aguardando abastecimento · siga para o próximo item");
+      if (!current.itens.some(separavel)) return aguardarNoFim("Produto gerou tarefa de abastecimento · aguarde o abastecimento");
+      toast("Produto gerou tarefa de abastecimento · pule para o próximo item");
       return next();
     }
     if (lote) {
       const l = vez();
-      const q = quantidadeDaFalta(solicitado()); if (q == null) return;
-      lancarFalta(l, q, reason);
+      lancarFalta(l, q, motivo);
       const outras = q === 0 ? outrasCaixasPendentes(parada(), l) : [];
       if (!outras.length) return fecharFaltaDoLote(l, q);
       save();
-      faltaPendente = { caixa: l, outras, motivo: reason };
+      faltaPendente = { caixa: l, outras, motivo };
       const nomes = outras.map((x) => x.pos).join(", ");
       $("#shortTodasT").textContent = `Nada no endereço para a caixa ${l.pos}. As caixas ${nomes} desta parada também vão ficar sem este produto?`;
       $("#shortTodasSim").textContent = `Sim, falta também na${outras.length > 1 ? "s caixas" : " caixa"} ${nomes}`;
       $("#shortTodasNao").textContent = `Não, só a caixa ${l.pos}`;
       $("#shortCampos").hidden = true; $("#shortTodas").hidden = false;
+      if ($("#sheetShort").hidden) openSheet("sheetShort"); // veio do "Confirmar 0 de N" sem a janela
       return;
     }
     const i = item();
-    const q = quantidadeDaFalta(solicitado()); if (q == null) return;
     const sep = arredondarQtd(jaSeparado(i) + q); // v146: o que já estava na caixa + o que achou agora
-    Object.assign(i, { sep, status: "falta", motivo: reason });
-    registrar("separacao.item", { pedido: current.id, sequencia: seqDoItem(i, current.itens.indexOf(i)), qtdSeparada: sep, status: "falta", motivo: reason, endereco: enderecoLido() });
+    Object.assign(i, { sep, status: "falta", motivo });
+    registrar("separacao.item", { pedido: current.id, sequencia: seqDoItem(i, current.itens.indexOf(i)), qtdSeparada: sep, status: "falta", motivo, endereco: enderecoLido() });
     save(); closeSheets(); vibrate(40);
     baixar(current.id, { ...i, sep: q });
-    toast(`Falta registrada · ${fq(sep)}/${fq(i.qtd)}`);
+    toast(current.itens.some(separavel) ? "Corte registrado · siga para o próximo item" : `Corte registrado · ${fq(sep)}/${fq(i.qtd)}`);
     next();
-  });
+  }
 
   $("#shortTodasSim").addEventListener("click", () => {
     const f = faltaPendente; if (!f) return;
     f.outras.forEach((x) => lancarFalta(x, 0, f.motivo));
     faltaPendente = null;
     save(); closeSheets(); vibrate(40);
-    toast(`Falta registrada · caixas ${[f.caixa, ...f.outras].map((x) => x.pos).join(", ")}`);
-    depoisDaCaixa("Falta registrada");
+    toast(`Corte registrado · caixas ${[f.caixa, ...f.outras].map((x) => x.pos).join(", ")}`);
+    depoisDaCaixa("Corte registrado");
   });
   $("#shortTodasNao").addEventListener("click", () => {
     const f = faltaPendente; if (!f) return;

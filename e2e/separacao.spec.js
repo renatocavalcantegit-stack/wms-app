@@ -43,15 +43,13 @@ test("lote com falta: cada caixa tem a sua quantidade e cada pedido chega sozinh
     await expect(page.locator("#qtyReq")).toHaveText(String(p.linhas[0].qtd));
     await expect(page.locator("#loteBox .caixa.atual")).toContainText(nP(p.linhas[0].pedido));
     await expect(page.locator("#loteBox .caixa.espera")).toContainText(nP(p.linhas[1].pedido));
-    // caixa A: achou 2 a menos → falta só nela
+    // caixa A: achou 2 a menos → corte só nela (v147: sem janela, o sistema decide)
     await digitarQuantidade(page, p.linhas[0].qtd - 2);
-    await expect(page.locator("#sheetShort")).toBeVisible();
-    await page.locator("#shortReasons .chip").first().click();
-    await page.locator("#shortGo").click();
+    await expect(page.locator("#sheetShort")).toBeHidden();
     // caixa B, sem bipar de novo: não sobrou nada (0). É a última caixa: não pergunta das outras
     await expect(page.locator(".qty-l")).toHaveText("Caixa B · quantidade");
     await digitarQuantidade(page, 0);
-    await page.locator("#shortGo").click();
+    await expect(page.locator("#sheetShort")).toBeHidden();
   }
   await lerDoca(page, "R9002-P1-A100-AP102");
   await expect(page.locator("#doneDoca")).toContainText("2 pedidos");
@@ -80,8 +78,7 @@ test("endereço vazio no lote: falta com 0 na caixa A marca as outras caixas da 
     if (p !== comum) { await separarParada(page, p); continue; }
     if (!(await page.locator("#addrStatus").innerText()).includes("confirmado")) await ler(page, p.end);
     await ler(page, p.sku);
-    await page.locator("#btnShort").click();
-    await page.locator("#shortQty").fill("0");
+    await page.locator("#btnShort").click(); // v147: "Endereço vazio"
     await page.locator("#shortGo").click();
     // pergunta antes de marcar a caixa B
     await expect(page.locator("#shortTodas")).toBeVisible();

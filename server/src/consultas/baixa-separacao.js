@@ -6,7 +6,8 @@
 //   saldos              o saldo do endereço diminui (zerado sai da tabela)
 //   volumes_conteudo    o que saiu de dentro de um volume (o solto vai primeiro)
 //   movimentos          tipo "separacao", origem = o endereço, pedido = o pedido
-//   divergencias_saldo  o separador pegou mais do que o sistema tinha (o saldo para em zero)
+//   divergencias_saldo  o separador pegou mais do que o sistema tinha (o saldo para em zero) · v147: ou achou menos
+//                       (registrarFaltaNoEndereco: o que sobra no sistema não está na prateleira)
 // Devolve o ID do endereço de onde saiu (v93: aplicar-acoes.js confere se o picking chegou no mínimo).
 import { enderecoDaBaixa, planejarBaixa } from "../../../compartilhado/regras/baixa-separacao.js";
 import { arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
@@ -74,10 +75,31 @@ export async function tirarDoVolumeNoBanco(conexao, codigo, produto, qtd, tinha)
   if (!sobrou) await conexao.query("UPDATE volumes_entrada SET endereco_id = NULL WHERE codigo = $1", [codigo]);
 }
 
-async function registrarDivergencia(conexao, { enderecoId, codigo, produto, pedido, usuario, quando, sistema, separado }) {
+async function registrarDivergencia(conexao, { enderecoId, codigo, produto, pedido, usuario, quando, sistema, separado, tipo = "acima" }) {
   await conexao.query(
-    `INSERT INTO divergencias_saldo (endereco_id, endereco_codigo, produto, pedido, usuario, quando, sistema, separado, diferenca)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [enderecoId, codigo, produto, pedido, usuario, quando, sistema, separado, arredondarQtd(separado - sistema)],
+    `INSERT INTO divergencias_saldo (endereco_id, endereco_codigo, produto, pedido, usuario, quando, sistema, separado, diferenca, tipo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    [enderecoId, codigo, produto, pedido, usuario, quando, sistema, separado, arredondarQtd(Math.abs(separado - sistema)), tipo],
   );
+}
+
+// v147 (decisão do user em 23/12/2026): o separador confirmou MENOS do que o pedido (falta, ou aguardando o
+// abastecimento). Ele pega tudo o que tem no endereço; então, se depois da baixa o sistema ainda tem saldo ali, esse
+// saldo não existe: é furo de estoque → divergência "falta" para o gestor de estoque (o caminho é o inventário
+// rotativo). O saldo não muda aqui: quem corrige é a contagem.
+// Uma só aberta por endereço e produto (no lote, cada caixa da parada manda a sua falta).
+// achou = o que ele pegou do endereço nesta confirmação (0 = endereço vazio)
+export async function registrarFaltaNoEndereco(conexao, { pedido, produto, codigo, idLido = null, achou = 0, usuario, quando }) {
+  const endereco = enderecoDaBaixa({ idLido, codigo, candidatos: await candidatos(conexao, { idLido, codigo, produto }) });
+  if (!endereco) return false;
+  const sobra = Number((await conexao.query(
+    "SELECT qtd FROM saldos WHERE endereco_id = $1 AND produto = $2", [endereco.id, produto])).rows[0]?.qtd ?? 0);
+  if (!(sobra > 0)) return false;
+  const jaAberta = (await conexao.query(
+    "SELECT 1 FROM divergencias_saldo WHERE endereco_id = $1 AND produto = $2 AND tipo = 'falta' AND status = 'aberta'",
+    [endereco.id, produto])).rowCount;
+  if (jaAberta) return false;
+  await registrarDivergencia(conexao, { enderecoId: endereco.id, codigo: endereco.codigo, produto, pedido, usuario, quando,
+    sistema: arredondarQtd(sobra + achou), separado: achou, tipo: "falta" });
+  return true;
 }

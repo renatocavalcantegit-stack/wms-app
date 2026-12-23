@@ -1060,6 +1060,21 @@ produção por um interruptor.
   Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
   (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
 
+## Falta sem motivo e divergência "achou a menos" (v147)
+
+Decisão do user (23/12/2026). O coletor não pergunta mais o motivo: confirmou menos que o pedido (ou "Endereço vazio",
+que confirma 0), o coletor decide pela marca `abastecivel` (v146): **aguardando** o abastecimento ou **falta** (corte),
+com o motivo "Endereço vazio" (0) ou "Quantidade insuficiente".
+
+- **Divergência "falta"** (`divergencias_saldo.tipo`, migração 044; a de sempre é `acima`): em `aplicar-acoes.js`,
+  depois da baixa de um `separacao.item` com status `falta` ou `aguardando`, `registrarFaltaNoEndereco`
+  (`baixa-separacao.js`) olha o saldo que **sobrou** no endereço. Sobrou saldo → ele não existe na prateleira (o
+  separador pega tudo o que tem): divergência com `sistema` = o saldo antes, `separado` = o que ele achou, `diferenca`
+  = o que sobrou. O saldo não muda: quem corrige é a contagem (inventário rotativo pela tela, como a de sempre).
+- Uma só aberta por endereço e produto (no lote, cada caixa da parada manda a sua falta).
+- Não registra quando o sistema não tinha mais do que ele achou (ex.: sistema 8, pedido 10, achou 8: a falta é real
+  e o sistema já sabia).
+
 ## Abastecimento pelo pedido (v146)
 
 Decisão do user (23/12/2026): o pedido pede 10, o picking tem 8 e outro endereço tem 1000 → o item **não é cortado**:

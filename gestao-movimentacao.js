@@ -276,10 +276,12 @@ function telaLimites(db, f, abas) {
 }
 
 // =====================================================================
-// DIVERGÊNCIAS DE SALDO (a separação confirmou mais do que o sistema tinha no endereço)
+// DIVERGÊNCIAS DE SALDO (a separação confirmou mais do que o sistema tinha no endereço, ou v147: achou menos)
 // =====================================================================
 const abertas = (db) => db.divergencias.filter((d) => d.status === "aberta").length;
 const STATUS_DIVERGENCIA = { aberta: ["r", "Aberta"], inventario: ["b", "Em inventário"], encerrada: ["x", "Encerrada"] };
+// v147: acima = pegou mais do que o sistema tinha · falta = achou menos (o que sobrou no sistema não está lá)
+const TIPO_DIVERGENCIA = { acima: "Pegou a mais", falta: "Achou a menos" };
 
 function telaDivergencias(db, f, abas) {
   // linha normalizada (o formato do servidor): com enderecoCodigo e descricao
@@ -288,7 +290,7 @@ function telaDivergencias(db, f, abas) {
     .map((d) => ({ ...d, enderecoCodigo: enderecoPorId(db, d.enderecoId)?.codigo ?? d.enderecoId, descricao: produtoPorCodigo(db, d.produto)?.descricao || "" })), f);
   return `
   <div class="ge-head">
-    <div><h1>Movimentação</h1><p class="ge-sub">O separador confirmou mais do que o sistema tinha no endereço. O saldo parou em zero; a diferença está aqui para investigar. O caminho sugerido é um inventário rotativo do endereço.</p></div>
+    <div><h1>Movimentação</h1><p class="ge-sub">O separador achou no endereço uma quantidade diferente da do sistema: pegou a mais (o saldo parou em zero) ou achou a menos (o saldo que sobrou no sistema não está lá). A diferença está aqui para investigar. O caminho sugerido é um inventário rotativo do endereço.</p></div>
   </div>
   ${abas}
   <div class="ge-filtros">
@@ -297,8 +299,8 @@ function telaDivergencias(db, f, abas) {
   </div>
   <div class="ge-card">
     <table class="ge-tab">
-      <thead><tr><th class="r">Nº</th><th>Quando</th><th>Endereço</th><th>Produto</th><th>Pedido</th><th class="r">Sistema</th><th class="r">Separado</th><th class="r">Diferença</th><th>Situação</th><th></th></tr></thead>
-      <tbody>${itens === null ? linhaCarregando(10) : itens.map((d) => {
+      <thead><tr><th class="r">Nº</th><th>Quando</th><th>Endereço</th><th>Produto</th><th>Pedido</th><th>O que houve</th><th class="r">Sistema</th><th class="r">Separado</th><th class="r">Diferença</th><th>Situação</th><th></th></tr></thead>
+      <tbody>${itens === null ? linhaCarregando(11) : itens.map((d) => {
         const [cor, rotulo] = STATUS_DIVERGENCIA[d.status];
         const acao = d.status === "aberta"
           ? `<button class="ge-link" data-invdiverg="${d.id}">Inventário rotativo</button> <button class="ge-link" data-encdiverg="${d.id}">Encerrar</button>`
@@ -306,9 +308,9 @@ function telaDivergencias(db, f, abas) {
         return `<tr data-divergencia="${d.id}">
           <td class="r">${d.id}</td><td>${hora(d.quando)}</td><td><span class="gaddr">${esc(d.enderecoCodigo ?? "—")}</span></td>
           <td><b class="mono">${esc(d.produto)}</b> <span class="ge-desc">${esc(d.descricao)}</span></td>
-          <td>${esc(d.pedido ? nP(d.pedido) : "—")}</td><td class="r">${num(d.sistema)}</td><td class="r">${num(d.separado)}</td>
+          <td>${esc(d.pedido ? nP(d.pedido) : "—")}</td><td>${TIPO_DIVERGENCIA[d.tipo] || TIPO_DIVERGENCIA.acima}</td><td class="r">${num(d.sistema)}</td><td class="r">${num(d.separado)}</td>
           <td class="r ge-neg">${num(d.diferenca)}</td><td>${pilula(cor, rotulo)}</td><td class="r">${acao}</td></tr>`;
-      }).join("") || `<tr><td colspan="10" class="ge-vazio">Nenhuma divergência de saldo.</td></tr>`}</tbody>
+      }).join("") || `<tr><td colspan="11" class="ge-vazio">Nenhuma divergência de saldo.</td></tr>`}</tbody>
     </table>
     ${rodape}
   </div>`;

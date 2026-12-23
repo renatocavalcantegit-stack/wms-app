@@ -156,6 +156,41 @@ test("separação: sem saldo em outro endereço, o aguardando vira falta na hora
   assert.deepEqual([i.status, Number(i.sep), i.motivo, i.abastecimento], ["falta", 3, MOTIVO_SEM_ABASTECIMENTO, null]);
 });
 
+// v147: achou menos e o sistema ainda tem saldo no endereço → divergência "falta" ao gestor de estoque (uma só aberta)
+const divergencias = async (produto) => (await pool.query(
+  "SELECT tipo, sistema::float, separado::float, diferenca::float, status FROM divergencias_saldo WHERE produto = $1 ORDER BY id", [produto])).rows;
+
+test("v147: o sistema tinha 2 e ele achou 1 → corte e divergência 'falta' de 1 para o gestor de estoque", async () => {
+  const p = await prepararProduto(2, 0);
+  const id = await importar(3006, p.produto, 2);
+  await sincronizar("separador", [
+    acao("separacao.iniciar", { pedido: id }),
+    acao("separacao.item", { pedido: id, sequencia: 1, qtdSeparada: 1, status: "falta", motivo: "Quantidade insuficiente" })]);
+  assert.deepEqual(await divergencias(p.produto), [{ tipo: "falta", sistema: 2, separado: 1, diferenca: 1, status: "aberta" }]);
+  const lista = (await pedir("gestorestoque", "GET", "/api/estoque/divergencias?busca=" + p.produto)).corpo;
+  assert.equal(lista.itens[0].tipo, "falta");
+});
+
+test("v147: endereço vazio com saldo no sistema e outro endereço com saldo → aguarda o abastecimento e avisa o furo", async () => {
+  const p = await prepararProduto(5, 1000);
+  const id = await importar(3007, p.produto, 3); // o picking cobre: nasce sem esperar
+  assert.equal((await item(id)).abastecimento, null);
+  await sincronizar("separador", [
+    acao("separacao.iniciar", { pedido: id }),
+    acao("separacao.item", { pedido: id, sequencia: 1, qtdSeparada: 0, status: "aguardando" })]);
+  assert.equal((await item(id)).abastecimento, "aguardando");
+  assert.deepEqual(await divergencias(p.produto), [{ tipo: "falta", sistema: 5, separado: 0, diferenca: 5, status: "aberta" }]);
+});
+
+test("v147: achou tudo o que o sistema tinha (8 de 10, sistema 8) → sem divergência", async () => {
+  const p = await prepararProduto(8, 0);
+  const id = await importar(3008, p.produto, 10);
+  await sincronizar("separador", [
+    acao("separacao.iniciar", { pedido: id }),
+    acao("separacao.item", { pedido: id, sequencia: 1, qtdSeparada: 8, status: "falta", motivo: "Quantidade insuficiente" })]);
+  assert.deepEqual(await divergencias(p.produto), []);
+});
+
 test("mínimo 10 e máximo 100 em todo picking: só onde ainda não tem (o que o gestor ajustou fica)", async () => {
   const { previaDosLimites, gravarLimitesPadrao } = await import("../db/limites-padrao.js");
   const [p] = produtos;

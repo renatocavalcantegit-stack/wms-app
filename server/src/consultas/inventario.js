@@ -269,7 +269,7 @@ export async function listarDivergencias(pool, { busca = "" }, pagina, porPagina
   const total = Number((await pool.query(`SELECT count(*) ${de} WHERE ${filtro}`, [b])).rows[0].count);
   const { rows } = await pool.query(
     `SELECT d.id::int AS id, d.quando, d.endereco_id AS "enderecoId", coalesce(e.codigo, d.endereco_codigo) AS "enderecoCodigo",
-            d.produto, p.descricao, d.pedido, d.usuario, d.sistema, d.separado, d.diferenca, d.status,
+            d.produto, p.descricao, d.pedido, d.usuario, d.sistema, d.separado, d.diferenca, d.tipo, d.status,
             d.inventario_id::int AS inventario, d.tratada_por AS "tratadaPor", d.tratada_em AS "tratadaEm"
        ${de} WHERE ${filtro} ORDER BY (d.status = 'aberta') DESC, d.id DESC LIMIT $2 OFFSET $3`,
     [b, porPagina, (pagina - 1) * porPagina]);

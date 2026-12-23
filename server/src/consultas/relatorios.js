@@ -284,7 +284,7 @@ export async function estoqueDoPainel(pool) {
          LEFT JOIN usuarios u ON u.login = t.usuario
         WHERE t.status IN ('aberta', 'andamento') ORDER BY (t.prioridade = 'urgente') DESC, t.criada`),
     pool.query(
-      `SELECT d.id, d.endereco_codigo AS endereco, d.produto, p.descricao, d.pedido, d.quando, d.diferenca::float AS diferenca
+      `SELECT d.id, d.endereco_codigo AS endereco, d.produto, p.descricao, d.pedido, d.quando, d.diferenca::float AS diferenca, d.tipo
          FROM divergencias_saldo d JOIN produtos p ON p.codigo = d.produto WHERE d.status = 'aberta' ORDER BY d.quando`),
     pool.query(`SELECT count(*)::int AS n FROM notas_entrada WHERE finalizada_em >= (now() AT TIME ZONE '${FUSO}')::date AT TIME ZONE '${FUSO}'`),
     // v134: a fila de transferências para o Sankhya (as abertas, as mais antigas primeiro)

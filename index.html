@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=146">
+  <link rel="stylesheet" href="styles.css?v=147">
 </head>
 <body class="coletor-app">
 
@@ -182,7 +182,7 @@
     </main>
 
     <footer class="pick-foot">
-      <button id="btnShort" class="btn ghost"><span class="sp-longo">Registrar falta</span><span class="sp-curto">Falta</span></button>
+      <button id="btnShort" class="btn ghost"><span class="sp-longo">Endereço vazio</span><span class="sp-curto">Vazio</span></button>
       <button id="btnConfirm" class="btn primary grow" data-tecla="Enter">Confirmar item</button>
       <button id="btnPular" class="btn primary grow" hidden>Pular item · aguardando abastecimento</button>
     </footer>
@@ -454,21 +454,11 @@
 
   <div id="sheetShort" class="sheet" hidden>
     <div class="sheet-grip"></div>
-    <p class="sheet-title" id="shortTitulo">Registrar falta</p>
+    <p class="sheet-title">Endereço vazio</p>
     <p id="shortDesc" class="muted"></p>
-    <p id="shortDica" class="sp-abast-dica" hidden>Pegue o que tem no endereço. O que falta vem do abastecimento: siga para os outros itens e volte quando ele for liberado.</p>
     <div id="shortCampos">
-    <label class="field">
-      <span>Quantidade encontrada</span>
-      <input id="shortQty" type="text" inputmode="decimal" autocomplete="off">
-    </label>
-    <div class="chips" id="shortReasons">
-      <button class="chip active" data-r="Endereço vazio">Endereço vazio</button>
-      <button class="chip" data-r="Quantidade insuficiente">Qtd. insuficiente</button>
-      <button class="chip" data-r="Produto avariado">Avariado</button>
-      <button class="chip" data-r="Produto divergente">Divergente</button>
-    </div>
-    <button id="shortGo" class="btn danger block">Confirmar falta</button>
+    <p class="sp-abast-dica">Confira bem: não há nenhuma unidade no endereço? O sistema vê se dá para abastecer; se não der, registra o corte.</p>
+    <button id="shortGo" class="btn danger block">Confirmar endereço vazio</button>
     </div>
     <!-- lote: falta com 0 numa caixa (endereço vazio) pergunta se as outras caixas da parada também ficam com falta -->
     <div id="shortTodas" class="falta-todas" hidden>
@@ -500,6 +490,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=146"></script>
+  <script type="module" src="app.js?v=147"></script>
 </body>
 </html>

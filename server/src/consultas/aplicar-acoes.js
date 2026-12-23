@@ -7,7 +7,7 @@ import { criarDevolucao, somarNaEntrega, marcarEntregue, anotarNaOcorrencia } fr
 import { aplicarCiencia } from "./observacao.js";
 import { aplicarAcaoDaRecepcao } from "./recepcao.js";
 import { aplicarTransferencia } from "./transferencia.js";
-import { baixarDaSeparacao } from "./baixa-separacao.js";
+import { baixarDaSeparacao, registrarFaltaNoEndereco } from "./baixa-separacao.js";
 import { aplicarAcaoDoAbastecimento, verificarAutomatico, aguardarAbastecimentoDoItem } from "./abastecimento.js";
 import { aplicarAcaoDoInventario } from "./inventario.js";
 import { quantoBaixar } from "../../../compartilhado/regras/baixa-separacao.js";
@@ -90,6 +90,18 @@ export async function aplicarAcao(conexao, usuario, acao) {
   // v146: achou menos num item abastecível: o que pegou já saiu do saldo; o resto espera a tarefa urgente
   // (sem saldo em outro endereço, vira falta de verdade e entra no corte logo abaixo)
   for (const sequencia of r.abastecer || []) await aguardarAbastecimentoDoItem(conexao, pedidoId, sequencia);
+  // v147: achou menos do que o pedido e o sistema ainda tem saldo no endereço → divergência "falta" ao gestor de estoque
+  if (acao.tipo === "separacao.item" && pedido.status !== "cancelado") {
+    const { status, qtdSeparada } = acao.dados;
+    if (status === "falta" || status === "aguardando") {
+      const item = itens.find((i) => i.sequencia === Number(acao.dados.sequencia));
+      if (item) {
+        await registrarFaltaNoEndereco(conexao, { pedido: pedidoId, produto: item.produto, codigo: item.enderecoCodigo,
+          idLido: acao.dados.endereco ?? null, achou: quantoBaixar(item.qtdSeparada, Number(qtdSeparada) || 0),
+          usuario: usuario.login, quando: acao.feitaEm });
+      }
+    }
+  }
   // v75: o que saiu da caixa (o separador confirmou o pedido do gestor, ou pegou sem rede um item de pedido cancelado)
   // vira entrada pendente no estoque, entregue por ele. Pedido cancelado: soma na devolução que ainda espera a entrega.
   const pedidoOriginal = pedido?.pedidoPai || pedido?.id;
