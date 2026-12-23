@@ -60,9 +60,9 @@ function agora(u) {
 
 function linhas() {
   const b = busca.trim().toLowerCase();
-  const vistos = lista.filter((u) => (verInativos || u.ativo) && (!b || u.nome.toLowerCase().includes(b) || u.login.includes(b)));
+  const vistos = lista.filter((u) => (verInativos || u.ativo) && (!b || u.nome.toLowerCase().includes(b) || u.entraCom.includes(b)));
   return vistos.map((u) => `<tr class="${u.ativo ? "" : "gq-eq-off"}">
-      <td><b>${esc(u.nome)}</b><small>${esc(u.login)}${u.ativo ? "" : " · desativado"}</small></td>
+      <td><b>${esc(u.nome)}</b><small>${esc(u.entraCom)}${u.ativo ? "" : " · desativado"}</small></td>
       <td>${esc(TIPOS[u.perfil] || u.perfil)}</td>
       <td>${PERFIS_DA_OPERACAO.includes(u.perfil) ? esc(SETORES[u.setorPadrao]) : `<span class="gq-eq-nd">—</span>`}</td>
       <td>${agora(u)}</td>
@@ -76,7 +76,7 @@ function desenharLista() {
   const inativos = lista.length - ativos.length;
   ctx.abrirJanela(`<h2>Equipe</h2>
     <p>${perfis.length === 1 ? "Os estoquistas que usam o WMS." : "Quem usa o WMS."} O PIN é só da pessoa: você define ou troca, mas não vê.
-      Separador e conferente entram no <b>setor padrão</b>; no coletor eles separam, no computador do posto conferem.</p>
+      Separador e conferente entram no <b>setor padrão</b>; no coletor eles separam, no computador da conferência conferem.</p>
     ${semPin ? `<p class="gq-eq-aviso">${semPin} usuário(s) sem PIN: só entram depois que você definir.</p>` : ""}
     <div class="gq-eq-barra">
       <input type="search" id="gqEqBusca" placeholder="Buscar por nome ou usuário" value="${esc(busca)}" autocomplete="off">
@@ -114,8 +114,8 @@ function formulario(u) {
   const perfil = u?.perfil || perfis[0];
   ctx.abrirJanela(`<h2>${novo ? "Novo usuário" : `Editar ${esc(u.nome)}`}</h2>
     <label class="field"><span>Nome</span><input id="gqEqNome" maxlength="60" value="${esc(u?.nome)}" autocomplete="off"></label>
-    <label class="field"><span>Usuário${novo ? " (é com ele que a pessoa entra; não muda depois)" : ""}</span>
-      <input id="gqEqLogin" maxlength="30" value="${esc(u?.login)}" ${novo ? "" : "disabled"} autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label class="field"><span>Usuário (é com ele que a pessoa entra)</span>
+      <input id="gqEqLogin" maxlength="30" value="${esc(u?.entraCom)}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
     <div class="row2">
       <label class="field"><span>Tipo</span><select id="gqEqTipo">${opcoes(perfil)}</select></label>
       <label class="field" id="gqEqSetorL"><span>Setor padrão</span><select id="gqEqSetor">
@@ -151,9 +151,11 @@ function formulario(u) {
     } else {
       const ativo = $("#gqEqAtivo").checked;
       if (u.ativo && !ativo && !window.confirm(`Desativar ${u.nome}?${u.conectado ? "\n\nEle está conectado agora: a sessão termina e o aparelho volta para o login." : ""}`)) return;
-      const r = await alterarUsuario(ctx.sess, u.login, { ...dados, ativo });
+      // v148: o usuário de entrada pode mudar (o histórico continua ligado à mesma pessoa)
+      const entraCom = $("#gqEqLogin").value.trim().toLowerCase(), mudou = entraCom !== u.entraCom;
+      const r = await alterarUsuario(ctx.sess, u.login, { ...dados, ativo, ...(mudou ? { entraCom } : {}) });
       if (!r.ok) return erro(r.erro);
-      ctx.toast(!ativo && u.ativo ? `${u.nome} desativado` : `${r.usuario.nome} salvo${r.encerradas ? " · a sessão aberta terminou (vale no próximo login)" : ""}`);
+      ctx.toast(!ativo && u.ativo ? `${u.nome} desativado` : mudou ? `${r.usuario.nome} salvo · agora entra com "${r.usuario.entraCom}"` : `${r.usuario.nome} salvo${r.encerradas ? " · a sessão aberta terminou (vale no próximo login)" : ""}`);
     }
     await carregar();
   };

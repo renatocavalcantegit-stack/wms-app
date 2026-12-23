@@ -1,7 +1,7 @@
 // Doteo WMS — EQUIPE: cadastro de usuários e a operação de cada um (v96). Sem tela e sem banco: só as decisões.
 //
 // Cadastro (aprovado em 12/12/2026):
-//   - nome, usuário (o "ID" do login, não muda depois), PIN numérico de 4 a 6 dígitos (guardado só como hash),
+//   - nome, usuário (o que a pessoa digita para entrar; v148: o gestor pode trocar), PIN numérico de 4 a 6 dígitos (guardado só como hash),
 //     tipo (um dos perfis) e setor padrão (Expedição ou Montagem) para separador e conferente;
 //   - ninguém é apagado: desativa (o histórico guarda quem fez o quê);
 //   - o gestor de expedição e o gestor de estoque cadastram todos os tipos (v117, 17/12/2026; antes o de estoque
@@ -32,27 +32,31 @@ export const MSG_PIN_INVALIDO = "O PIN TEM DE 4 A 6 NÚMEROS.";
 export const MSG_SEM_PERMISSAO = "VOCÊ NÃO CADASTRA ESTE TIPO DE USUÁRIO.";
 export const MSG_A_SI_MESMO = "VOCÊ NÃO PODE DESATIVAR NEM MUDAR O TIPO DO SEU PRÓPRIO USUÁRIO.";
 
-// "  Célio Souza " → "celio.souza" (sugestão de usuário a partir do nome; a pessoa pode mudar antes de salvar)
+// "  Célio Souza " → "celio.souza" · "Sr. Carlos" → "sr.carlos" (sugestão de usuário a partir do nome; a pessoa pode
+// mudar antes de salvar). v148: nunca dois pontos seguidos ("sr..carlos" ninguém adivinha), nem ponto na ponta.
 export function sugerirLogin(nome) {
   return String(nome ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
-    .trim().replace(/\s+/g, ".").replace(/[^a-z0-9._-]/g, "").slice(0, 30);
+    .trim().replace(/\s+/g, ".").replace(/[^a-z0-9._-]/g, "")
+    .replace(/[._-]*\.[._-]*/g, ".").slice(0, 30).replace(/^[._-]+|[._-]+$/g, "");
 }
 export const loginValido = (login) => /^[a-z0-9][a-z0-9._-]{1,29}$/.test(String(login ?? ""));
 export const pinValido = (pin) => /^\d{4,6}$/.test(String(pin ?? ""));
 
-// Confere o que veio da tela. novo = true no cadastro (o usuário vai junto); na edição o usuário não muda.
-// Devolve { ok: true, usuario: { login?, nome, perfil, setorPadrao } } ou { ok: false, erro }.
+// Confere o que veio da tela. novo = true no cadastro (o usuário vai em "login"). Na edição, "entraCom" é o usuário
+// novo para entrar (v148; sem ele, não muda). O login interno nunca muda: o histórico aponta para ele.
+// Devolve { ok: true, usuario: { login?, entraCom?, nome, perfil, setorPadrao } } ou { ok: false, erro }.
 export function validarUsuario(dados, { novo = false } = {}) {
   const nome = String(dados?.nome ?? "").trim().replace(/\s+/g, " ");
   const login = String(dados?.login ?? "").trim().toLowerCase();
-  if (novo && !loginValido(login)) return { ok: false, erro: MSG_LOGIN_INVALIDO };
+  const entraCom = !novo && dados?.entraCom != null ? String(dados.entraCom).trim().toLowerCase() : null;
+  if ((novo && !loginValido(login)) || (entraCom != null && !loginValido(entraCom))) return { ok: false, erro: MSG_LOGIN_INVALIDO };
   if (nome.length < 2 || nome.length > 60) return { ok: false, erro: MSG_NOME_INVALIDO };
   if (!PERFIS_DA_EQUIPE.includes(dados?.perfil)) return { ok: false, erro: MSG_PERFIL_INVALIDO };
   // quem não separa nem confere fica com "exp" (o campo não aparece para ele)
   const setorPadrao = PERFIS_DA_OPERACAO.includes(dados.perfil) ? dados.setorPadrao : "exp";
   if (!SETORES_DA_EQUIPE.includes(setorPadrao)) return { ok: false, erro: MSG_SETOR_INVALIDO };
   if (novo && dados.pin != null && dados.pin !== "" && !pinValido(dados.pin)) return { ok: false, erro: MSG_PIN_INVALIDO };
-  return { ok: true, usuario: { ...(novo ? { login } : {}), nome, perfil: dados.perfil, setorPadrao } };
+  return { ok: true, usuario: { ...(novo ? { login } : {}), ...(entraCom != null ? { entraCom } : {}), nome, perfil: dados.perfil, setorPadrao } };
 }
 
 // O gestor pode fazer esta mudança? atual = o usuário como está (null no cadastro); novo = como vai ficar

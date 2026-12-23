@@ -53,7 +53,7 @@ test("em conferência: o conferente tira da caixa (F9), entrega ao estoque e o e
   await abrirNaConferencia(page, "PV-10421"); // a conferência começou
 
   await ocorrencia(page, "PV-10421", { cortes: { 176: 12 } });
-  await expect(page.locator(".oc-msg.ok")).toContainText("o conferente tira da caixa no posto (F9)");
+  await expect(page.locator(".oc-msg.ok")).toContainText("o conferente tira da caixa na conferência (F9)");
   await expect(page.locator(".oc-hist")).toContainText("176: 20→12 (devolver 8)");
 
   // conferência: o pedido abre direto na devolução (F9) e finalizar fica bloqueado até devolver
@@ -102,7 +102,7 @@ test("corte em pedido conferido: volta para quem conferiu tirar da caixa (F9) e 
   const item = (await conferencia(page)).find((o) => o.id === "PV-10428").itens.find((i) => i.sep > 1);
 
   await ocorrencia(page, "PV-10428", { cortes: { [item.sku]: item.sep - 1 } });
-  await expect(page.locator(".oc-msg.ok")).toContainText("o conferente tira da caixa no posto (F9)");
+  await expect(page.locator(".oc-msg.ok")).toContainText("o conferente tira da caixa na conferência (F9)");
   await expect(page.locator(".oc-msg.ok")).toContainText("refazer volumes e etiquetas");
   expect(await devolucoes(page)).toEqual([]); // só quando o conferente tirar
 

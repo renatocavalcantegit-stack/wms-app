@@ -22,11 +22,11 @@ async function chamar(sessao, url, { corpo, metodo = corpo ? "POST" : "GET" } = 
 
 const doUsuario = (login) => `api/equipe/${encodeURIComponent(login)}`;
 
-// { usuarios: [{ login, nome, perfil, setorPadrao, ativo, temPin, conectado, operacao, setor, ... }], perfis: [...] }
+// { usuarios: [{ login (interno), entraCom (o que a pessoa digita), nome, perfil, setorPadrao, ativo, temPin, conectado, operacao, setor, ... }], perfis: [...] }
 export const buscarEquipe = (sessao, buscar) => chamar(sessao, "api/equipe", {}, buscar);
 // dados = { login, nome, perfil, setorPadrao, pin? } → { usuario }
 export const cadastrarUsuario = (sessao, dados, buscar) => chamar(sessao, "api/equipe", { corpo: dados }, buscar);
-// dados = { nome, perfil, setorPadrao, ativo } → { usuario, encerradas }
+// dados = { nome, perfil, setorPadrao, ativo, entraCom? } → { usuario, encerradas }
 export const alterarUsuario = (sessao, login, dados, buscar) => chamar(sessao, doUsuario(login), { corpo: dados, metodo: "PUT" }, buscar);
 // o PIN vai para o servidor e só o hash fica guardado lá → { usuario }
 export const definirPin = (sessao, login, pin, buscar) => chamar(sessao, `${doUsuario(login)}/pin`, { corpo: { pin } }, buscar);

@@ -92,7 +92,7 @@ test("o posto mostra a fila do conferente, inicia pelo resumo e o servidor receb
   await expect.poll(async () => (await conferencia("PV-10401")).status).toBe("andamento");
   const o = await conferirTudo(ana, "PV-10401");
   await finalizarConferencia(ana, 2);
-  await expect.poll(() => conferencia("PV-10401")).toEqual({ status: "conferido", conferente: "conferente", volumes: 2, posto: "01" });
+  await expect.poll(() => conferencia("PV-10401")).toEqual({ status: "conferido", conferente: "conferente", volumes: 2, posto: null });
   expect((await contagem("PV-10401")).length).toBe(o.itens.length);
 
   // bipar o pedido de outra fila: recusado na hora

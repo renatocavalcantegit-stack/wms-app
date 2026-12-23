@@ -10,6 +10,8 @@ import {
 test("o usuário sugerido vem do nome, sem acento nem espaço", () => {
   assert.equal(sugerirLogin("  Célio  Souza "), "celio.souza");
   assert.equal(sugerirLogin("Darlisson"), "darlisson");
+  assert.equal(sugerirLogin("Sr. Carlos"), "sr.carlos"); // v148: saía "sr..carlos"
+  assert.equal(sugerirLogin("Ana - Maria S."), "ana.maria.s");
   assert.equal(sugerirLogin("Ana/Maria!"), "anamaria");
 });
 
@@ -80,4 +82,11 @@ test("a operação de agora: a da sessão; sem ela, a do perfil", () => {
   assert.equal(operacaoDe({ perfil: "sep" }), "sep");
   assert.equal(operacaoDe({ perfil: "conf", operacao: null }), "conf");
   assert.equal(operacaoDe({ perfil: "coord", operacao: "sep" }), null);
+});
+
+test("v148: na edição, o usuário de entrada pode mudar (e é conferido como no cadastro)", () => {
+  const dados = { nome: "Ana", perfil: "gest", setorPadrao: "exp" };
+  assert.equal(validarUsuario({ ...dados, entraCom: " Ana.Lima " }).usuario.entraCom, "ana.lima");
+  assert.equal("entraCom" in validarUsuario(dados).usuario, false);
+  assert.equal(validarUsuario({ ...dados, entraCom: "ana lima" }).erro, MSG_LOGIN_INVALIDO);
 });

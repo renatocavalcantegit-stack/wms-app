@@ -121,6 +121,8 @@ document.addEventListener("click", (e) => {
 }, true);
 
 // ---------- sheets (painéis que sobem do rodapé) ----------
+// v148: a versão do app (a mesma do ?v= do styles.css), para o rodapé do login e do perfil. "" se não achar.
+export const versaoDoApp = () => (document.querySelector('link[href*="styles.css"]')?.href.match(/v=(\d+)/) || [])[1] || "";
 export function openSheet(id) {
   $$(".sheet").forEach((s) => (s.hidden = s.id !== id));
   $("#scrim").hidden = false;

@@ -54,7 +54,7 @@ export const Etiqueta = (() => {
         <div class="lb-route${e.rota.length > 10 ? " lb-route-longa" : ""}"><small>ROTA</small><b>${esc(e.rota)}</b></div>
         <div class="lb-foot">
           <span>${data} ${hora}</span>
-          <span>Conf.: ${esc(c.conferente || "—")} · Posto ${esc(c.posto || "01")}</span>
+          <span>Conf.: ${esc(c.conferente || "—")}</span>
         </div>
       </div>
     </div>`;

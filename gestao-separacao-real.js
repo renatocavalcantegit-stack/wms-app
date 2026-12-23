@@ -225,7 +225,7 @@ function colunaDaCaixa(caixa) {
 // (computador do posto) e ainda tem pedido nesta fila, com a marca "na conferência" (o coordenador tira os pedidos dele)
 function papelNaColuna(sep) {
   return (sep.perfil === "conf" ? `<span class="gq-papel" title="Conferente separando no coletor">conferente</span>` : "")
-    + (sep.operacao === "conf" ? `<span class="gq-papel fora" title="Está conferindo no computador do posto">na conferência</span>` : "");
+    + (sep.operacao === "conf" ? `<span class="gq-papel fora" title="Está conferindo no computador">na conferência</span>` : "");
 }
 
 function colunaDoSeparador(sep, fila, n) {

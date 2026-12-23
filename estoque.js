@@ -4,7 +4,7 @@
 // As regras ficam em compartilhado/regras/ e os dados passam por js/dados/.
 import { session, logout, PERFIS } from "./js/sessao.js";
 import { $, $$, esc } from "./js/util.js";
-import { show, openSheet, closeSheets, toast, openCam, beep } from "./js/ui-coletor.js";
+import { show, openSheet, closeSheets, toast, openCam, beep, versaoDoApp } from "./js/ui-coletor.js";
 import { num, tipoTag, msg, confirmar, cartaoProduto, escolherProduto, MSG_FORA_DO_SERVIDOR } from "./js/ui-estoque.js";
 import { abrirRecepcao, atualizarRecepcao, resumoDoMenu, ligarRecepcaoNoServidor, aoBaixarNotas } from "./estoque-recepcao.js";
 import { baixarNotas, descartarRecusadas, aoMudarRecepcao, BAIXAR_A_CADA_MS } from "./js/dados/recepcao.js";
@@ -373,6 +373,7 @@ $("#aRes").addEventListener("click", (e) => {
 // =====================================================================
 $("#btnMenu").addEventListener("click", () => {
   $("#menuName").textContent = sess.nome; $("#menuPerfil").textContent = PERFIS[sess.perfil];
+  $("#menuVersao").textContent = versaoDoApp();
   openSheet("sheetMenu");
 });
 $("#menuLogout").addEventListener("click", () => { logout(); location.replace("./"); });

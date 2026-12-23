@@ -12,8 +12,6 @@ import { entregaDoEndereco } from "../../compartilhado/regras/etiqueta-volume.js
 // com servidor (Fase 2), a cópia da lista do servidor fica numa chave à parte: não mistura com a demonstração
 // v8: observação do pedido (v76)
 const chave = (setor, servidor = false) => (setor === "mont" ? "wms-bb-conf-mont-v8" : "wms-bb-conf-v8") + (servidor ? "-srv" : "");
-// posto de conferência escolhido neste aparelho
-const CHAVE_POSTO = "wms-bb-posto";
 
 // prepara um pedido separado para ser conferido (zera as contagens da conferência)
 // (conferir de novo mantém o que já foi devolvido: essa mercadoria já saiu da caixa e entrou na doca de devolução)
@@ -84,9 +82,6 @@ function importarConcluidosDaSeparacao(d, setor) {
   });
 }
 
-export const lerPosto = () => localStorage.getItem(CHAVE_POSTO) || "01";
-export const salvarPosto = (posto) => localStorage.setItem(CHAVE_POSTO, posto);
-
 // ---------- lista do servidor (Fase 2) ----------
 const ms = (iso) => (iso ? Date.parse(iso) : null);
 const horaCurta = (iso) => (iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "");
@@ -138,7 +133,7 @@ export function conferenciaDoServidor(c) {
     itens,
     conf: {
       status: c.status, itens: contado, fora, log: [], inicio: ms(c.inicio), fim: ms(c.fim), volumes: c.volumes || 0,
-      conferente: c.conferente_nome || null, conferenteLogin: c.conferente || null, posto: c.posto || null,
+      conferente: c.conferente_nome || null, conferenteLogin: c.conferente || null,
       obs: c.observacao || undefined, devolvido: {}, postado: {}, reaberto: c.reaberto || null,
       // cancelado (v75): o que o conferente tem que entregar ao estoque { numero, itens: [{ sku, desc, qtd }] }
       entregar: c.entregar || null,

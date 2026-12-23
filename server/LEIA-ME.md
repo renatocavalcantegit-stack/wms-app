@@ -1060,6 +1060,16 @@ produção por um interruptor.
   Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
   (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
 
+## Usuário de entrada (v148)
+
+`usuarios.login` é a chave interna e não muda nunca (o histórico aponta para ela). O que a pessoa digita é
+`usuarios.entra_com` (vazio = o próprio login; migração 045). O gestor troca em Equipe › Editar:
+`PUT /api/equipe/:login` com `entraCom`. Ninguém repete o usuário de entrada nem o login interno de outra pessoa.
+Só o login (`buscarUsuario`) procura por `entra_com`; o resto do sistema continua usando o login interno.
+
+O **posto** da conferência também saiu na v148: a coluna `conferencias.posto` fica só pelo histórico (o servidor
+ainda aceita o campo de um computador com o app antigo; o app novo não manda).
+
 ## Falta sem motivo e divergência "achou a menos" (v147)
 
 Decisão do user (23/12/2026). O coletor não pergunta mais o motivo: confirmou menos que o pedido (ou "Endereço vazio",

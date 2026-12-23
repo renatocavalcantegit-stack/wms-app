@@ -12,8 +12,6 @@ kbd {
 .pos-top { display: flex; align-items: center; gap: 16px; padding: 0 24px; background: var(--card); border-bottom: 1px solid var(--line); }
 .pos-mod { font-family: Montserrat, Inter, sans-serif; font-weight: 800; font-size: 13px; letter-spacing: 1.4px; text-transform: uppercase; color: var(--ink); background: var(--coral-soft); padding: 6px 12px; border-radius: 99px; }
 .pos-top-info { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.pos-station { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; color: var(--ink-3); }
-.pos-station select { border: 0; font: inherit; font-weight: 700; color: var(--ink); background: none; outline: none; cursor: pointer; }
 .pos-op { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; font-weight: 600; font-size: 14px; }
 .pos-op svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2; }
 .pos-clock { font-family: "JetBrains Mono", monospace; font-weight: 700; font-size: 15px; padding: 0 8px; }
@@ -224,8 +222,7 @@ body.cf-devolvendo .pos-scan { outline: 3px solid #A855F7; border-radius: 12px; 
   .pos-logo small { font-size: 8.5px; }
   .pos-mod { font-size: 11px; padding: 5px 9px; letter-spacing: 1px; }
   .pos-top-info { gap: 6px; }
-  .pos-station { height: 36px; padding: 0 4px 0 8px; }
-  .pos-station span, .pos-clock, #opName { display: none; }
+  .pos-clock, #opName { display: none; }
   .pos-op { height: 36px; width: 36px; padding: 0; justify-content: center; }
 
   /* display do caixa vai para o topo */

@@ -29,7 +29,7 @@ export const naOperacao = (operacao, temTrabalho) => `u.ativo AND u.perfil IN ('
     (u.pin_hash IS NOT NULL AND coalesce(a.operacao, u.perfil) = '${operacao === "conf" ? "conf" : "sep"}' AND (a.setor IS NULL OR a.setor = $1))
     OR ${temTrabalho})`;
 
-const COLUNAS = `u.login, u.nome, u.perfil, u.setor_padrao AS "setorPadrao", u.ativo, (u.pin_hash IS NOT NULL) AS "temPin",
+const COLUNAS = `u.login, coalesce(u.entra_com, u.login) AS "entraCom", u.nome, u.perfil, u.setor_padrao AS "setorPadrao", u.ativo, (u.pin_hash IS NOT NULL) AS "temPin",
   u.criado_em AS "criadoEm", u.alterado_em AS "alteradoEm", coalesce(al.nome, u.alterado_por) AS "alteradoPor",
   u.pin_em AS "pinEm", a.operacao, a.setor, (a.login IS NOT NULL) AS conectado`;
 
@@ -50,6 +50,13 @@ export async function listarEquipe(pool, quem) {
 const lerUsuario = async (c, login, travar = false) =>
   (await c.query(`SELECT login, nome, perfil, ativo FROM usuarios WHERE login = $1${travar ? " FOR UPDATE" : ""}`, [login])).rows[0] || null;
 
+// v148: outra pessoa já entra com este usuário, ou ele é o login interno de outra? (login = quem está sendo alterado)
+async function recusarRepetido(c, usado, login = null) {
+  const { rowCount } = await c.query(
+    "SELECT 1 FROM usuarios WHERE (login = $1 OR entra_com = $1) AND login IS DISTINCT FROM $2", [usado, login]);
+  if (rowCount) throw new ErroDaEquipe(`O USUÁRIO "${usado}" JÁ EXISTE. ESCOLHA OUTRO.`);
+}
+
 async function devolver(c, login) {
   const { rows } = await c.query(
     `SELECT ${COLUNAS} FROM usuarios u LEFT JOIN ${SESSAO_ATUAL} a ON a.login = u.login
@@ -67,7 +74,7 @@ export async function criarUsuario(pool, dados, usuario) {
   const trava = travaDaEquipe({ quem: usuario.perfil, eu: usuario.login, novo: { perfil: v.usuario.perfil, ativo: true } });
   if (trava) throw new ErroDaEquipe(trava, 403);
   return emTransacao(pool, async (c) => {
-    if (await lerUsuario(c, v.usuario.login)) throw new ErroDaEquipe(`O USUÁRIO "${v.usuario.login}" JÁ EXISTE. ESCOLHA OUTRO.`);
+    await recusarRepetido(c, v.usuario.login);
     const pin = dados.pin ? gerarHash(String(dados.pin)) : null;
     await c.query(
       `INSERT INTO usuarios (login, nome, perfil, setor_padrao, pin_hash, pin_em, pin_por, alterado_em, alterado_por)
@@ -78,7 +85,7 @@ export async function criarUsuario(pool, dados, usuario) {
   });
 }
 
-// Muda nome, tipo, setor padrão e ativo. Desativar encerra as sessões da pessoa (ela volta para o login).
+// Muda nome, usuário de entrada (v148), tipo, setor padrão e ativo. Desativar encerra as sessões da pessoa (ela volta para o login).
 // Devolve { usuario, encerradas } (encerradas = quantas sessões terminaram).
 export async function alterarUsuario(pool, login, dados, usuario) {
   const v = validarUsuario(dados);
@@ -89,10 +96,13 @@ export async function alterarUsuario(pool, login, dados, usuario) {
     if (!atual) throw new ErroDaEquipe("Usuário não encontrado.", 404);
     const trava = travaDaEquipe({ quem: usuario.perfil, eu: usuario.login, atual, novo: { perfil: v.usuario.perfil, ativo } });
     if (trava) throw new ErroDaEquipe(trava, 403);
+    const { entraCom = null } = v.usuario;
+    if (entraCom != null) await recusarRepetido(c, entraCom, login);
     await c.query(
-      `UPDATE usuarios SET nome = $2, perfil = $3, setor_padrao = $4, ativo = $5, alterado_em = now(), alterado_por = $6
+      `UPDATE usuarios SET nome = $2, perfil = $3, setor_padrao = $4, ativo = $5, alterado_em = now(), alterado_por = $6,
+              entra_com = CASE WHEN $7::text IS NULL THEN entra_com ELSE nullif($7, login) END
         WHERE login = $1`,
-      [login, v.usuario.nome, v.usuario.perfil, v.usuario.setorPadrao, ativo, usuario.login],
+      [login, v.usuario.nome, v.usuario.perfil, v.usuario.setorPadrao, ativo, usuario.login, entraCom],
     );
     // desativado ou com outro tipo: as sessões abertas terminam (o tipo novo vale no próximo login)
     let encerradas = 0;

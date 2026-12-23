@@ -1,7 +1,7 @@
 // Rotas da EQUIPE (v96): cadastro de usuários. Gestor de expedição (todos os tipos) e gestor de estoque (estoquistas).
 //   GET  /api/equipe                — os usuários que este gestor cadastra, com a operação e o setor de agora
 //   POST /api/equipe                — { login, nome, perfil, setorPadrao, pin? }: cadastra
-//   PUT  /api/equipe/:login         — { nome, perfil, setorPadrao, ativo }: altera (o usuário não muda)
+//   PUT  /api/equipe/:login         — { nome, perfil, setorPadrao, ativo, entraCom? }: altera (v148: entraCom = o usuário novo para entrar)
 //   POST /api/equipe/:login/pin     — { pin }: define ou troca o PIN (ninguém vê o PIN antigo)
 // As regras de quem mexe em quem estão em compartilhado/regras/equipe.js.
 import { listarEquipe, criarUsuario, alterarUsuario, definirPin, ErroDaEquipe } from "../consultas/equipe.js";
@@ -44,7 +44,7 @@ export function rotasDaEquipe(app, { pool, exigirLogin, tempoReal }) {
 
   app.put("/api/equipe/:login", {
     ...protegida,
-    schema: { params: doUsuario, body: { type: "object", required: ["nome", "perfil"], properties: { ...campos, ativo: { type: "boolean" } } } },
+    schema: { params: doUsuario, body: { type: "object", required: ["nome", "perfil"], properties: { ...campos, entraCom: texto(30), ativo: { type: "boolean" } } } },
   }, (request, reply) => executar(reply, async () => {
     const r = await alterarUsuario(pool, request.params.login, request.body, request.usuario);
     avisar(request.params.login);

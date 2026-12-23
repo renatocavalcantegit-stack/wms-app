@@ -31,7 +31,7 @@ import { ordemDoColetor, guardarOrdemDoColetor, ordemCongelada, esquecerOrdensCo
 import { criarComparador, rotaDosItens } from "./compartilhado/regras/ordem-separacao.js";
 import { ehCodigoDoProduto } from "./compartilhado/regras/produtos.js";
 import { $, $$, esc } from "./js/util.js";
-import { show, openSheet, closeSheets, toast, beep, vibrate, openCam, CHECK, focarLeitura, somDePedidoNovo } from "./js/ui-coletor.js";
+import { show, openSheet, closeSheets, toast, beep, vibrate, openCam, CHECK, focarLeitura, somDePedidoNovo, versaoDoApp } from "./js/ui-coletor.js";
 import { Embarque } from "./embarque.js";
 import { lerCodigoDoEndereco, acharEndereco, compararEnderecos, enderecoConfere } from "./compartilhado/regras/enderecos.js";
 import {
@@ -203,7 +203,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   });
   // v97: o rodapé do login diz que aparelho é este, se o servidor responde e a versão (a mesma do ?v= do styles.css)
   async function mostrarEstadoDoLogin() {
-    const versao = (document.querySelector('link[href*="styles.css"]')?.href.match(/v=(\d+)/) || [])[1];
+    const versao = versaoDoApp();
     const v = versao ? ` · v${versao}` : "";
     $("#loginAparelho").textContent = ehColetor() ? "Coletor" : "Computador";
     let tipo = "demo", texto = "Demonstração" + v;
@@ -1242,6 +1242,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // ---------- menu ----------
   $$(".menu-btn").forEach((b) => b.addEventListener("click", () => {
     $("#menuName").textContent = user;
+    $("#menuVersao").textContent = versaoDoApp();
     // v96: o conferente que entrou num coletor está separando
     $("#menuPerfil").textContent = PERFIS[sess.perfil] + (sess.perfil === "conf" && separa() ? " · separando neste coletor" : sess.perfil === "ret" && embarca(sess) ? " · embarque neste coletor" : "");
     const ts = separa() && !!sess.setor;

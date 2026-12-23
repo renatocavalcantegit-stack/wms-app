@@ -4,10 +4,11 @@ import { randomBytes } from "node:crypto";
 // duração da sessão de turno: o aparelho faz login uma vez e segue trabalhando, mesmo sem rede
 export const HORAS_DO_TURNO = 14;
 
-export async function buscarUsuario(pool, login) {
+// v148: procura pelo usuário que a pessoa digita (entra_com; vazio = o login). O login devolvido é o interno.
+export async function buscarUsuario(pool, digitado) {
   const { rows } = await pool.query(
-    "SELECT login, nome, perfil, pin_hash, ativo, setor_padrao FROM usuarios WHERE login = $1",
-    [login],
+    "SELECT login, nome, perfil, pin_hash, ativo, setor_padrao FROM usuarios WHERE coalesce(entra_com, login) = $1",
+    [digitado],
   );
   return rows[0] || null;
 }

@@ -3,7 +3,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { limparArmazenamento } from "./armazenamento-falso.js";
 import { carregarPedidos, salvarPedidos, lerPedidosSalvos, pedidosDeDemonstracao } from "../js/dados/separacao.js";
-import { carregarConferencia, salvarConferencia, lerPedidosDaConferencia, lerPosto, salvarPosto } from "../js/dados/conferencia.js";
+import { carregarConferencia, salvarConferencia, lerPedidosDaConferencia } from "../js/dados/conferencia.js";
 
 beforeEach(limparArmazenamento);
 
@@ -85,12 +85,6 @@ test("conferência: o Embarque só enxerga o que foi gravado", () => {
   assert.deepEqual(lerPedidosDaConferencia("exp"), []);
   salvarConferencia("exp", carregarConferencia("exp"));
   assert.equal(lerPedidosDaConferencia("exp").length, 4);
-});
-
-test("posto de conferência: padrão 01 e lembra o escolhido", () => {
-  assert.equal(lerPosto(), "01");
-  salvarPosto("03");
-  assert.equal(lerPosto(), "03");
 });
 
 // ---------- lista do servidor (Fase 1d) ----------

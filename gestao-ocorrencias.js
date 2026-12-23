@@ -27,7 +27,7 @@ const EFEITO = {
   "aguardando-separacao": "Ninguém separou ainda: a quantidade só diminui. Cancelado, o pedido sai da lista do separador.",
   separacao: "Avise o separador. Ele confirma no coletor: o que ainda não separou, pula; o que já está na caixa, tira e entrega ao estoque (vira entrada pendente).",
   "aguardando-conferencia": "O pedido está na doca esperando a conferência: ele fica na fila com a marca \"Item a devolver\" e o conferente, ao abrir, tira da caixa bipando (F9) e entrega ao estoque.",
-  conferencia: "Avise o conferente. Ele vê o aviso no posto, tira da caixa bipando (F9) e entrega ao estoque.",
+  conferencia: "Avise o conferente. Ele vê o aviso na tela da conferência, tira da caixa bipando (F9) e entrega ao estoque.",
   conferido: "O pedido volta para a fila de quem conferiu: ele tira da caixa bipando (F9), entrega ao estoque, refaz os volumes e reimprime as etiquetas. Se estiver numa carga, sai dela.",
 };
 const EFEITO_CANCELAR = "Cancelar: o pedido é cancelado na hora e ninguém bipa. O que está na caixa vira devolução aguardando entrega: quem está com ela (separador ou conferente) leva ao estoque e marca \"Entregue ao estoque\".";
@@ -189,7 +189,7 @@ function resultado(tipo, o, pedido) {
   if (prontas.length) partes.push(`entrada ${prontas.map((e) => `DEV ${nP(e.numero)}`).join(", ")} criada para o estoque`);
   if (esperando.length) partes.push(`devolução ${esperando.map((e) => `DEV ${nP(e.numero)}${e.quem ? ` (${e.quem})` : ""}`).join(", ")} aguardando a entrega ao estoque`);
   if (o.avisar?.includes("separador")) partes.push("o separador confirma no coletor");
-  if (o.avisar?.includes("conferente")) partes.push("o conferente tira da caixa no posto (F9)");
+  if (o.avisar?.includes("conferente")) partes.push("o conferente tira da caixa na conferência (F9)");
   if (pedido?.reaberto && pedido.etapa === "aguardando-conferencia" && tipo !== "cancelamento") partes.push("o pedido voltou para a fila de quem conferiu refazer volumes e etiquetas");
   return partes.join(" · ") + ".";
 }

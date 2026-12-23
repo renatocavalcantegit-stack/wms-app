@@ -136,3 +136,27 @@ test("desativar encerra a sessão; ninguém desativa a si mesmo", async () => {
   await chamar(coord, "PUT", "/api/equipe/embarque", { nome: "Usuário de Embarque", perfil: "emb", ativo: true });
   assert.equal((await login("embarque")).statusCode, 200);
 });
+
+test("v148: o usuário de entrada muda sem mexer no login interno; o antigo deixa de entrar e ninguém repete", async () => {
+  const entrar = (login, pin) => app.inject({ method: "POST", url: "/api/login", payload: { login, pin } });
+  const dados = { nome: "Yan", perfil: "estq", setorPadrao: "exp" };
+  assert.equal((await chamar(coord, "POST", "/api/equipe", { login: "cadastro.antigo", ...dados, pin: "4321" })).statusCode, 200);
+  assert.equal((await chamar(coord, "POST", "/api/equipe", { login: "outra.pessoa", ...dados, pin: "4321" })).statusCode, 200);
+
+  const r = await chamar(coord, "PUT", "/api/equipe/cadastro.antigo", { ...dados, entraCom: "Yan" });
+  assert.deepEqual([r.json().usuario.login, r.json().usuario.entraCom], ["cadastro.antigo", "yan"]);
+  const novo = await entrar(" YAN ", "4321");
+  assert.equal(novo.statusCode, 200);
+  assert.equal(novo.json().login, "cadastro.antigo"); // o histórico continua na mesma pessoa
+  assert.equal((await entrar("cadastro.antigo", "4321")).statusCode, 401);
+
+  // salvar sem o campo não muda; repetido é recusado (na edição e no cadastro, também o login interno de outro)
+  assert.equal((await chamar(coord, "PUT", "/api/equipe/cadastro.antigo", dados)).json().usuario.entraCom, "yan");
+  for (const entraCom of ["yan", "cadastro.antigo"]) {
+    assert.equal((await chamar(coord, "PUT", "/api/equipe/outra.pessoa", { ...dados, entraCom })).statusCode, 409);
+    assert.equal((await chamar(coord, "POST", "/api/equipe", { login: entraCom, ...dados })).statusCode, 409);
+  }
+  // voltar ao original
+  assert.equal((await chamar(coord, "PUT", "/api/equipe/cadastro.antigo", { ...dados, entraCom: "cadastro.antigo" })).statusCode, 200);
+  assert.equal((await entrar("cadastro.antigo", "4321")).statusCode, 200);
+});

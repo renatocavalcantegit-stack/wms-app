@@ -234,7 +234,7 @@ function colunaDaCaixa(caixa) {
 // v96: o separador que entrou no computador do posto aparece aqui com a marca "separador"; quem foi separar
 // (coletor) e ainda tem pedido nesta fila, com a marca "na separação" (o coordenador tira os pedidos dele)
 function papelNaColuna(conf) {
-  return (conf.perfil === "sep" ? `<span class="gq-papel" title="Separador conferindo no computador do posto">separador</span>` : "")
+  return (conf.perfil === "sep" ? `<span class="gq-papel" title="Separador conferindo no computador">separador</span>` : "")
     + (conf.operacao === "sep" ? `<span class="gq-papel fora" title="Está separando no coletor">na separação</span>` : "");
 }
 

@@ -5,7 +5,7 @@ import { find } from "./js/demo-dados.js";
 import { consultaDeCheckout } from "./js/dados/estoque.js";
 import { validarQuantidadeLida } from "./compartilhado/regras/produtos.js";
 import { VOL_TIPOS, obsTotal, obsErp, obsResumo } from "./compartilhado/regras/volumes.js";
-import { carregarConferencia, salvarConferencia, lerPosto, salvarPosto, aoMudarConferencia, baixarConferencia } from "./js/dados/conferencia.js";
+import { carregarConferencia, salvarConferencia, aoMudarConferencia, baixarConferencia } from "./js/dados/conferencia.js";
 import { enfileirar, acoesPendentes } from "./js/dados/fila.js";
 import { iniciarSincronizacao } from "./js/sincronizacao.js";
 import { juntarConferencia } from "./compartilhado/regras/juntar-pedidos.js";
@@ -81,8 +81,6 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
 
   setInterval(() => ($("#clock").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })), 1000);
   $("#clock").textContent = new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  $("#station").value = lerPosto();
-  $("#station").addEventListener("change", (e) => salvarPosto(e.target.value));
 
   // ---------- cálculo por item ----------
   function itemState(o, i) {
@@ -784,13 +782,13 @@ import { caixaDoTexto, marcaDaObservacao } from "./js/ui-observacao.js";
 
   function doFinish() {
     const s = stats(cur), div = s.div > 0 || s.pend > 0;
-    Object.assign(cur.conf, { status: div ? "divergente" : "conferido", fim: Date.now(), posto: $("#station").value, conferente: user, volumes: fin.vol });
+    Object.assign(cur.conf, { status: div ? "divergente" : "conferido", fim: Date.now(), conferente: user, volumes: fin.vol });
     fin = null;
     save();
     // as contagens da finalização valem por tudo: o que ainda ia sair aos poucos não precisa mais ir
     contagensAEnviar.delete(cur.id);
     registrar("conferencia.finalizar", {
-      pedido: cur.id, volumes: MONT ? null : cur.conf.volumes, observacao: MONT ? null : cur.conf.obs || null, posto: cur.conf.posto,
+      pedido: cur.id, volumes: MONT ? null : cur.conf.volumes, observacao: MONT ? null : cur.conf.obs || null,
       contagens: [...cur.itens.map((i) => ({ produto: i.sku, qtd: cur.conf.itens[i.sku] || 0 })), ...cur.conf.fora.map((f) => ({ produto: f.sku, qtd: f.q }))],
     });
     const mins = Math.max(1, Math.round((cur.conf.fim - cur.conf.inicio) / 60000));
