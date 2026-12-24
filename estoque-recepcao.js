@@ -7,7 +7,7 @@
 // confere sem rede e nunca lê o Estoque inteiro.
 // (v83, entrega C: o Armazenamento também vai pela fila, sem esperar a rede)
 import { $, $$, esc, enderecoComId } from "./js/util.js";
-import { closeSheets, openSheet, toast } from "./js/ui-coletor.js";
+import { closeSheets, openSheet, toast, trocarAoDigitar } from "./js/ui-coletor.js";
 import { num, tipoTag, diaCurto, msg, confirmar, cartaoProduto } from "./js/ui-estoque.js";
 import { lerEstoque, enderecoPorId, produtoPorCodigo, saldoNoEndereco, enderecosPadraoDoProduto } from "./js/dados/estoque.js";
 import {
@@ -265,7 +265,7 @@ function desenharQuantidade(nota) {
       <div class="es-duo"><button type="button" class="btn ghost" data-rccancelar>Cancelar</button><button class="btn primary" id="rcConfirmar">Confirmar</button></div>
     </form>`;
   atualizarTotal();
-  setTimeout(() => $("#rcQtdForm")?.qtd.select(), 50);
+  setTimeout(() => trocarAoDigitar($("#rcQtdForm")?.qtd), 50);
 }
 
 // "2 caixas × 12 = 24 un": mostra o total em unidades enquanto digita
@@ -314,7 +314,7 @@ function desenharCriarVolumes() {
       <label class="field"><span>Quantos volumes?</span><input name="quantos" type="number" inputmode="numeric" min="1" max="${MAXIMO_VOLUMES_DE_UMA_VEZ}" value="1" required></label>
       <div class="es-duo"><button type="button" class="btn ghost" data-rcfecharcriar>Cancelar</button><button class="btn primary">Criar e imprimir</button></div>
     </form>`;
-  setTimeout(() => $("#rcVolForm")?.quantos.select(), 50);
+  setTimeout(() => trocarAoDigitar($("#rcVolForm")?.quantos), 50);
 }
 
 // o volume aberto: montando (bipa os produtos) ou já endereçado (só consulta e reimpressão)
@@ -753,7 +753,7 @@ function usarDoca(endereco) {
   msg($("#raMsg"), "Doca validada", "ok");
   if (arm.produto) buscarSugeridos();
   desenharArmazenamento();
-  setTimeout(() => $("#raQtd")?.select(), 50);
+  setTimeout(() => trocarAoDigitar($("#raQtd")), 50);
 }
 
 // depois de armazenar: volta à lista da mesma data (ou aos cartões, se a data acabou)

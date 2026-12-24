@@ -3,7 +3,7 @@
 // As regras ficam em compartilhado/regras/movimentacao.js e os dados passam por js/dados/movimentacao.js.
 import { $, $$, esc, enderecoComId, textoDaEntrada } from "./js/util.js";
 import { session } from "./js/sessao.js";
-import { closeSheets, toast } from "./js/ui-coletor.js";
+import { closeSheets, toast, trocarAoDigitar } from "./js/ui-coletor.js";
 import { num, tipoTag, msg, confirmar, cartaoProduto } from "./js/ui-estoque.js";
 import { lerEstoque, enderecoPorId, produtoPorCodigo, saldoNoEndereco, enderecosPadraoDoProduto } from "./js/dados/estoque.js";
 import {
@@ -225,7 +225,7 @@ function desenharTarefa(t) {
           <input name="qtd" type="number" inputmode="decimal" min="0" step="any" value="${Math.min(resta, saldo)}" required></label>
         <button class="btn primary">Continuar</button>
       </form>`;
-    setTimeout(() => $("#abQtdForm")?.qtd.select(), 50);
+    setTimeout(() => trocarAoDigitar($("#abQtdForm")?.qtd), 50);
     return;
   }
   if (!ab.destinoOk) {

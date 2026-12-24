@@ -1,6 +1,6 @@
 // WMS Beach Bike — utilitários de tela do app do coletor: Separação e Embarque (index.html) e Estoque (estoque.html).
 import { $, $$ } from "./util.js";
-import { session, operacaoDaSessao, embarca } from "./sessao.js";
+import { session, operacaoDaSessao, embarca, ehColetor } from "./sessao.js";
 import { aoEncherMemoria, MSG_MEMORIA_CHEIA } from "./dados/armazenamento.js";
 import { textoSemPrefixo } from "../compartilhado/regras/numero-pedido.js";
 
@@ -74,6 +74,33 @@ document.addEventListener("click", (e) => {
 });
 // voltou para o app (desbloqueou a tela, trocou de aplicativo)
 document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(focarLeitura, 60); });
+
+// ---------- sem selecionar texto no coletor (v156) ----------
+// Segurar o dedo na tela abria "Copiar, Recortar, Pesquisar…". No coletor isso só atrapalha; no computador nada muda.
+// O texto da tela é travado no styles.css (user-select). Os campos continuam aceitando seleção mesmo assim, então aqui:
+// o menu não abre, e o que ficar selecionado num campo é desmarcado na hora (o cursor continua no lugar do toque).
+if (ehColetor()) {
+  document.addEventListener("contextmenu", (e) => e.preventDefault());
+  document.addEventListener("selectionchange", () => {
+    if (!document.activeElement?.matches("input, textarea")) return;
+    // "há texto selecionado para copiar?": o campo de número não conta onde está a seleção (selectionStart é null)
+    if (document.queryCommandEnabled("copy")) getSelection().modify("move", "forward", "character");
+  });
+}
+// campo que já abre com um número sugerido: o que a pessoa digitar troca o número (não digita no fim dele).
+// No computador, é a seleção de sempre. No coletor, a primeira tecla apaga o sugerido; tocar no campo antes disso
+// mantém o número, para corrigir só uma parte.
+export function trocarAoDigitar(campo) {
+  if (!campo) return;
+  if (!ehColetor()) return campo.select();
+  const fim = new AbortController(), { signal } = fim;
+  const largar = () => { campo.classList.remove("troca"); fim.abort(); };
+  campo.focus();
+  if (!campo.value) return; // vazio: não há número sugerido para trocar
+  campo.classList.add("troca");
+  campo.addEventListener("beforeinput", () => { largar(); campo.value = ""; }, { signal });
+  campo.addEventListener("pointerdown", largar, { signal });
+}
 
 // ---------- teclado físico travado no modo Fn ----------
 // No coletor (ex.: Chainway C6000), com o modo Fn ligado as teclas 1 a 6 viram F1…F6 — inclusive os
