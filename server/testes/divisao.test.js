@@ -104,3 +104,28 @@ test("a última parte separada conclui o original (a conferência e o faturament
   // concluído: desfazer não pode mais
   assert.equal((await pedir("coordenador", "/api/quadro/dividir/desfazer", { setor: "exp", pedido: alvo })).status, 409);
 });
+
+// v154: antes só as partes ficavam canceladas, e o original seguia "dividido" no Acompanhamento
+test("cancelar um pedido dividido cancela também o original: sai do Acompanhamento aberto e não dá mais para desfazer", async () => {
+  const id = (await pool.query(
+    `SELECT p.id FROM pedidos p WHERE p.setor = 'exp' AND p.status = 'pendente' AND p.lote IS NULL AND p.pedido_pai IS NULL AND p.id <> $1 AND p.rota IS NOT NULL
+        AND (SELECT count(*) FROM itens_pedido i WHERE i.pedido_id = p.id) >= 2 ORDER BY p.id LIMIT 1`, [alvo])).rows[0].id;
+  const s = await itensDe(id);
+  assert.equal((await pedir("coordenador", "/api/quadro/dividir", { setor: "exp", pedido: id, grupos: [s.slice(0, 1), s.slice(1)] })).status, 200);
+  // a parte 1 já terminou e a 2 nem começou
+  await pool.query("UPDATE pedidos SET status = 'concluido', inicio = now() - interval '5 minutes', fim = now() WHERE id = $1", [`${id}/1`]);
+
+  const r = await pedir("coordenador", "/api/ocorrencias", { setor: "exp", pedido: id, tipo: "cancelamento", motivo: "desistencia", referencia: "TESTE-154" });
+  assert.equal(r.status, 200, JSON.stringify(r.corpo));
+  assert.equal(r.corpo.pedido.etapa, "cancelado");
+  for (const x of [id, `${id}/1`, `${id}/2`]) {
+    const p = await linha(x);
+    assert.deepEqual([x, p.status, p.cancelado?.referencia], [x, "cancelado", "TESTE-154"]);
+  }
+  const ac = (await pedir("coordenador", "/api/acompanhamento", undefined, "GET")).corpo.pedidos.find((x) => x.id === id);
+  assert.equal(ac.cancelado?.motivo, "desistencia");
+  assert.equal(ac.sep.status, "cancelado");
+  assert.equal((await pedir("coordenador", "/api/quadro/dividir/desfazer", { setor: "exp", pedido: id })).status, 409);
+  // cancelar de novo é bloqueado
+  assert.equal((await pedir("coordenador", "/api/ocorrencias", { setor: "exp", pedido: id, tipo: "cancelamento", motivo: "desistencia", referencia: "X" })).status, 409);
+});

@@ -1060,6 +1060,11 @@ produção por um interruptor.
   Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
   (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
 
+## Cancelar um pedido dividido (v154)
+
+O original de um pedido dividido fica no banco sem itens, com o status `dividido`. O cancelamento (`consultas/ocorrencias.js`)
+muda o original e todas as partes juntos, para o Acompanhamento e a divisão não o verem mais como aberto. Teste: `testes/divisao.test.js`.
+
 ## FIFO no abastecimento (v152)
 
 O aéreo que entrou primeiro sai primeiro. A data e a hora ficam junto do saldo (`saldos.entrada`, migração 047); **vazia =

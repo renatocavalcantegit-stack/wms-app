@@ -143,7 +143,8 @@ export async function registrarOcorrencia(pool, dados, usuario) {
     // 2. as partes: cancelado sai de tudo; corte em separação espera o separador confirmar
     const ids = d.partes.map((p) => p.id);
     if (tipo === "cancelamento") {
-      await c.query("UPDATE pedidos SET status = 'cancelado', cancelado = $2, ocorrencia_pendente = false WHERE id = ANY($1)", [ids, registro]);
+      // v154: o original de um pedido dividido (sem itens, não vem em d.partes) é cancelado junto com as partes
+      await c.query("UPDATE pedidos SET status = 'cancelado', cancelado = $2, ocorrencia_pendente = false WHERE id = ANY($1)", [[...new Set([d.alvo, ...ids])], registro]);
       await avisarSituacao(c, ids, "CANCELADO"); // v108: a volta ao Sankhya (só com SANKHYA_VOLTA=ligada)
       await tirarDoFaturamento(c, d.alvo); // v110: se já estava na fila de uma faturista
       await pedidoSaiuDoGrupo(c, d.alvo); // era acréscimo: não segura mais o original
