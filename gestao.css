@@ -377,6 +377,9 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 .gx-modal .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .m-act { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
 .m-act .btn { height: 46px; }
+/* v148: menu do usuário (até 4 botões): se faltar largura, o botão desce para outra linha em vez de sair da janela */
+.gq-menu { flex-wrap: wrap; }
+.gq-menu .btn { padding: 0 14px; }
 
 /* ===================== montagem / setor das pessoas ===================== */
 .gx.mont .gx-mod { color: #fff; background: var(--ink); }

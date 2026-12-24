@@ -1755,7 +1755,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   $("#userBtn").addEventListener("click", () => {
     // Dispositivos (Fase 1e, só com o servidor): desconectar o coletor perdido ou quebrado (login único)
     openModal(`<h2>${esc(sess.nome)}</h2><p>Perfil: ${PERFIS[sess.perfil]}</p>
-      <div class="m-act">${quadroReal && !MONT ? `<button class="btn ghost" id="mEquipe">Equipe</button>` : ""}${quadroReal && !MONT && sess.perfil === "coord" ? `<button class="btn ghost" id="mRotas">Rotas</button>` : ""}${quadroReal ? `<button class="btn ghost" id="mDisp">Dispositivos</button>` : ""}${NO_SERVIDOR ? "" : `<button class="btn ghost" id="mReset">Reiniciar ${quadroReal ? "simulação" : "dados de demonstração"}</button>`}<button class="btn primary" id="mOut">Sair</button></div>`);
+      <div class="m-act gq-menu">${quadroReal && !MONT ? `<button class="btn ghost" id="mEquipe">Equipe</button>` : ""}${quadroReal && !MONT && sess.perfil === "coord" ? `<button class="btn ghost" id="mRotas">Rotas</button>` : ""}${quadroReal ? `<button class="btn ghost" id="mDisp">Dispositivos</button>` : ""}${NO_SERVIDOR ? "" : `<button class="btn ghost" id="mReset">Reiniciar ${quadroReal ? "simulação" : "dados de demonstração"}</button>`}<button class="btn primary" id="mOut">Sair</button></div>`);
     if (quadroReal) $("#mDisp").onclick = () => abrirDispositivos({ sess, abrirJanela: openModal, toast });
     // v96: Equipe (cadastro de usuários): o gestor de expedição cadastra todos os tipos
     if (quadroReal && !MONT) $("#mEquipe").onclick = () => abrirEquipe({ sess, abrirJanela: openModal, fecharJanela: closeModal, toast });
