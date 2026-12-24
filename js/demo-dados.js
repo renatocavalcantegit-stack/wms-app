@@ -4,7 +4,7 @@
 // Endereços, saldos e endereço padrão são os REAIS do WMS do Sankhya (js/demo-estoque-real.js): dá para testar
 // o bipe nas prateleiras que já têm etiqueta.
 import { acharProduto, routeSort } from "../compartilhado/regras/produtos.js";
-import { escolherOrigens, necessidade } from "../compartilhado/regras/movimentacao.js";
+import { escolherOrigens, juntarEntradas, necessidade } from "../compartilhado/regras/movimentacao.js";
 import { enderecoInventariavel, previstosDoEndereco } from "../compartilhado/regras/inventario.js";
 import { posicoesDoLote, sugerirDivisao, ruasDaParte } from "../compartilhado/regras/separacao.js";
 import { PRODUTOS_BIKE, PRODUTOS_MOTO, PRODUTOS_NOVOS_DO_ERP } from "./demo-catalogo.js";
@@ -316,7 +316,9 @@ function recebimentoInicial(enderecos, saldos) {
     // o que ainda não foi armazenado está na doca
     if (qtd > armazenado) {
       const s = saldos.find((x) => x.enderecoId === c.docaId && x.produto === produto);
-      if (s) s.qtd += qtd - armazenado; else saldos.push({ enderecoId: c.docaId, produto, qtd: qtd - armazenado });
+      const entrada = new Date(c.dia + "T12:00").toISOString(); // v152: o dia do recebimento
+      if (s) { s.qtd += qtd - armazenado; s.entrada = juntarEntradas(s.entrada, entrada); }
+      else saldos.push({ enderecoId: c.docaId, produto, qtd: qtd - armazenado, entrada });
     }
   };
 

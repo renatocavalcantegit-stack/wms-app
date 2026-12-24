@@ -1,7 +1,7 @@
 // WMS Beach Bike — coletor do Estoquista, menu MOVIMENTAÇÃO: abastecimento (aéreo → picking) e transferência.
 // Endereços e produto entram só por leitura (bipar o QR/embalagem ou digitar ID/código), nunca tocando numa lista.
 // As regras ficam em compartilhado/regras/movimentacao.js e os dados passam por js/dados/movimentacao.js.
-import { $, $$, esc, enderecoComId } from "./js/util.js";
+import { $, $$, esc, enderecoComId, textoDaEntrada } from "./js/util.js";
 import { session } from "./js/sessao.js";
 import { closeSheets, toast } from "./js/ui-coletor.js";
 import { num, tipoTag, msg, confirmar, cartaoProduto } from "./js/ui-estoque.js";
@@ -200,7 +200,7 @@ function desenharTarefa(t) {
   $("#abTopo").innerHTML = `${cartaoProduto(p, `<p class="mv-pk">Destino: <b>${pk.codigo}</b> · ID ${pk.id} · ${num(abastecidoDaTarefa(t))} de ${num(planejadoDaTarefa(t))}</p>`)}`;
   const origens = `<p class="es-h">Origens</p><div class="es-lista">${t.origens.map((o) => {
     const e = enderecoPorId(db, o.enderecoId), feito = o.feito >= o.qtd;
-    return `<div class="line rc-item ${feito ? "ok" : ""} ${o.enderecoId === ab.origemId ? "current" : ""}">${tipoTag(e?.tipo || "aereo")}${enderecoComId(e.codigo, o.enderecoId, "line-addr")}<span class="line-desc"></span><span class="line-q">${num(o.feito)}<small>/${num(o.qtd)}</small></span></div>`;
+    return `<div class="line rc-item ${feito ? "ok" : ""} ${o.enderecoId === ab.origemId ? "current" : ""}">${tipoTag(e?.tipo || "aereo")}<span class="line-desc">${enderecoComId(e.codigo, o.enderecoId, "line-addr")}<span class="es-sub">${textoDaEntrada(e.tipo, o.entrada)}</span></span><span class="line-q">${num(o.feito)}<small>/${num(o.qtd)}</small></span></div>`;
   }).join("")}</div>`;
   if (!ab.origemId) {
     $("#abPasso").textContent = "1 · Leia o QR da origem";

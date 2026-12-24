@@ -122,8 +122,8 @@ export async function semear(pool, { conferencia = false } = {}) {
     // os endereços novos (v94: Novo endereço, Criar em lote, Reativar) continuam depois dos da demonstração
     await c.query("SELECT setval('enderecos_id_seq', (SELECT coalesce(max(id), 0) + 1 FROM enderecos), false)");
 
-    await inserirLista(c, "saldos", ["endereco_id integer", "produto text", "qtd numeric"],
-      estoque.saldos.map((s) => ({ endereco_id: s.enderecoId, produto: s.produto, qtd: s.qtd })));
+    await inserirLista(c, "saldos", ["endereco_id integer", "produto text", "qtd numeric", "entrada timestamptz"],
+      estoque.saldos.map((s) => ({ endereco_id: s.enderecoId, produto: s.produto, qtd: s.qtd, entrada: s.entrada ?? null })));
 
     await inserirLista(c, "associacoes", ["produto text", "endereco_id integer"],
       estoque.associacoes.map((a) => ({ produto: a.produto, endereco_id: a.enderecoId })));

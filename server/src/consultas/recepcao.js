@@ -22,6 +22,7 @@ import {
   COLUNAS_DA_NOTA, notaDaLinha, lerNota, lerConferencias, lerConferenciasDasNotas, lerVolumesDasNotas, recalcularStatus, MSG_NOTA_NAO_ENCONTRADA,
 } from "./notas-entrada.js";
 import { armazenamentoParaOColetor, aplicarArmazenamento } from "./armazenamento.js";
+import { porSaldo } from "./saldo.js";
 
 const PERFIS_DA_RECEPCAO = ["estq"];
 // quantas notas em aberto o coletor baixa no máximo (as mais recentes). Em aberto costumam ser poucas dezenas.
@@ -133,11 +134,7 @@ async function receber(conexao, usuario, acao, nota, { produto, qtd, docaId, dia
      VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, $9) RETURNING id`,
     [nota.id, produto, qtd, docaId, dia, usuario.login, acao.feitaEm, acaoId, volume],
   )).rows[0];
-  await conexao.query(
-    `INSERT INTO saldos (endereco_id, produto, qtd) VALUES ($1, $2, $3)
-     ON CONFLICT (endereco_id, produto) DO UPDATE SET qtd = saldos.qtd + EXCLUDED.qtd`,
-    [docaId, produto, qtd],
-  );
+  await porSaldo(conexao, { enderecoId: docaId, produto, qtd, entrada: acao.feitaEm });
   await conexao.query(
     `INSERT INTO movimentos (tipo, produto, qtd, destino_id, usuario, feito_em, nota_id, pedido)
      VALUES ('recebimento', $1, $2, $3, $4, $5, $6, $7)`,

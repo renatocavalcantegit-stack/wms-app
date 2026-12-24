@@ -71,7 +71,7 @@ function gravarConferencia(db, nota, { produto, qtd, docaId, dia, volume = null 
   const c = { id: db.proximoId.conferencia++, notaId: nota.id, produto, qtd, docaId, dia, armazenado: 0, cancelado: 0, volumes: [], ...(volume ? { volume } : {}) };
   db.conferencias.push(c);
   // o estoque entra a cada produto conferido, não só ao finalizar a nota
-  somarSaldo(db, docaId, produto, qtd);
+  somarSaldo(db, docaId, produto, qtd, new Date().toISOString());
   registrarMovimento(db, { tipo: "recebimento", produto, qtd, destino: docaId, nota: nota.numero });
   return c;
 }
@@ -111,7 +111,7 @@ export function conferir({ notaId, produto, qtd, volumes, docaId }) {
   db.conferencias.push(conferencia);
   db.volumes.push(...novos);
   // o estoque entra a cada produto conferido, não só ao finalizar a nota
-  somarSaldo(db, docaId, produto, conferencia.qtd);
+  somarSaldo(db, docaId, produto, conferencia.qtd, new Date().toISOString());
   registrarMovimento(db, { tipo: "recebimento", produto, qtd: conferencia.qtd, destino: docaId, nota: nota.numero });
   gravarEstoque(db);
   return { ok: true, conferencia, volumes: novos };
@@ -177,7 +177,7 @@ export function armazenar({ produto, docaId, qtd, destinoId, dia = null }) {
     c.armazenado = arredondarQtd(c.armazenado + parte.qtd);
   }
   somarSaldo(db, docaId, produto, -quantidade);
-  somarSaldo(db, destinoId, produto, quantidade);
+  somarSaldo(db, destinoId, produto, quantidade, new Date().toISOString()); // v152: entrou no endereço agora
   registrarMovimento(db, { tipo: "armazenamento", produto, qtd: quantidade, origem: docaId, destino: destinoId });
   gravarEstoque(db);
   return { ok: true };
@@ -200,7 +200,7 @@ export function armazenarVolume({ codigo, docaId, destinoId, itens }) {
       c.armazenado = arredondarQtd(c.armazenado + pendenteDaConferencia(c));
     }
     somarSaldo(db, docaId, i.produto, -i.qtd);
-    somarSaldo(db, destinoId, i.produto, i.qtd);
+    somarSaldo(db, destinoId, i.produto, i.qtd, new Date().toISOString());
     registrarMovimento(db, { tipo: "armazenamento", produto: i.produto, qtd: i.qtd, origem: docaId, destino: destinoId, volume: codigo });
   }
   // v86: o volume continua existindo no destino, com o que foi armazenado dele (a Transferência leva inteiro ou parte)

@@ -1,7 +1,7 @@
 // WMS Beach Bike — camada de dados da MOVIMENTAÇÃO: tarefas de abastecimento, mínimo/máximo do picking,
 // transferência e a baixa do picking feita pela separação.
 // Os dados ficam junto com o resto do Estoque (mesma gravação), porque tudo aqui mexe no saldo.
-import { lerEstoque, gravarEstoque, enderecoPorId, saldoNoEndereco, somarSaldo, registrarMovimento } from "./estoque.js";
+import { lerEstoque, gravarEstoque, enderecoPorId, saldoNoEndereco, entradaNoSaldo, somarSaldo, registrarMovimento } from "./estoque.js";
 import { MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "../../compartilhado/regras/enderecos.js";
 import { pendenteNaDoca } from "../../compartilhado/regras/recebimento.js";
 import { validarDocaDevolucao } from "../../compartilhado/regras/ocorrencias.js";
@@ -27,7 +27,7 @@ function aereosDisponiveis(db, produto) {
   const reservado = (enderecoId) => db.tarefas.filter((t) => tarefaPendente(t) && t.produto === produto)
     .flatMap((t) => t.origens).filter((o) => o.enderecoId === enderecoId).reduce((s, o) => arredondarQtd(s + o.qtd - o.feito), 0);
   return db.saldos.filter((s) => s.produto === produto && s.qtd > 0)
-    .map((s) => ({ endereco: enderecoPorId(db, s.enderecoId), saldo: s.qtd - reservado(s.enderecoId) }))
+    .map((s) => ({ endereco: enderecoPorId(db, s.enderecoId), saldo: s.qtd - reservado(s.enderecoId), entrada: s.entrada }))
     .filter((a) => a.endereco && a.endereco.tipo === "aereo");
 }
 
@@ -235,7 +235,7 @@ export function registrarDevolucao({ pedido, itens, docaId, usuario }) {
   const dia = new Date().toLocaleDateString("sv-SE"); // AAAA-MM-DD, como no recebimento
   for (const { produto, qtd } of itens.filter((i) => i.qtd > 0)) {
     const antes = saldoNoEndereco(db, docaId, produto);
-    somarSaldo(db, docaId, produto, qtd);
+    somarSaldo(db, docaId, produto, qtd, agora());
     registrarMovimento(db, { tipo: "devolucao", produto, qtd, destino: docaId, usuario, pedido, saldoDestinoAntes: antes, saldoDestinoDepois: arredondarQtd(antes + qtd) });
     // mesma pendência de armazenar que a conferência de uma nota cria (sem nota: vem do pedido)
     db.conferencias.push({ id: db.proximoId.conferencia++, notaId: null, devolucao: pedido, produto, qtd, docaId, dia, armazenado: 0, cancelado: 0, volumes: [] });
@@ -245,10 +245,12 @@ export function registrarDevolucao({ pedido, itens, docaId, usuario }) {
 }
 
 // tira da origem, põe no destino e registra o movimento com os saldos de antes e depois (base dos relatórios)
+// v152: a data de entrada vai junto (mudar de endereço não deixa a mercadoria mais nova)
 function mover(db, { tipo, produto, qtd, origemId, destinoId, usuario, tarefa, volume }) {
   const oAntes = saldoNoEndereco(db, origemId, produto), dAntes = saldoNoEndereco(db, destinoId, produto);
+  const entrada = entradaNoSaldo(db, origemId, produto);
   somarSaldo(db, origemId, produto, -qtd);
-  somarSaldo(db, destinoId, produto, qtd);
+  somarSaldo(db, destinoId, produto, qtd, entrada);
   registrarMovimento(db, { tipo, produto, qtd, origem: origemId, destino: destinoId, usuario, tarefa, ...(volume ? { volume } : {}),
     saldoOrigemAntes: oAntes, saldoOrigemDepois: arredondarQtd(oAntes - qtd), saldoDestinoAntes: dAntes, saldoDestinoDepois: arredondarQtd(dAntes + qtd) });
 }

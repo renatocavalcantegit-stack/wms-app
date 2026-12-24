@@ -13,6 +13,7 @@ import {
 } from "../../../compartilhado/regras/recebimento.js";
 import { lerQuantidade, somarQtd, arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
 import { recalcularStatus } from "./notas-entrada.js";
+import { tirarSaldo, porSaldo } from "./saldo.js";
 import { enfileirarTransferencia } from "./transferencias-sankhya.js";
 
 // quantas linhas pendentes o coletor baixa no máximo (as mais antigas primeiro: são as que devem sair da doca antes)
@@ -98,19 +99,14 @@ async function saldoTravado(conexao, enderecoId, produto) {
 // tira da origem e põe no destino (saldo zerado sai da tabela) e grava o movimento de cada nota envolvida
 // partes = [{ id, notaId, qtd }] (de distribuirArmazenamento, com a nota de cada recebimento)
 // v86: volume = o código do volume (o movimento guarda de qual volume foi)
+// v152: a entrada no endereço é a data e a hora do armazenamento (feitaEm: quando o estoquista guardou, mesmo sem rede)
 async function mover(conexao, usuario, acao, { produto, origemId, destinoId, partes, volume = null }) {
   const qtd = somarQtd(partes, (p) => p.qtd);
   for (const p of partes) {
     await conexao.query("UPDATE recebimentos SET armazenado = armazenado + $2 WHERE id = $1", [p.id, p.qtd]);
   }
-  const resta = arredondarQtd((await saldoTravado(conexao, origemId, produto)) - qtd);
-  if (resta > 0) await conexao.query("UPDATE saldos SET qtd = $3 WHERE endereco_id = $1 AND produto = $2", [origemId, produto, resta]);
-  else await conexao.query("DELETE FROM saldos WHERE endereco_id = $1 AND produto = $2", [origemId, produto]);
-  await conexao.query(
-    `INSERT INTO saldos (endereco_id, produto, qtd) VALUES ($1, $2, $3)
-     ON CONFLICT (endereco_id, produto) DO UPDATE SET qtd = saldos.qtd + EXCLUDED.qtd`,
-    [destinoId, produto, qtd],
-  );
+  await tirarSaldo(conexao, { enderecoId: origemId, produto, saldo: await saldoTravado(conexao, origemId, produto), qtd });
+  await porSaldo(conexao, { enderecoId: destinoId, produto, qtd, entrada: acao.feitaEm });
   // um movimento por nota (o histórico da nota mostra o que foi armazenado dela)
   const porNota = new Map();
   for (const p of partes) porNota.set(p.notaId, arredondarQtd((porNota.get(p.notaId) || 0) + p.qtd));

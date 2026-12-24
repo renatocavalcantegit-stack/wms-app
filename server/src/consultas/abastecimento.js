@@ -7,8 +7,9 @@
 //   - A TAREFA nasce sozinha quando o saldo do picking chega no mínimo (ou abaixo): depois da baixa da separação, de
 //     uma transferência que tira do picking, do ajuste do inventário e de salvar o mínimo/máximo. Também pode ser
 //     pedida pelo estoquista (coletor, com Wi-Fi) ou pelo gestor. Uma pendente por produto e picking.
-//   - AS ORIGENS no aéreo: o de menor saldo primeiro (esvazia posições); empate: o mais perto do picking. O que outra
-//     tarefa pendente já reservou num aéreo não conta de novo.
+//   - AS ORIGENS no aéreo (v152, FIFO): o que entrou primeiro sai primeiro; saldo sem data de entrada vai na frente.
+//     Empate: o de menor saldo (esvazia posições), depois o mais perto do picking. O que outra tarefa pendente já
+//     reservou num aéreo não conta de novo.
 //   - O COLETOR executa pela fila (não espera a rede): "abastecimento.passo" (tirou de uma origem e guardou no
 //     picking), "abastecimento.parcial" e "abastecimento.cancelar". A tarefa não fica presa a ninguém: cada passo é
 //     conferido aqui; se outro coletor já retirou a origem, o passo é recusado e o coletor avisa.
@@ -23,6 +24,7 @@ import {
   MSG_TAREFA_JA_ABERTA, MSG_SEM_MAXIMO, MSG_PICKING_CHEIO, MSG_SEM_AEREO, MSG_NAO_E_PICKING,
 } from "../../../compartilhado/regras/movimentacao.js";
 import { MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "../../../compartilhado/regras/enderecos.js";
+import { tirarSaldo, porSaldo } from "./saldo.js";
 import { filtroDaBusca, padroesDaBusca } from "./busca.js";
 import { planejarBaixa } from "../../../compartilhado/regras/baixa-separacao.js";
 import { lerQuantidade, arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
@@ -46,18 +48,19 @@ const limiteDe = async (conexao, produto, enderecoId) => (await conexao.query(
 // os aéreos com saldo do produto, descontando o que as tarefas pendentes já reservaram em cada um
 async function aereosDisponiveis(conexao, produto) {
   const { rows } = await conexao.query(
-    `SELECT e.id, e.codigo, e.tipo, e.ativo, e.rua, e.predio, e.andar, e.apto,
+    `SELECT e.id, e.codigo, e.tipo, e.ativo, e.rua, e.predio, e.andar, e.apto, s.entrada,
             s.qtd - coalesce((SELECT sum(o.qtd - o.feito) FROM tarefas_origens o JOIN tarefas_abastecimento t ON t.id = o.tarefa_id
                                WHERE t.${PENDENTE} AND t.produto = s.produto AND o.endereco_id = e.id), 0) AS saldo
        FROM saldos s JOIN enderecos e ON e.id = s.endereco_id
       WHERE s.produto = $1 AND s.qtd > 0 AND e.tipo = 'aereo'`,
     [produto],
   );
-  return rows.map((r) => ({ endereco: r, saldo: Number(r.saldo) }));
+  return rows.map((r) => ({ endereco: r, saldo: Number(r.saldo), entrada: r.entrada }));
 }
 
 // v146: os OUTROS pickings do produto (origem da tarefa do pedido quando o aéreo não dá), descontando o que as tarefas
-// pendentes já reservaram e o que a separação ainda vai tirar de cada um
+// pendentes já reservaram e o que a separação ainda vai tirar de cada um. Sem a data: o picking recebe e perde mercadoria
+// o tempo todo, então a data dele não diz nada (vale o menor saldo e o mais perto)
 async function pickingsDisponiveis(conexao, produto, pickingId) {
   const { rows } = await conexao.query(
     `SELECT e.id, e.codigo, e.tipo, e.ativo, e.rua, e.predio, e.andar, e.apto,
@@ -107,7 +110,7 @@ export async function criarTarefa(conexao, { produto, pickingId, prioridade = "n
       [produto, picking.id, prioridade, quem, usuario, falta, pedido],
     );
     for (const [ordem, o] of origens.entries()) {
-      await conexao.query("INSERT INTO tarefas_origens (tarefa_id, endereco_id, ordem, qtd) VALUES ($1, $2, $3, $4)", [t.id, o.enderecoId, ordem + 1, o.qtd]);
+      await conexao.query("INSERT INTO tarefas_origens (tarefa_id, endereco_id, ordem, qtd, entrada) VALUES ($1, $2, $3, $4, $5)", [t.id, o.enderecoId, ordem + 1, o.qtd, o.entrada ?? null]);
     }
     await conexao.query("RELEASE SAVEPOINT nova_tarefa");
     return { ok: true, tarefa: { id: t.id, planejado: arredondarQtd(origens.reduce((s, o) => s + o.qtd, 0)), origens: origens.length } };
@@ -294,7 +297,7 @@ export async function limitesParaPlanilha(pool) {
 async function detalhar(conexao, tarefas) {
   if (!tarefas.length) return [];
   const origens = (await conexao.query(
-    `SELECT o.tarefa_id::int AS "tarefaId", o.endereco_id AS "enderecoId", e.codigo, o.qtd, o.feito,
+    `SELECT o.tarefa_id::int AS "tarefaId", o.endereco_id AS "enderecoId", e.codigo, e.tipo, o.qtd, o.feito, o.entrada,
             coalesce(s.qtd, 0) AS saldo
        FROM tarefas_origens o JOIN enderecos e ON e.id = o.endereco_id
        JOIN tarefas_abastecimento t ON t.id = o.tarefa_id
@@ -421,13 +424,9 @@ export async function aplicarAcaoDoAbastecimento(conexao, usuario, acao) {
   // decisão (a) do analista: o solto sai primeiro; se faltar, de dentro dos paletes, sem bipar o palete
   const volumes = await produtoNosVolumes(conexao, origemId, t.produto);
   const plano = planejarBaixa({ qtd, saldo, volumes });
-  const resta = arredondarQtd(saldo - qtd);
-  if (resta > 0) await conexao.query("UPDATE saldos SET qtd = $3 WHERE endereco_id = $1 AND produto = $2", [origemId, t.produto, resta]);
-  else await conexao.query("DELETE FROM saldos WHERE endereco_id = $1 AND produto = $2", [origemId, t.produto]);
+  const entrada = await tirarSaldo(conexao, { enderecoId: origemId, produto: t.produto, saldo, qtd });
   for (const v of plano.dosVolumes) await tirarDoVolumeNoBanco(conexao, v.codigo, t.produto, v.qtd, volumes.find((x) => x.codigo === v.codigo).qtd);
-  await conexao.query(
-    `INSERT INTO saldos (endereco_id, produto, qtd) VALUES ($1, $2, $3)
-     ON CONFLICT (endereco_id, produto) DO UPDATE SET qtd = saldos.qtd + EXCLUDED.qtd`, [t.pickingId, t.produto, qtd]);
+  await porSaldo(conexao, { enderecoId: t.pickingId, produto: t.produto, qtd, entrada });
   await conexao.query(
     `INSERT INTO movimentos (tipo, produto, qtd, origem_id, destino_id, usuario, feito_em, tarefa_id, volume_codigo)
      VALUES ('abastecimento', $1, $2, $3, $4, $5, $6, $7, $8)`,

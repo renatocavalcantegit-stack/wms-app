@@ -6,6 +6,7 @@ import { migrar } from "../db/migrar.js";
 import { semear } from "../db/semear.js";
 import { estoqueDeDemonstracao, seedSeparacao, seedSeparacaoMont, seedConferencia, seedConferenciaMont } from "../../js/demo-dados.js";
 import { USERS } from "../../js/sessao.js";
+import { conferirPin } from "../src/senha.js";
 
 let pool;
 before(async () => { pool = await prepararBancoDeTeste(); });
@@ -16,7 +17,7 @@ const contar = async (tabela) => (await pool.query(`SELECT count(*)::int AS n FR
 test("migrar de novo não aplica nada (cada arquivo roda uma vez só)", async () => {
   assert.deepEqual(await migrar(pool), []);
   const { rows } = await pool.query("SELECT nome FROM migracoes ORDER BY nome");
-  assert.deepEqual(rows.map((r) => r.nome), ["001_base.sql", "002_quantidade_quebrada.sql", "003_resultado_das_acoes.sql", "004_painel_ao_vivo.sql", "005_fila_do_separador_e_login_unico.sql", "006_passo_do_item.sql", "007_conferencia.sql", "008_ocorrencias.sql", "009_entrega_da_devolucao.sql", "010_observacao_do_pedido.sql", "011_notas_de_entrada.sql", "012_produto_novo_pela_nota.sql", "013_conferencia_da_nota_no_coletor.sql", "014_conferencia_por_volume.sql", "015_impressoras.sql", "016_transferencia.sql", "017_volume_no_endereco.sql", "018_carga.sql", "019_ordem_separacao.sql", "020_baixa_da_separacao.sql", "021_abastecimento_e_inventario.sql", "022_cadastro.sql", "023_integracao_sankhya.sql", "024_equipe.sql", "025_editar_endereco.sql", "026_romaneio.sql", "027_volta_ao_sankhya.sql", "028_faturamento.sql", "029_rotas.sql", "030_distribuicao_inteligente.sql", "031_dias_sem_operacao.sql", "032_embalagem_quebrada.sql", "033_faturado_so_com_nota_confirmada.sql", "034_acompanhamento.sql", "035_transferencias_sankhya.sql", "036_transferencias_partes.sql", "037_faturamento_aguardando.sql", "038_cortes.sql", "039_distribuicao_por_rota.sql", "040_retiradas_no_embarque.sql", "041_inventario_sankhya.sql", "042_bonificacao.sql", "043_abastecimento_do_pedido.sql", "044_divergencia_de_falta.sql", "045_usuario_de_entrada.sql", "046_excluir_usuario.sql"]);
+  assert.deepEqual(rows.map((r) => r.nome), ["001_base.sql", "002_quantidade_quebrada.sql", "003_resultado_das_acoes.sql", "004_painel_ao_vivo.sql", "005_fila_do_separador_e_login_unico.sql", "006_passo_do_item.sql", "007_conferencia.sql", "008_ocorrencias.sql", "009_entrega_da_devolucao.sql", "010_observacao_do_pedido.sql", "011_notas_de_entrada.sql", "012_produto_novo_pela_nota.sql", "013_conferencia_da_nota_no_coletor.sql", "014_conferencia_por_volume.sql", "015_impressoras.sql", "016_transferencia.sql", "017_volume_no_endereco.sql", "018_carga.sql", "019_ordem_separacao.sql", "020_baixa_da_separacao.sql", "021_abastecimento_e_inventario.sql", "022_cadastro.sql", "023_integracao_sankhya.sql", "024_equipe.sql", "025_editar_endereco.sql", "026_romaneio.sql", "027_volta_ao_sankhya.sql", "028_faturamento.sql", "029_rotas.sql", "030_distribuicao_inteligente.sql", "031_dias_sem_operacao.sql", "032_embalagem_quebrada.sql", "033_faturado_so_com_nota_confirmada.sql", "034_acompanhamento.sql", "035_transferencias_sankhya.sql", "036_transferencias_partes.sql", "037_faturamento_aguardando.sql", "038_cortes.sql", "039_distribuicao_por_rota.sql", "040_retiradas_no_embarque.sql", "041_inventario_sankhya.sql", "042_bonificacao.sql", "043_abastecimento_do_pedido.sql", "044_divergencia_de_falta.sql", "045_usuario_de_entrada.sql", "046_excluir_usuario.sql", "047_entrada_no_saldo.sql"]);
 });
 
 test("a demonstração do banco é a mesma do app", async () => {
@@ -35,7 +36,10 @@ test("o PIN não fica guardado no banco", async () => {
   const { rows } = await pool.query("SELECT login, pin_hash FROM usuarios");
   for (const r of rows) {
     const pin = USERS.find((u) => u.login === r.login).pin;
-    assert.ok(!r.pin_hash.includes(pin), `PIN de ${r.login} aparece no hash`);
+    // o formato exato "sal:hash": procurar os 4 dígitos dentro dele falhava de vez em quando, porque o hash é
+    // aleatório e às vezes tem os mesmos dígitos por acaso
+    assert.match(r.pin_hash, /^[0-9a-f]{32}:[0-9a-f]{64}$/, `${r.login} sem hash`);
+    assert.ok(conferirPin(pin, r.pin_hash), `o hash de ${r.login} não é o do PIN`);
   }
 });
 

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  validarLimite, necessidade, precisaAbastecer, escolherOrigens, tarefaDuplicada, ordenarTarefas, planejadoDaTarefa,
+  juntarEntradas, validarLimite, necessidade, precisaAbastecer, escolherOrigens, tarefaDuplicada, ordenarTarefas, planejadoDaTarefa,
   abastecidoDaTarefa, proximaOrigem, tarefasNoEndereco, validarAbastecimento, statusDepoisDoPasso, quantidadePermitida, validarTransferencia,
   MSG_ORIGEM_FORA_DA_TAREFA, MSG_PRODUTO_DA_TAREFA, MSG_ACIMA_DO_PLANEJADO, MSG_SALDO_ORIGEM, MSG_DESTINO_DA_TAREFA,
   MSG_DESTINO_IGUAL, MSG_SEM_SALDO_NA_ORIGEM,
@@ -30,7 +30,25 @@ test("necessidade = máximo − saldo; dispara no mínimo ou abaixo", () => {
   assert.equal(precisaAbastecer(6, 5), false);
 });
 
-test("origens: menor saldo primeiro, empate pelo mais perto; usa várias e para quando completa", () => {
+test("FIFO: sem data sai primeiro, depois a entrada mais antiga; só no empate vale o menor saldo", () => {
+  const e = (id) => end(id, 3001, id, 500, 501);
+  const aereos = [
+    { endereco: e(10), saldo: 1, entrada: "2026-12-26T10:00:00Z" },
+    { endereco: e(11), saldo: 40, entrada: "2026-12-24T18:00:00Z" },
+    { endereco: e(12), saldo: 90, entrada: null },
+    { endereco: e(13), saldo: 5, entrada: new Date("2026-12-24T09:00:00Z") }, // o servidor manda Date; a demonstração, texto
+    { endereco: e(14), saldo: 30 },
+  ];
+  assert.deepEqual(escolherOrigens(aereos, 1000, picking).map((o) => o.enderecoId), [14, 12, 13, 11, 10]);
+  // a origem leva a data que decidiu a ordem
+  assert.deepEqual(escolherOrigens(aereos.slice(0, 2), 10, picking), [{ enderecoId: 11, qtd: 10, entrada: "2026-12-24T18:00:00Z" }]);
+  // mercadorias juntas: fica a mais antiga; sem data ganha de todas
+  assert.equal(juntarEntradas("2026-12-26T10:00:00Z", "2026-12-24T18:00:00Z"), "2026-12-24T18:00:00Z");
+  assert.equal(juntarEntradas(null, "2026-12-24T18:00:00Z"), null);
+  assert.equal(juntarEntradas("2026-12-24T18:00:00Z", undefined), null);
+});
+
+test("origens sem data: menor saldo primeiro, empate pelo mais perto; usa várias e para quando completa", () => {
   const perto = end(10, 3001, 1, 500, 501), longe = end(11, 3002, 4, 500, 501), outra = end(12, 3001, 2, 500, 502);
   const aereos = [{ endereco: longe, saldo: 12 }, { endereco: perto, saldo: 12 }, { endereco: outra, saldo: 6 }];
   assert.deepEqual(escolherOrigens(aereos, 15, picking), [{ enderecoId: 12, qtd: 6 }, { enderecoId: 10, qtd: 9 }]);

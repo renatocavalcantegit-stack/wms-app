@@ -25,10 +25,12 @@ const escolherModo = (m) => (MODOS_DA_CONSULTA[m] ? m : "produto");
 
 // os volumes armazenados num endereço, com o que tem dentro
 const volumesNo = (db, enderecoId) => (db.volumesEntrada || []).filter((v) => v.enderecoId === enderecoId && v.conteudo?.length);
+// v152: quando o produto entrou no endereço (null = sem data)
+const entradaDe = (db, enderecoId, produto) => db.saldos.find((s) => s.enderecoId === enderecoId && s.produto === produto)?.entrada || null;
 const porEndereco = (a, b) => compararEnderecos(a.endereco.codigo, b.endereco.codigo) || a.endereco.id - b.endereco.id;
 
 // ---------- por PRODUTO ----------
-// { produto, enderecos: [{ endereco, qtd, solto, volumes: [{ codigo, tipo, qtd }], padrao, limite, tarefa }], total } ou null
+// { produto, enderecos: [{ endereco, qtd, entrada (v152, null = sem data), solto, volumes: [{ codigo, tipo, qtd }], padrao, limite, tarefa }], total } ou null
 // Entram os endereços com saldo e também os endereços padrão sem saldo (o picking vazio aparece, marcado como padrão).
 export function consultaDoProduto(db, codigo) {
   const produto = db.produtos.find((p) => p.codigo === codigo);
@@ -44,7 +46,7 @@ export function consultaDoProduto(db, codigo) {
     const limite = (db.limites || []).find((l) => l.produto === codigo && l.enderecoId === endereco.id) || null;
     const tarefa = (db.tarefas || []).find((t) => t.produto === codigo && t.pickingId === endereco.id && tarefaPendente(t)) || null;
     return {
-      endereco, qtd, volumes, solto: Math.max(0, arredondarQtd(qtd - somarQtd(volumes, (v) => v.qtd))),
+      endereco, qtd, entrada: entradaDe(db, endereco.id, codigo), volumes, solto: Math.max(0, arredondarQtd(qtd - somarQtd(volumes, (v) => v.qtd))),
       padrao: padroes.has(endereco.id), limite: limite && { minimo: limite.minimo, maximo: limite.maximo },
       tarefa: tarefa && { id: tarefa.id, prioridade: tarefa.prioridade },
     };
@@ -53,7 +55,7 @@ export function consultaDoProduto(db, codigo) {
 }
 
 // ---------- por ENDEREÇO ----------
-// { endereco, soltos: [{ produto, descricao, qtd }], volumes: [{ codigo, tipo, itens: [{ produto, descricao, qtd }] }],
+// { endereco, soltos: [{ produto, descricao, qtd, entrada }], volumes: [{ codigo, tipo, itens: [{ produto, descricao, qtd, entrada }] }],
 //   padroes: [{ produto, descricao }], total } ou null
 export function consultaDoEndereco(db, enderecoId) {
   const endereco = db.enderecos.find((e) => e.id === enderecoId);
@@ -61,12 +63,12 @@ export function consultaDoEndereco(db, enderecoId) {
   const descricao = (codigo) => db.produtos.find((p) => p.codigo === codigo)?.descricao || "";
   const volumes = volumesNo(db, enderecoId).map((v) => ({
     codigo: v.codigo, tipo: v.tipo,
-    itens: v.conteudo.map((c) => ({ produto: c.produto, descricao: descricao(c.produto), qtd: c.qtd })),
+    itens: v.conteudo.map((c) => ({ produto: c.produto, descricao: descricao(c.produto), qtd: c.qtd, entrada: entradaDe(db, enderecoId, c.produto) })),
   })).sort((a, b) => a.codigo.localeCompare(b.codigo));
   const saldos = db.saldos.filter((s) => s.enderecoId === enderecoId && s.qtd > 0);
   const soltos = saldos.map((s) => {
     const emVolume = somarQtd(volumes.flatMap((v) => v.itens.filter((i) => i.produto === s.produto)), (i) => i.qtd);
-    return { produto: s.produto, descricao: descricao(s.produto), qtd: Math.max(0, arredondarQtd(s.qtd - emVolume)) };
+    return { produto: s.produto, descricao: descricao(s.produto), qtd: Math.max(0, arredondarQtd(s.qtd - emVolume)), entrada: s.entrada || null };
   }).filter((s) => s.qtd > 0).sort((a, b) => a.produto.localeCompare(b.produto, "pt-BR", { numeric: true }));
   const padroes = (db.associacoes || []).filter((a) => a.enderecoId === enderecoId)
     .map((a) => ({ produto: a.produto, descricao: descricao(a.produto) }))

@@ -2,7 +2,7 @@
 // A aba Entrada (notas do recebimento) fica em gestao-entrada.js e a Movimentação (abastecimento) em gestao-movimentacao.js.
 // As regras ficam em compartilhado/regras/ e os dados passam por js/dados/estoque.js.
 import { session, logout, PERFIS, temServidor } from "./js/sessao.js";
-import { $, $$, esc, enderecoComId } from "./js/util.js";
+import { $, $$, esc, enderecoComId, textoDaEntrada } from "./js/util.js";
 import { CHAVE_ESTOQUE } from "./js/dados/armazenamento.js";
 import { qrSvg } from "./js/qr.js";
 import {
@@ -495,6 +495,8 @@ function mostrarConsultaAberta() {
 }
 const tipoDoVolume = (t) => (t === "palete" ? "Palete" : "Caixa");
 const linkProduto = (codigo, descricao) => `<button class="ge-link ge-cons-link" data-consprod="${esc(codigo)}">${esc(descricao || codigo)}</button><small class="ge-cons-cod">${esc(codigo)}</small>`;
+// v152: a data de entrada, menor, embaixo do produto (só fora do picking)
+const entradaMenor = (tipo, entrada) => { const t = textoDaEntrada(tipo, entrada); return t ? `<small class="ge-entrada">${t}</small>` : ""; };
 function gavetaDoEndereco(dbConsulta, id) {
   const c = consultaDoEndereco(dbConsulta, id), e = c.endereco;
   return `
@@ -503,12 +505,12 @@ function gavetaDoEndereco(dbConsulta, id) {
       <div class="ge-cons-partes">${[["Rua", e.rua], ["Prédio", e.predio], ["Andar", e.andar], ["Apto", e.apto]].map(([l, v]) => `<div><b>${v}</b><small>${l}</small></div>`).join("")}</div>
       <section><p class="dr-h">Solto no endereço</p>
         <table class="dr-items"><thead><tr><th>Produto</th><th class="r">Qtd</th></tr></thead><tbody>${c.soltos.map((s) => `<tr>
-          <td>${linkProduto(s.produto, s.descricao)}</td><td class="r">${num(s.qtd)}</td></tr>`).join("") || `<tr><td colspan="2" class="ge-vazio">Nada solto.</td></tr>`}</tbody></table>
+          <td>${linkProduto(s.produto, s.descricao)}${entradaMenor(e.tipo, s.entrada)}</td><td class="r">${num(s.qtd)}</td></tr>`).join("") || `<tr><td colspan="2" class="ge-vazio">Nada solto.</td></tr>`}</tbody></table>
       </section>
       ${c.volumes.length ? `<section><p class="dr-h">Volumes</p>
         <table class="dr-items"><thead><tr><th>Volume</th><th>Conteúdo</th></tr></thead><tbody>${c.volumes.map((v) => `<tr>
           <td><button class="ge-link ge-cons-link" data-consvol="${esc(v.codigo)}">${tipoDoVolume(v.tipo)} ${esc(v.codigo)}</button></td>
-          <td>${v.itens.map((i) => `${esc(i.produto)} · ${esc(i.descricao)} · <b>${num(i.qtd)}</b>`).join("<br>")}</td></tr>`).join("")}</tbody></table>
+          <td>${v.itens.map((i) => `${esc(i.produto)} · ${esc(i.descricao)} · <b>${num(i.qtd)}</b>${entradaMenor(e.tipo, i.entrada)}`).join("<br>")}</td></tr>`).join("")}</tbody></table>
       </section>` : ""}
       <section><p class="dr-h">Produtos padrão deste endereço</p>
         ${c.padroes.length ? `<table class="dr-items"><tbody>${c.padroes.map((p) => `<tr><td>${linkProduto(p.produto, p.descricao)}</td></tr>`).join("")}</tbody></table>`
@@ -593,7 +595,8 @@ async function carregarOndeEsta(codigo) {
         <td>${[e.padrao ? `Padrão${e.limite ? ` · mín ${num(e.limite.minimo)} / máx ${num(e.limite.maximo)}` : ""}` : "",
           e.tarefa ? `<b class="ge-msg">Abastecimento pendente</b>` : "",
           ...e.volumes.map((v) => `${v.tipo === "palete" ? "Palete" : "Caixa"} ${esc(v.codigo)} · ${num(v.qtd)}`),
-          e.volumes.length ? `Solto ${num(e.solto)}` : ""].filter(Boolean).join("<br>")}</td>
+          e.volumes.length ? `Solto ${num(e.solto)}` : "",
+          e.qtd > 0 ? textoDaEntrada(e.endereco.tipo, e.entrada) : ""].filter(Boolean).join("<br>")}</td>
       </tr>`).join("")}</tbody><tfoot><tr><td colspan="2"><b>Saldo total</b></td><td class="r"><b>${num(c.total)}</b></td><td></td></tr></tfoot></table>`;
   if (ondeEsta.codigo !== codigo) return; // a gaveta já mudou de produto
   ondeEsta.html = html;

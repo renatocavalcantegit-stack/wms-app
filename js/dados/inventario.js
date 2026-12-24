@@ -1,7 +1,7 @@
 // WMS Beach Bike — camada de dados do INVENTÁRIO FÍSICO (Auditoria).
 // Guarda os inventários junto do estoque (mesmo localStorage). A contagem não mexe no saldo:
 // o saldo só muda em sincronizar(), de uma vez: cada divergência pela última contagem (v107).
-import { lerEstoque, gravarEstoque, enderecoPorId, saldoNoEndereco, somarSaldo, registrarMovimento } from "./estoque.js";
+import { lerEstoque, gravarEstoque, enderecoPorId, saldoNoEndereco, entradaNoSaldo, somarSaldo, registrarMovimento } from "./estoque.js";
 import { podeAssociar } from "../../compartilhado/regras/enderecos.js";
 import { lerQuantidade } from "../../compartilhado/regras/quantidade.js";
 import {
@@ -124,7 +124,8 @@ export function sincronizar(invId, usuario) {
   // guarda o saldo de cada item no momento da sincronização (o histórico compara com ele)
   inv.itens.forEach((it, k) => (it.saldoSinc = itens[k].saldo));
   for (const a of plano.ajustes) {
-    somarSaldo(db, a.enderecoId, a.produto, a.delta);
+    // v152: a contagem não mexe na data de entrada; a sobra num endereço vazio entra sem data
+    somarSaldo(db, a.enderecoId, a.produto, a.delta, entradaNoSaldo(db, a.enderecoId, a.produto));
     registrarMovimento(db, { tipo: "inventario", produto: a.produto, qtd: a.delta, origemId: null, destinoId: a.enderecoId,
       usuario, inventario: inv.id, saldoDestinoAntes: a.antes, saldoDestinoDepois: a.depois });
     inv.itens.find((i) => i.enderecoId === a.enderecoId && i.produto === a.produto).ajuste = { antes: a.antes, delta: a.delta, depois: a.depois, quando };

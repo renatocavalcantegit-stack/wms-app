@@ -4,7 +4,7 @@
 // Com servidor (v93): as três sub-abas vêm do servidor, filtradas e paginadas lá (js/dados/abastecimento.js);
 // a tela é a mesma, desenhada a partir de linhas "normalizadas" (o mesmo formato venha da demonstração ou do servidor).
 // Só com servidor: baixar e importar a PLANILHA do mínimo e máximo.
-import { $, esc, enderecoComId } from "./js/util.js";
+import { $, esc, enderecoComId, textoDaEntrada } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { session } from "./js/sessao.js";
 import { enderecoPorId, produtoPorCodigo, saldoNoEndereco, enderecosPadraoDoProduto } from "./js/dados/estoque.js";
@@ -113,7 +113,7 @@ function tarefaNormalizada(db, t) {
   const lim = limiteDe(db, t.produto, t.pickingId);
   return { ...t, descricao: produtoPorCodigo(db, t.produto).descricao, pickingCodigo: enderecoPorId(db, t.pickingId).codigo,
     saldo: saldoNoEndereco(db, t.pickingId, t.produto), minimo: lim?.minimo ?? null, maximo: lim?.maximo ?? null,
-    origens: t.origens.map((o) => ({ ...o, codigo: enderecoPorId(db, o.enderecoId).codigo })) };
+    origens: t.origens.map((o) => ({ ...o, codigo: enderecoPorId(db, o.enderecoId).codigo, tipo: enderecoPorId(db, o.enderecoId).tipo })) };
 }
 function telaTarefas(db, f, abas) {
   const { itens, rodape, dados } = paginaDaLista(() => db.tarefas
@@ -175,7 +175,11 @@ function telaTarefas(db, f, abas) {
 // t = tarefa normalizada (tarefaNormalizada ou a que veio do servidor)
 function linhaTarefa(t) {
   const lim = t.minimo != null ? { minimo: t.minimo, maximo: t.maximo } : null, saldo = t.saldo;
-  const origens = t.origens.map((o) => `<span class="ge-orig ${o.feito >= o.qtd ? "ok" : ""}">${enderecoComId(o.codigo, o.enderecoId)} ${num(o.feito)}/${num(o.qtd)}</span>`).join("");
+  // v152: a data de entrada de cada origem explica a ordem (o que entrou primeiro sai primeiro)
+  const origens = t.origens.map((o) => {
+    const entrada = textoDaEntrada(o.tipo, o.entrada);
+    return `<span class="ge-orig ${o.feito >= o.qtd ? "ok" : ""}">${enderecoComId(o.codigo, o.enderecoId)} ${num(o.feito)}/${num(o.qtd)}${entrada ? `<small class="ge-entrada">${entrada}</small>` : ""}</span>`;
+  }).join("");
   const pend = tarefaPendente(t);
   const acoes = pend ? `<button class="ge-link" data-prioridade="${t.id}" data-atual="${t.prioridade}">${t.prioridade === "urgente" ? "Tornar normal" : "Tornar urgente"}</button>
     <button class="ge-link red" data-canceltarefa="${t.id}">Cancelar</button>` : "";

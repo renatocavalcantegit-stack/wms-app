@@ -12,7 +12,7 @@ const db = {
     { id: 2, codigo: "R1-P2-A200-AP201", tipo: "aereo", ativo: true },
     { id: 3, codigo: "R1-P1-A100-AP102", tipo: "picking", ativo: true },
   ],
-  saldos: [{ enderecoId: 2, produto: "100", qtd: 50 }, { enderecoId: 2, produto: "200", qtd: 4 }, { enderecoId: 1, produto: "100", qtd: 6 }],
+  saldos: [{ enderecoId: 2, produto: "100", qtd: 50, entrada: "2026-12-24T14:30:00Z" }, { enderecoId: 2, produto: "200", qtd: 4 }, { enderecoId: 1, produto: "100", qtd: 6 }],
   volumesEntrada: [
     { codigo: "V000001", tipo: "palete", notaId: 9, dia: "2026-12-01", enderecoId: 2, conteudo: [{ produto: "100", qtd: 40 }] },
     { codigo: "V000002", tipo: "caixa", notaId: 9, dia: "2026-12-01", docaId: 7, conteudo: [] },
@@ -33,13 +33,15 @@ test("consulta por produto: padrão primeiro, solto e em volume, mínimo/máximo
   assert.equal(vazio.qtd, 0); assert.equal(vazio.padrao, true);
   assert.equal(aereo.solto, 10);
   assert.deepEqual(aereo.volumes, [{ codigo: "V000001", tipo: "palete", qtd: 40 }]);
+  assert.equal(aereo.entrada, "2026-12-24T14:30:00Z"); assert.equal(pick.entrada, null); // v152
   assert.equal(consultaDoProduto(db, "999"), null);
 });
 
 test("consulta por endereço: soltos, volumes com conteúdo e produtos padrão", () => {
   const r = consultaDoEndereco(db, 2);
-  assert.deepEqual(r.soltos, [{ produto: "100", descricao: "Pneu aro 29", qtd: 10 }, { produto: "200", descricao: "Câmara 29", qtd: 4 }]);
+  assert.deepEqual(r.soltos, [{ produto: "100", descricao: "Pneu aro 29", qtd: 10, entrada: "2026-12-24T14:30:00Z" }, { produto: "200", descricao: "Câmara 29", qtd: 4, entrada: null }]);
   assert.equal(r.volumes[0].itens[0].qtd, 40);
+  assert.equal(r.volumes[0].itens[0].entrada, "2026-12-24T14:30:00Z");
   assert.equal(r.total, 54);
   assert.deepEqual(consultaDoEndereco(db, 1).padroes, [{ produto: "100", descricao: "Pneu aro 29" }]);
 });

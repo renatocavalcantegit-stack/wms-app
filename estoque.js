@@ -3,7 +3,7 @@
 // A Movimentação (abastecimento e transferência) fica em estoque-movimentacao.js. A Auditoria (inventário) fica em estoque-inventario.js.
 // As regras ficam em compartilhado/regras/ e os dados passam por js/dados/.
 import { session, logout, PERFIS } from "./js/sessao.js";
-import { $, $$, esc, enderecoComId } from "./js/util.js";
+import { $, $$, esc, enderecoComId, textoDaEntrada } from "./js/util.js";
 import { show, openSheet, closeSheets, toast, openCam, beep, versaoDoApp } from "./js/ui-coletor.js";
 import { num, tipoTag, msg, confirmar, cartaoProduto, escolherProduto, MSG_FORA_DO_SERVIDOR } from "./js/ui-estoque.js";
 import { abrirRecepcao, atualizarRecepcao, resumoDoMenu, ligarRecepcaoNoServidor, aoBaixarNotas } from "./estoque-recepcao.js";
@@ -134,6 +134,7 @@ function desenharProduto(dbConsulta, codigo) {
       e.limite ? `Mín ${num(e.limite.minimo)} / máx ${num(e.limite.maximo)}` : "",
       e.tarefa ? `<span class="es-aviso">Abastecimento pendente${e.tarefa.prioridade === "urgente" ? " (urgente)" : ""}</span>` : "",
       e.volumes.length ? `Solto ${num(e.solto)}` : "",
+      e.qtd > 0 ? textoDaEntrada(e.endereco.tipo, e.entrada) : "", // v152
     ].filter(Boolean).join(" · ");
     return `<button class="line" data-consend="${e.endereco.id}">${tipoTag(e.endereco.tipo)}<span class="line-desc">${enderecoComId(e.endereco.codigo, e.endereco.id, "line-addr")}${e.padrao ? `<span class="es-padrao">Padrão</span>` : ""}
       ${extras ? `<span class="es-sub">${extras}</span>` : ""}
@@ -153,7 +154,7 @@ function desenharEndereco(dbConsulta, id) {
   const c = consultaDoEndereco(dbConsulta, id);
   const e = c.endereco;
   msg($("#cMsg"), e.ativo ? "Endereço encontrado" : MSG_ENDERECO_INATIVO, e.ativo ? "ok" : "err");
-  const prod = (p) => `<button class="line" data-consprod="${esc(p.produto)}"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.produto)}</small></span>${p.qtd != null ? `<span class="line-q">${num(p.qtd)}</span>` : ""}</button>`;
+  const prod = (p) => `<button class="line" data-consprod="${esc(p.produto)}"><span class="line-desc">${esc(p.descricao)}<small>${[esc(p.produto), p.qtd != null ? textoDaEntrada(e.tipo, p.entrada) : ""].filter(Boolean).join(" · ")}</small></span>${p.qtd != null ? `<span class="line-q">${num(p.qtd)}</span>` : ""}</button>`;
   $("#cRes").innerHTML = `
     <div class="addr es-addr">
       <span class="addr-label">${TIPOS_ENDERECO[e.tipo]} · ID ${e.id}${e.ativo ? "" : " · INATIVO"}</span>
@@ -163,7 +164,7 @@ function desenharEndereco(dbConsulta, id) {
     <p class="es-h">Solto no endereço</p>
     <div class="es-lista">${c.soltos.map(prod).join("") || `<p class="empty">Nada solto.</p>`}</div>
     ${c.volumes.length ? `<p class="es-h">Volumes</p><div class="es-lista">${c.volumes.map((v) => `<button class="line" data-consvol="${esc(v.codigo)}"><span class="line-desc"><b>${tipoDoVolume(v.tipo)} ${esc(v.codigo)}</b>
-      ${v.itens.map((i) => `<span class="es-vol">${esc(i.produto)} · ${esc(i.descricao)} · <b>${num(i.qtd)}</b></span>`).join("")}</span></button>`).join("")}</div>` : ""}
+      ${v.itens.map((i) => `<span class="es-vol">${[esc(i.produto), esc(i.descricao), `<b>${num(i.qtd)}</b>`, textoDaEntrada(e.tipo, i.entrada)].filter(Boolean).join(" · ")}</span>`).join("")}</span></button>`).join("")}</div>` : ""}
     <p class="es-h">Produtos padrão deste endereço</p>
     <div class="es-lista">${c.padroes.map((p) => prod({ ...p, qtd: null })).join("") || `<p class="empty">Nenhum.</p>`}</div>
     <div class="es-total"><span>Saldo total</span><b>${num(c.total)}</b></div>`;

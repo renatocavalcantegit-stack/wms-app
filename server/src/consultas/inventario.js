@@ -184,6 +184,7 @@ export const gravarErroDaSincronizacao = (pool, id, msg) =>
   pool.query("UPDATE inventarios SET sinc_erro = $2 WHERE id = $1 AND status = 'finalizado'", [Number(id) || 0, msg]);
 
 // um ajuste: delta > 0 põe no endereço; delta < 0 tira (o solto primeiro, depois de dentro dos volumes)
+// v152: a contagem corrige a quantidade e não mexe na data de entrada; a sobra num endereço vazio entra sem data
 async function aplicarAjuste(conexao, { enderecoId, produto, antes, delta, depois, usuario, inventarioId }) {
   if (delta < 0) {
     const volumes = await produtoNosVolumes(conexao, enderecoId, produto);

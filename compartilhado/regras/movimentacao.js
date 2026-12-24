@@ -42,18 +42,27 @@ export const precisaAbastecer = (saldoPicking, minimo) => saldoPicking <= minimo
 export const distancia = (a, b) =>
   Math.abs(a.rua - b.rua) * 1e9 + Math.abs(a.predio - b.predio) * 1e6 + Math.abs(a.andar - b.andar) * 1e3 + Math.abs(a.apto - b.apto);
 
-// escolhe de quais AÉREOS tirar: o de MENOR saldo primeiro (esvazia posições); empate → o mais perto do picking.
-// Se o aéreo não tiver o suficiente, usa todo o saldo disponível. aereos = [{ endereco, saldo }].
-// Devolve [{ enderecoId, qtd }] na ordem em que o estoquista vai buscar.
+// v152: a ENTRADA (data e hora) do produto no endereço. Vazia = sem data: carga inicial ou sobra de inventário.
+// Duas mercadorias juntas no mesmo endereço: fica a data mais antiga; sem data conta como a mais antiga de todas.
+const quandoEntrou = (entrada) => (entrada ? new Date(entrada).getTime() : 0);
+export function juntarEntradas(a, b) {
+  if (!a || !b) return null;
+  return quandoEntrou(a) <= quandoEntrou(b) ? a : b;
+}
+
+// escolhe de quais AÉREOS tirar. v152, FIFO (decisão do user em 24/12/2026): o que entrou primeiro sai primeiro, e
+// quem não tem data vai na frente. Empate: o de MENOR saldo (esvazia posições), depois o mais perto do picking.
+// Se o aéreo não tiver o suficiente, usa todo o saldo disponível. aereos = [{ endereco, saldo, entrada }].
+// Devolve [{ enderecoId, qtd, entrada? }] na ordem em que o estoquista vai buscar.
 export function escolherOrigens(aereos, quantidade, picking) {
   const ordem = aereos.filter((a) => a.saldo > 0 && a.endereco.ativo)
-    .sort((x, y) => x.saldo - y.saldo || distancia(x.endereco, picking) - distancia(y.endereco, picking));
+    .sort((x, y) => quandoEntrou(x.entrada) - quandoEntrou(y.entrada) || x.saldo - y.saldo || distancia(x.endereco, picking) - distancia(y.endereco, picking));
   const origens = [];
   let falta = quantidade;
   for (const a of ordem) {
     if (falta <= 0) break;
     const qtd = Math.min(a.saldo, falta);
-    origens.push({ enderecoId: a.endereco.id, qtd });
+    origens.push({ enderecoId: a.endereco.id, qtd, ...(a.entrada ? { entrada: a.entrada } : {}) });
     falta = arredondarQtd(falta - qtd);
   }
   return origens;

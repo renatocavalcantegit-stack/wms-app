@@ -19,6 +19,7 @@ import {
 } from "../../../compartilhado/regras/movimentacao.js";
 import { lerQuantidade, arredondarQtd, somarQtd } from "../../../compartilhado/regras/quantidade.js";
 import { verificarAutomatico } from "./abastecimento.js";
+import { tirarSaldo, porSaldo } from "./saldo.js";
 
 const PERFIS_DA_TRANSFERENCIA = ["estq"];
 const TIPOS = ["estoque.transferir", "estoque.transferirVolume"];
@@ -92,15 +93,10 @@ const saldoTravado = async (conexao, enderecoId, produto) => Number(
   (await conexao.query("SELECT qtd FROM saldos WHERE endereco_id = $1 AND produto = $2 FOR UPDATE", [enderecoId, produto])).rows[0]?.qtd ?? 0);
 
 // tira da origem, põe no destino (saldo zerado sai da tabela) e grava o movimento
+// v152: a data de entrada vai junto (mudar de endereço não deixa a mercadoria mais nova)
 async function moverSaldo(conexao, usuario, acao, { origemId, destinoId, produto, qtd, saldo, volume = null }) {
-  const resta = arredondarQtd(saldo - qtd);
-  if (resta > 0) await conexao.query("UPDATE saldos SET qtd = $3 WHERE endereco_id = $1 AND produto = $2", [origemId, produto, resta]);
-  else await conexao.query("DELETE FROM saldos WHERE endereco_id = $1 AND produto = $2", [origemId, produto]);
-  await conexao.query(
-    `INSERT INTO saldos (endereco_id, produto, qtd) VALUES ($1, $2, $3)
-     ON CONFLICT (endereco_id, produto) DO UPDATE SET qtd = saldos.qtd + EXCLUDED.qtd`,
-    [destinoId, produto, qtd],
-  );
+  const entrada = await tirarSaldo(conexao, { enderecoId: origemId, produto, saldo, qtd });
+  await porSaldo(conexao, { enderecoId: destinoId, produto, qtd, entrada });
   await conexao.query(
     `INSERT INTO movimentos (tipo, produto, qtd, origem_id, destino_id, usuario, feito_em, volume_codigo)
      VALUES ('transferencia', $1, $2, $3, $4, $5, $6, $7)`,

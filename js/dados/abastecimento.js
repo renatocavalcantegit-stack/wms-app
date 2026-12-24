@@ -48,7 +48,7 @@ export async function chamar(sessao, url, { metodo = "GET", corpo, espera = 0 } 
 const naFila = (login) => acoesPendentes(login).filter((a) => a.tipo.startsWith("abastecimento."));
 
 // As tarefas pendentes, no mesmo formato da demonstração (para a tela ser a mesma):
-//   { tarefas: [{ id, produto, pickingId, prioridade, status, origens: [{ enderecoId, qtd, feito }] }],
+//   { tarefas: [{ id, produto, pickingId, prioridade, status, origens: [{ enderecoId, qtd, feito, entrada }] }],
 //     produtos, embalagens, enderecos, saldos: [{ enderecoId, produto, qtd }] }
 // O que ainda está na fila deste coletor já entra no que a tela mostra.
 export async function buscarTarefasDoColetor(sessao, buscar) {
@@ -62,12 +62,12 @@ export async function buscarTarefasDoColetor(sessao, buscar) {
     // os endereços da tarefa entram mesmo se a lista enxuta ainda não tiver baixado
     if (!conhece.has(t.pickingId)) { enderecos.push({ id: t.pickingId, codigo: t.pickingCodigo, tipo: "picking", ativo: true }); conhece.add(t.pickingId); }
     for (const o of t.origens) {
-      if (!conhece.has(o.enderecoId)) { enderecos.push({ id: o.enderecoId, codigo: o.codigo, tipo: "aereo", ativo: true }); conhece.add(o.enderecoId); }
+      if (!conhece.has(o.enderecoId)) { enderecos.push({ id: o.enderecoId, codigo: o.codigo, tipo: o.tipo || "aereo", ativo: true }); conhece.add(o.enderecoId); }
       saldos.push({ enderecoId: o.enderecoId, produto: t.produto, qtd: o.saldo });
     }
     saldos.push({ enderecoId: t.pickingId, produto: t.produto, qtd: t.saldo });
     return { id: t.id, produto: t.produto, pickingId: t.pickingId, prioridade: t.prioridade, status: t.status,
-      origens: t.origens.map((o) => ({ enderecoId: o.enderecoId, qtd: o.qtd, feito: o.feito })) };
+      origens: t.origens.map((o) => ({ enderecoId: o.enderecoId, qtd: o.qtd, feito: o.feito, entrada: o.entrada })) };
   });
   const db = { tarefas, produtos: [...produtos.values()], embalagens: r.embalagens, enderecos, saldos, comServidor: true };
   // o que este coletor fez e ainda não foi enviado

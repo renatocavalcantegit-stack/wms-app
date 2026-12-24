@@ -11,6 +11,7 @@
 // Devolve o ID do endereço de onde saiu (v93: aplicar-acoes.js confere se o picking chegou no mínimo).
 import { enderecoDaBaixa, planejarBaixa } from "../../../compartilhado/regras/baixa-separacao.js";
 import { arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
+import { tirarSaldo } from "./saldo.js";
 
 // os endereços que podem ser o da baixa: o ID lido no QR e os ativos com o código do pedido, com o saldo do produto
 async function candidatos(conexao, { idLido, codigo, produto }) {
@@ -49,9 +50,7 @@ export async function baixarDaSeparacao(conexao, { pedido, produto, codigo, idLi
   const plano = planejarBaixa({ qtd, saldo, volumes });
 
   if (plano.tirar > 0) {
-    const resta = arredondarQtd(saldo - plano.tirar);
-    if (resta > 0) await conexao.query("UPDATE saldos SET qtd = $3 WHERE endereco_id = $1 AND produto = $2", [endereco.id, produto, resta]);
-    else await conexao.query("DELETE FROM saldos WHERE endereco_id = $1 AND produto = $2", [endereco.id, produto]);
+    await tirarSaldo(conexao, { enderecoId: endereco.id, produto, saldo, qtd: plano.tirar });
     for (const v of plano.dosVolumes) await tirarDoVolumeNoBanco(conexao, v.codigo, produto, v.qtd, volumes.find((x) => x.codigo === v.codigo).qtd);
     await conexao.query(
       `INSERT INTO movimentos (tipo, produto, qtd, origem_id, usuario, feito_em, pedido, volume_codigo)

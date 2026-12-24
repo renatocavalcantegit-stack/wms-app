@@ -72,13 +72,13 @@ const produtosDe = async (conexao, codigos) => (await conexao.query(
   `SELECT ${PRODUTO} FROM produtos WHERE codigo = ANY($1) ORDER BY codigo`, [[...new Set(codigos)]])).rows;
 const enderecosDe = async (conexao, ids) => (await conexao.query(
   `SELECT ${ENDERECO} FROM enderecos WHERE id = ANY($1)`, [[...new Set(ids)]])).rows;
-const saldosDe = (rows) => rows.map((s) => ({ enderecoId: s.endereco_id, produto: s.produto, qtd: s.qtd }));
+const saldosDe = (rows) => rows.map((s) => ({ enderecoId: s.endereco_id, produto: s.produto, qtd: s.qtd, entrada: s.entrada }));
 
 // por PRODUTO: onde ele está (saldos, volumes), os endereços padrão, o mínimo/máximo e a tarefa pendente
 export async function consultaDoProduto(pool, codigo) {
   const produto = (await pool.query(`SELECT ${PRODUTO} FROM produtos WHERE codigo = $1`, [codigo])).rows[0];
   if (!produto) return null;
-  const saldos = saldosDe((await pool.query("SELECT endereco_id, produto, qtd FROM saldos WHERE produto = $1", [codigo])).rows);
+  const saldos = saldosDe((await pool.query("SELECT endereco_id, produto, qtd, entrada FROM saldos WHERE produto = $1", [codigo])).rows);
   const associacoes = (await pool.query(
     `SELECT produto, endereco_id AS "enderecoId" FROM associacoes WHERE produto = $1`, [codigo])).rows;
   const volumesEntrada = await volumesComConteudo(pool,
@@ -98,7 +98,7 @@ export async function consultaDoProduto(pool, codigo) {
 export async function consultaDoEndereco(pool, lido) {
   const endereco = await enderecoPeloLido(pool, lido);
   if (!endereco) return null;
-  const saldos = saldosDe((await pool.query("SELECT endereco_id, produto, qtd FROM saldos WHERE endereco_id = $1", [endereco.id])).rows);
+  const saldos = saldosDe((await pool.query("SELECT endereco_id, produto, qtd, entrada FROM saldos WHERE endereco_id = $1", [endereco.id])).rows);
   const volumesEntrada = await volumesComConteudo(pool, "v.endereco_id = $1", [endereco.id]);
   const associacoes = (await pool.query(
     `SELECT produto, endereco_id AS "enderecoId" FROM associacoes WHERE endereco_id = $1`, [endereco.id])).rows;

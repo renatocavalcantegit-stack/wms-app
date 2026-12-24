@@ -597,8 +597,8 @@ Plano aprovado em 11/12/2026 com o analista de estoque ("pode implementar"). Reg
 - **Tarefa automática:** quando o saldo do picking chega no mínimo (`saldo <= minimo`), na mesma transação de quem tirou:
   baixa da separação, transferência para fora do picking, ajuste negativo do inventário, ou ao salvar/importar o mínimo.
   Precisa (re)abastecer até o máximo e ter saldo no aéreo; uma tarefa pendente por produto + picking (índice único).
-- **Origens:** os aéreos com saldo do produto, **menor saldo primeiro** (esvazia posição), depois o mais perto; desconta o que
-  outras tarefas pendentes já reservaram.
+- **Origens:** os aéreos com saldo do produto, **o que entrou primeiro** (v152, FIFO; ver a seção própria); empate: menor saldo
+  (esvazia posição), depois o mais perto; desconta o que outras tarefas pendentes já reservaram.
 - **Tarefa livre:** não fica presa a um estoquista. O coletor lê a lista **com Wi-Fi**; cada passo vai pela **fila**
   (`abastecimento.passo`) e o servidor confere de novo: se outro coletor já retirou aquela origem, recusa.
 - **Palete no aéreo:** o produto sai **solto primeiro, depois de dentro do volume**, sem bipar o volume.
@@ -1059,6 +1059,24 @@ produção por um interruptor.
   criar e os 2 min); pedir mais que a doca tem: a confirmação foi recusada ("Estoque insuficiente … Validação do estoque:
   Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
   (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
+
+## FIFO no abastecimento (v152)
+
+O aéreo que entrou primeiro sai primeiro. A data e a hora ficam junto do saldo (`saldos.entrada`, migração 047); **vazia =
+sem data** (carga inicial ou sobra de inventário) e conta como a mais antiga.
+
+- **Quem decide:** `escolherOrigens` (`compartilhado/regras/movimentacao.js`): sem data, depois a entrada mais antiga; empate:
+  menor saldo, depois o mais perto do picking. Vale para toda tarefa (automática, do gestor, do coletor e do pedido). Quando a
+  tarefa do pedido tira de **outro picking**, a data não conta: o picking recebe e perde mercadoria o tempo todo.
+- **Quem grava:** `src/consultas/saldo.js` (`tirarSaldo` e `porSaldo`), usado por recebimento, armazenamento, transferência,
+  abastecimento e baixa da separação. Recebimento na doca = hora da conferência; armazenamento = hora em que o estoquista
+  guardou (`feitaEm`, mesmo sem rede); transferência e abastecimento levam a data da origem.
+- **Mercadorias juntas** no mesmo endereço: fica a data mais antiga (sem data ganha) até o saldo zerar. Limite conhecido: o
+  saldo é um número só por endereço e produto; guardar por lote exigiria separar o saldo por entrada.
+- **Inventário** corrige a quantidade e não mexe na data; a sobra num endereço vazio entra sem data.
+- **Na tarefa:** `tarefas_origens.entrada` guarda a data que decidiu a ordem, mesmo depois que a origem zera. As tarefas já
+  abertas na publicação continuam com as origens que tinham.
+- Testes: `testes/fifo.test.js` (servidor) e, na raiz, `testes/movimentacao.test.js` e `testes/fifo-dados.test.js` (demonstração).
 
 ## Corte total (v151)
 

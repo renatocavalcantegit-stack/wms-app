@@ -9,7 +9,7 @@ import {
   validarEdicao,
 } from "../../compartilhado/regras/enderecos.js";
 import { validarEmbalagem, separarImportacao } from "../../compartilhado/regras/embalagens.js";
-import { tarefasNoEndereco } from "../../compartilhado/regras/movimentacao.js";
+import { tarefasNoEndereco, juntarEntradas } from "../../compartilhado/regras/movimentacao.js";
 import { exigeCheckout } from "../../compartilhado/regras/produtos.js";
 import { arredondarQtd, somarQtd } from "../../compartilhado/regras/quantidade.js";
 import { CHAVE_ESTOQUE, gravarNoAparelho } from "./armazenamento.js";
@@ -64,10 +64,16 @@ export function saldosDoProduto(db, codigo) {
 export const saldoNoEndereco = (db, enderecoId, produto) =>
   db.saldos.filter((s) => s.enderecoId === enderecoId && s.produto === produto).reduce((t, s) => arredondarQtd(t + s.qtd), 0);
 
+// v152: quando o produto entrou no endereço (data e hora; null = sem data)
+export const entradaNoSaldo = (db, enderecoId, produto) =>
+  db.saldos.find((s) => s.enderecoId === enderecoId && s.produto === produto)?.entrada || null;
+
 // soma (ou tira, com delta negativo) saldo de um produto num endereço. Quem chama já conferiu que não fica negativo.
-export function somarSaldo(db, enderecoId, produto, delta) {
+// v152: entrada = a data e a hora da mercadoria que está entrando (null = sem data). Se já havia saldo, fica a mais antiga.
+export function somarSaldo(db, enderecoId, produto, delta, entrada = null) {
   let s = db.saldos.find((x) => x.enderecoId === enderecoId && x.produto === produto);
-  if (!s) { s = { enderecoId, produto, qtd: 0 }; db.saldos.push(s); }
+  if (!s) { s = { enderecoId, produto, qtd: 0, entrada }; db.saldos.push(s); }
+  else if (delta > 0) s.entrada = juntarEntradas(s.entrada, entrada);
   s.qtd = arredondarQtd(s.qtd + delta); // 101,5 − 0,5 = 101 (sem erro de vírgula)
   // saldo zerado sai da lista (a consulta só mostra endereços com saldo)
   if (s.qtd === 0) db.saldos = db.saldos.filter((x) => x !== s);
