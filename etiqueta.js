@@ -1,4 +1,5 @@
 // Etiqueta de volume 80x60 mm com QR (layout inspirado em etiquetas de marketplace)
+// v153: volume e rota sem o fundo preto; o "1/2" do volume tem a letra e o tamanho do número do pedido.
 // v51: o endereço de entrega ganhou destaque (cidade · UF, bairro, rua + número) e a faixa de baixo mostra o nome da rota.
 import { ascii, qrText, enderecoDaEtiqueta } from "./compartilhado/regras/etiqueta-volume.js";
 import { numeroNaEtiqueta, faixaDoAcrescimo } from "./compartilhado/regras/acrescimo.js";
@@ -33,7 +34,7 @@ export const Etiqueta = (() => {
     return `<div class="label">
       <div class="lb-top">
         <img src="assets/logo.png" alt="" class="lb-logo">
-        <div class="lb-vol"><span>VOLUME</span><b>${v}<small>/${n}</small></b></div>
+        <div class="lb-vol"><span class="lb-k">VOLUME</span><b>${v}/${n}</b></div>
       </div>
       <div class="lb-mid">
         ${qrSvg(qrText(o, v, n))}
@@ -51,7 +52,7 @@ export const Etiqueta = (() => {
         </div>
       </div>
       <div class="lb-bot">
-        <div class="lb-route${e.rota.length > 10 ? " lb-route-longa" : ""}"><small>ROTA</small><b>${esc(e.rota)}</b></div>
+        <div class="lb-route"><span class="lb-k">ROTA</span><b>${esc(e.rota)}</b></div>
         <div class="lb-foot">
           <span>${data} ${hora}</span>
           <span>Conf.: ${esc(c.conferente || "—")}</span>

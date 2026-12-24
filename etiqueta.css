@@ -8,10 +8,9 @@
 }
 .lb-top { display: flex; align-items: center; justify-content: space-between; height: 10mm; border-bottom: .7mm solid #000; padding-bottom: 1.2mm; }
 .lb-logo { height: 8.6mm; filter: grayscale(1) brightness(0); }
-.lb-vol { display: flex; align-items: center; gap: 1.6mm; background: #000; color: #fff; height: 100%; padding: 0 2.4mm; border-radius: 1.2mm; }
-.lb-vol span { font-size: 2.3mm; font-weight: 700; letter-spacing: .3mm; }
-.lb-vol b { font-family: Montserrat, Arial, sans-serif; font-weight: 900; font-size: 6.4mm; }
-.lb-vol small { font-size: 3.6mm; font-weight: 800; }
+/* v153: sem o fundo preto; o número do volume é igual ao do pedido (.lb-id) */
+.lb-vol { display: flex; align-items: baseline; gap: 1.6mm; }
+.lb-vol b { font-family: Montserrat, Arial, sans-serif; font-weight: 900; font-size: 6.4mm; letter-spacing: -.1mm; }
 
 .lb-mid { flex: 1; display: flex; gap: 2mm; min-height: 0; }
 .lb-qr { width: 27mm; height: 27mm; flex-shrink: 0; align-self: center; fill: #000; }
@@ -34,12 +33,11 @@
 .lb-end-rua b { flex-shrink: 0; font-weight: 900; font-size: 3.3mm; }
 
 /* faixa de baixo fina (v69: mais estreita, o espaço vai para o endereço): nome da rota + data, hora e conferente */
-.lb-bot { display: flex; align-items: stretch; gap: 2mm; height: 5.8mm; border-top: .6mm solid #000; padding-top: .8mm; }
-.lb-route { display: flex; align-items: center; gap: 1.2mm; max-width: 50mm; flex-shrink: 0; background: #000; color: #fff; border-radius: 1.2mm; padding: 0 2.2mm; font-family: Montserrat, Arial, sans-serif; }
-.lb-route small { font-size: 1.8mm; font-weight: 700; letter-spacing: .2mm; }
-.lb-route b { font-weight: 900; font-size: 3.3mm; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lb-route-longa b { font-size: 2.6mm; } /* nome comprido (ex.: Ceará Transporte) cabe inteiro com letra menor */
-.lb-foot { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; font-size: 1.9mm; font-weight: 600; gap: .2mm; }
+.lb-bot { display: flex; align-items: center; justify-content: space-between; gap: 2mm; height: 5.8mm; border-top: .6mm solid #000; padding-top: .8mm; }
+/* v153: a rota sem o fundo preto; a data e o conferente vão para o canto direito */
+.lb-route { display: flex; align-items: baseline; gap: 1.2mm; max-width: 50mm; flex-shrink: 0; }
+.lb-route b { min-width: 0; font-family: Montserrat, Arial, sans-serif; font-weight: 900; font-size: 3.3mm; line-height: 1.3; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lb-foot { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; text-align: right; font-size: 1.9mm; font-weight: 600; gap: .2mm; }
 .lb-foot span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- pré-visualização ---------- */
