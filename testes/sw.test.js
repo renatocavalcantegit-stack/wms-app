@@ -24,3 +24,8 @@ test("todo módulo importado pelas telas está na lista offline do sw.js", () =>
   assert.ok(visitados.size > 30, `poucos módulos lidos: ${visitados.size}`);
   assert.deepEqual([...visitados].filter((m) => !guardados.has(m)), []);
 });
+
+// v156: "portrait" deixa o app virar de ponta-cabeça junto com o coletor; "portrait-primary" prende sempre do mesmo lado
+test("o app instalado fica em pé, sempre do mesmo lado", () => {
+  assert.equal(JSON.parse(ler("manifest.json")).orientation, "portrait-primary");
+});

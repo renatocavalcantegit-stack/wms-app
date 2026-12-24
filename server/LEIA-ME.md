@@ -130,6 +130,8 @@ Como ficou:
 - **Token:** `CLOUDFLARE_TOKEN` no `.env`, um token que **só edita o DNS** de `doteo.com.br`
   (nunca no chat nem no GitHub).
 - **Arquivos:** `server/certificado/` (fora do git: tem a chave secreta do servidor).
+- **Mudou o `manifest.json`** (nome, ícone, orientação da tela; ex.: v156): o Android guarda essas informações na hora
+  de instalar. Para valer logo, desinstalar o app do coletor e instalar de novo, com a fila de envio vazia.
 - **Troca de domínio (dez/2026):** o WMS passou a usar só o `doteo.com.br` (`wms.doteo.com.br` e `demo.doteo.com.br`).
   Ao ligar, se o certificado guardado for de outro nome, o servidor pede um novo na hora (`serveParaODominio`).
   O app instalado no coletor pertence ao endereço: antes de trocar, a fila de cada coletor precisa estar vazia;
