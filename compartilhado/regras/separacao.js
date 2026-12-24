@@ -145,7 +145,7 @@ export function juntarPartes(partes) {
   return {
     ...base, id: base.parte.pai, parte: null, itens,
     operador: [...new Set(prontas.map((p) => p.operador).filter(Boolean))].join(" + "),
-    doca: base.doca,
+    doca: base.doca || prontas.find((p) => p.doca)?.doca || null, // v151: a parte sem nada (corte total) não tem doca
     partes: Array.from({ length: Math.max(base.parte.de, ordem.length) }, (_, k) => {
       const p = ordem.find((x) => x.parte.n === k + 1);
       // parte que ainda nem apareceu neste aparelho: em separação, sem itens conhecidos

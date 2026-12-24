@@ -12,9 +12,10 @@
 import { emTransacao } from "../banco.js";
 import { criarDevolucao } from "./devolucoes.js";
 import { separadoDoPedido } from "./aplicar-conferencia.js";
-import { avisarSituacao, avisarVolumes } from "./volta-sankhya.js";
-import { acertarAcrescimos, tirarDoFaturamento, mandarAguardandoParaAFila } from "./faturamento.js";
+import { avisarSituacao } from "./volta-sankhya.js";
+import { tirarDoFaturamento, pedidoSaiuDoGrupo } from "./faturamento.js";
 import { anotarCortesDaSeparacao } from "./cortes.js";
+import { encerrarSeCorteTotal } from "./corte-total.js";
 import {
   etapaDoPedido, bloqueioDaOcorrencia, validarOcorrencia, validarCorte, planejarOcorrencia, quemEstaComAParte,
   entregaAguardaResponsavel, MSG_SEM_CORTE,
@@ -145,11 +146,7 @@ export async function registrarOcorrencia(pool, dados, usuario) {
       await c.query("UPDATE pedidos SET status = 'cancelado', cancelado = $2, ocorrencia_pendente = false WHERE id = ANY($1)", [ids, registro]);
       await avisarSituacao(c, ids, "CANCELADO"); // v108: a volta ao Sankhya (só com SANKHYA_VOLTA=ligada)
       await tirarDoFaturamento(c, d.alvo); // v110: se já estava na fila de uma faturista
-      await acertarAcrescimos(c, d.alvo); // v110: acréscimo cancelado não segura mais o original
-      // v142: e os volumes do grupo voltam a ser a soma sem ele (nos documentos que ficaram)
-      const original = (await c.query("SELECT acrescimo_de FROM pedidos WHERE id = $1", [d.alvo])).rows[0]?.acrescimo_de;
-      if (original) await avisarVolumes(c, original);
-      await mandarAguardandoParaAFila(c, d.alvo); // v138: e o original aguardando, se ficou pronto, vai para a fila
+      await pedidoSaiuDoGrupo(c, d.alvo); // era acréscimo: não segura mais o original
     } else {
       const doSeparador = d.partes.filter((p) => mudadas.has(p.id) && d.quem(p) === "separador").map((p) => p.id);
       if (doSeparador.length) await c.query("UPDATE pedidos SET ocorrencia_pendente = true WHERE id = ANY($1)", [doSeparador]);
@@ -191,6 +188,15 @@ export async function registrarOcorrencia(pool, dados, usuario) {
         pedido: d.alvo, setor, origem: e.quem, aEntregar: true, responsavel: e.dono, itens: paraEstoque(e.itens),
       });
       if (numero) entradas.push(numero);
+    }
+    // v151: o corte zerou o pedido (ou a parte) e nada foi separado → encerra sozinho; o separador não tem o que confirmar
+    if (tipo !== "cancelamento") {
+      let esperaSeparador = false;
+      for (const p of d.partes) {
+        const encerrou = await encerrarSeCorteTotal(c, p.id, { quem: usuario.login });
+        if (!encerrou && mudadas.has(p.id) && d.quem(p) === "separador") esperaSeparador = true;
+      }
+      if (!esperaSeparador) plano.avisar = plano.avisar.filter((q) => q !== "separador");
     }
     // 5. o histórico
     const resumo = plano.resumo.map((r) => ({ ...r, desc: ped.itens.find((i) => i.sku === r.sku)?.desc || "" }));

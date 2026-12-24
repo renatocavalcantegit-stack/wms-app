@@ -72,7 +72,9 @@ export function lotesDosPedidos(pedidos, lotesLocais = [], vemDoAparelho = new S
 }
 
 // todos concluídos → concluido · nenhum começou → pendente · senão → andamento
-export function statusDoLote(pedidos) {
+// v151: o cancelado (ou corte total) não conta: sem isso o lote com um pedido desses nunca terminava
+export function statusDoLote(todos) {
+  const pedidos = todos.filter((o) => o.status !== "cancelado");
   if (pedidos.every((o) => o.status === "concluido")) return "concluido";
   if (pedidos.every((o) => o.status === "pendente")) return "pendente";
   return "andamento";

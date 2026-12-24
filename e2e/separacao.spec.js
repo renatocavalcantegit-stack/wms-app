@@ -156,3 +156,54 @@ test("pedido concluído: só mostra o resumo (separar novamente saiu na v91)", a
   await expect(page.locator("#startPrio")).toHaveText("Concluído");
   await expect(page.locator("#startGo")).toBeHidden();
 });
+
+// marca "Endereço vazio" no item da vez (o endereço que já veio confirmado não pede de novo)
+async function enderecoVazio(page, item) {
+  if (!(await page.locator("#addrStatus").innerText()).includes("confirmado")) await ler(page, item.end);
+  await page.locator("#btnShort").click();
+}
+
+test("corte total (v151): nada foi separado → o pedido encerra sozinho, sem doca e sem conferência", async ({ page }) => {
+  await entrar(page, "separador");
+  const pedido = (await page.evaluate(async () => (await import("/js/dados/separacao.js")).carregarPedidos("exp"))).find((o) => o.id === "PV-10428");
+  await abrirPedidoNoColetor(page, "PV-10428");
+  for (let n = 0; n < pedido.itens.length; n++) {
+    await expect(page.locator("#pickStep")).toContainText(`Item ${n + 1} de ${pedido.itens.length}`);
+    const daVez = (await separacao(page)).find((x) => x.id === "PV-10428");
+    await enderecoVazio(page, daVez.itens[daVez.atual]);
+    // só no último a folha avisa que o pedido vai encerrar
+    if (n < pedido.itens.length - 1) await expect(page.locator("#shortTotal")).toBeHidden();
+    else await expect(page.locator("#shortTotal")).toBeVisible();
+    await page.locator("#shortGo").click();
+  }
+  await expect(page.locator("#viewHome")).toBeVisible();
+  await expect(page.locator("#viewDoca")).toBeHidden();
+  await expect(page.locator("#toast")).toContainText("corte total");
+  await expect(page.locator('button.order[data-id="PV-10428"]')).toHaveCount(0);
+  const o = (await separacao(page)).find((x) => x.id === "PV-10428");
+  expect([o.status, o.cancelado.corteTotal]).toEqual(["cancelado", true]);
+  expect((await conferencia(page)).some((x) => x.id === "PV-10428")).toBe(false);
+});
+
+test("corte total num pedido do lote (v151): ele sai e só o outro vai para a doca", async ({ page }) => {
+  await entrar(page, "separador");
+  const paradas = await paradasDoL1(page);
+  const cortado = paradas[0].linhas[0].pedido;
+  await page.locator('[data-lote="L-1"]').click();
+  await page.locator("#startGo").click();
+  for (const p of paradas) {
+    if (!(await page.locator("#addrStatus").innerText()).includes("confirmado")) await ler(page, p.end);
+    await ler(page, p.sku);
+    for (const l of p.linhas) {
+      await expect(page.locator(".qty-l")).toHaveText(`Caixa ${l.pos} · quantidade`);
+      await digitarQuantidade(page, l.pedido === cortado ? 0 : l.qtd);
+      if (l.pedido === cortado && (await page.locator("#shortTodasNao").isVisible())) await page.locator("#shortTodasNao").click();
+    }
+  }
+  await lerDoca(page);
+  await expect(page.locator("#viewDone")).toBeVisible();
+  const lote = (await separacao(page)).filter((o) => ["PV-10424", "PV-10425"].includes(o.id));
+  for (const o of lote) expect([o.id, o.status]).toEqual([o.id, o.id === cortado ? "cancelado" : "concluido"]);
+  await page.locator("#doneBack").click();
+  await expect(page.locator('button.order[data-lote="L-1"]')).toHaveCount(0);
+});

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=150">
+  <link rel="stylesheet" href="styles.css?v=151">
 </head>
 <body class="coletor-app">
 
@@ -458,6 +458,7 @@
     <p id="shortDesc" class="muted"></p>
     <div id="shortCampos">
     <p class="sp-abast-dica">Confira bem: não há nenhuma unidade no endereço? O sistema vê se dá para abastecer; se não der, registra o corte.</p>
+    <p id="shortTotal" class="sp-abast-dica" hidden><b>Nada foi separado neste pedido.</b> Se for corte, o pedido encerra aqui: corte total, sem doca.</p>
     <button id="shortGo" class="btn danger block">Confirmar endereço vazio</button>
     </div>
     <!-- lote: falta com 0 numa caixa (endereço vazio) pergunta se as outras caixas da parada também ficam com falta -->
@@ -490,6 +491,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=150"></script>
+  <script type="module" src="app.js?v=151"></script>
 </body>
 </html>

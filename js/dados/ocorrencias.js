@@ -16,6 +16,7 @@ import { carregarConferencia, salvarConferencia } from "./conferencia.js";
 import { pedidoEmCarregamento, retirarDasCargas } from "./embarque.js";
 import { criarDevolucao, entregarDevolucao, devolucaoAEntregar, quemEntregou } from "./recebimento.js";
 import { lerQuantidade, arredondarQtd } from "../../compartilhado/regras/quantidade.js";
+import { encerrarCorteTotal } from "../../compartilhado/regras/corte-total.js";
 import {
   etapaDoPedido, bloqueioDaOcorrencia, validarOcorrencia, validarCorte, planejarOcorrencia, quemEstaComAParte,
   confirmarDevolucaoDaLinha, entregaAguardaResponsavel, MSG_SEM_CORTE,
@@ -153,6 +154,11 @@ export function registrarOcorrencia(setor, id, { tipo, cortes = {}, motivo, refe
   }
   // o separador confirma no coletor (corte simples ou "devolver item")
   else [...mudadas].filter((p) => quem(p) === "separador").forEach((p) => (p.ocorrenciaPendente = true));
+  // v151: o corte zerou o pedido (ou a parte) e nada foi separado → encerra sozinho, sem o separador confirmar
+  if (tipo !== "cancelamento") {
+    partes.forEach((p) => encerrarCorteTotal(p, pedidos, { usuario }));
+    if (![...mudadas].some((p) => p.ocorrenciaPendente)) plano.avisar = plano.avisar.filter((q) => q !== "separador");
+  }
   salvarPedidos(setor, pedidos);
 
   // 2. Conferência (se o pedido já chegou lá): a cópia dela é refeita a partir das partes

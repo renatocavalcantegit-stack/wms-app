@@ -4,6 +4,7 @@
 //
 // Quando a linha nasce ou muda:
 //   separação (separacao.item com falta) e corte do gestor (ocorrência) → anotarCortesDaSeparacao: "na separação"
+//   corte total (v151, corte-total.js): o pedido encerrou sem conferência → "confirmado"
 //   conferência finalizada → confirmarCortesDaConferencia: "confirmado" (o que foi ao Sankhya) ou "desfeito"
 import { emTransacao } from "../banco.js";
 
@@ -83,7 +84,7 @@ export async function listarCortes(pool) {
             k.produto, coalesce(pr.descricao, '') AS descricao, k.qtd_pedida AS "qtdPedida", k.qtd_cortada AS "qtdCortada",
             k.origem, k.situacao, k.motivo, coalesce(uq.nome, k.quem) AS quem, k.criado_em AS "criadoEm", k.atualizado_em AS "atualizadoEm",
             k.tratado_em AS "tratadoEm", coalesce(ut.nome, k.tratado_por) AS "tratadoPor", k.nota,
-            p.cancelado IS NOT NULL AS cancelado
+            p.cancelado IS NOT NULL AS cancelado, coalesce((p.cancelado->>'corteTotal')::boolean, false) AS "corteTotal"
        FROM cortes k JOIN pedidos p ON p.id = k.pedido LEFT JOIN produtos pr ON pr.codigo = k.produto
             LEFT JOIN usuarios uq ON uq.login = k.quem LEFT JOIN usuarios ut ON ut.login = k.tratado_por
       WHERE k.criado_em >= current_date OR (k.tratado_em IS NULL AND k.situacao <> 'desfeito' AND k.criado_em >= current_date - 7)

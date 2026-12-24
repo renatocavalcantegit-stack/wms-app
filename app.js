@@ -22,6 +22,7 @@ import { lerPedidosDaConferencia } from "./js/dados/conferencia.js";
 import { baixarPorSeparacao } from "./js/dados/movimentacao.js";
 import { confirmarNaSeparacao, marcarEntregue } from "./js/dados/ocorrencias.js";
 import { itensCortados } from "./compartilhado/regras/ocorrencias.js";
+import { corteTotal, encerrarCorteTotal, ehCorteTotal } from "./compartilhado/regras/corte-total.js"; // v151
 import { temObservacao } from "./compartilhado/regras/observacao.js";
 import { precisaLer, registrarCiencia, apagarCiencias } from "./js/dados/observacao.js";
 import { caixaDoTexto, faixaDaObservacao } from "./js/ui-observacao.js";
@@ -246,7 +247,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       if (!current || current.status === "cancelado") {
         const o = current;
         current = null; renderHome(); show("viewHome"); beep(false); vibrate([80, 50, 80]);
-        toast("PEDIDO CANCELADO PELO GESTOR · entregue o que já separou ao estoque");
+        toast(ehCorteTotal(o?.cancelado) ? `${nomeDo(o)} encerrado · corte total` : "PEDIDO CANCELADO PELO GESTOR · entregue o que já separou ao estoque");
         if (o && aEntregar(o)) mostrarEntrega(o);
         return;
       }
@@ -535,9 +536,9 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     const sel = selecionando && podeSelecionar(o), marcado = selecionados.has(o.id);
     const outro = comOutro(o);
     const tag = aEntregar(o) ? `<span class="tag alta">Cancelado · entregar ao estoque</span>`
-      : o.cancelado ? `<span class="tag alta">Cancelado</span>`
+      : o.cancelado ? `<span class="tag alta">${ehCorteTotal(o.cancelado) ? "Corte total" : "Cancelado"}</span>`
       : outro ? `<span class="tag andamento">Com ${esc(String(o.operador).split(" ")[0])}</span>`
-      : o.status === "concluido" ? `<span class="tag concluido">Concluído</span>`
+      : o.status === "concluido" ? `<span class="tag concluido">${corteTotal(o.itens) ? "Corte total" : "Concluído"}</span>`
       : o.status === "andamento" && soAguardando(o.itens) ? `<span class="tag sp-abast">Aguardando abastecimento</span>`
       : o.status === "andamento" ? `<span class="tag andamento">Em separação</span>`
       : ehAguardando(o) ? `<span class="tag alta">Aguardando</span>`
@@ -959,6 +960,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
     if (etapa() !== "quantidade") return;
     const v = digitado(), total = solicitado();
     if (v == null || Number.isNaN(v) || v > total) return;
+    if (v === 0 && vaiEncerrar(0) && !podeAguardar(item())) return openShort(); // v151: encerra o pedido, então confirma antes
     if (v < total) { resolverFalta(v); return; } // v147: sem janela, o sistema decide (abastecimento ou corte)
     if (lote) {
       // só a caixa da vez: a parada termina quando todas as caixas foram confirmadas
@@ -1041,8 +1043,11 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
       ? `${parada().desc} · caixa ${vez().pos} (${vez().pedido}) · solicitado ${fq(solicitado())} un.`
       : `${item().desc} · solicitado ${fq(solicitado())} un.`;
     $("#shortCampos").hidden = false; $("#shortTodas").hidden = true;
+    $("#shortTotal").hidden = !vaiEncerrar(0); // v151
     openSheet("sheetShort");
   }
+  // v151: com esta falta (achou q), o pedido fica sem nada separado e encerra. Só na separação de um pedido.
+  const vaiEncerrar = (q) => !lote && corteTotal(current.itens.map((i) => (i === item() ? { status: "falta", sep: jaSeparado(i) + q } : i)));
   $("#btnShort").addEventListener("click", () => enderecoOk() && openShort());
   $("#shortGo").addEventListener("click", () => resolverFalta(0));
   // lote: a falta é da caixa da vez (o que o separador colocou nela)
@@ -1157,7 +1162,27 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   // Leitura só por QR ou ID digitado (não se escolhe na lista). A lista mostra quantos pedidos esperam em cada doca.
   // antes de ler a doca: a observação de novo ("Li e apliquei" / "Não era para mim")
   function abrirDoca(alvo) {
+    // v151: o que ficou sem nada na caixa encerra aqui, sem doca (sem rede também; o servidor chega ao mesmo resultado
+    // com as faltas que já estão na fila de envio)
+    const doAlvo = alvo.pedidos.map(pedido);
+    const fechados = doAlvo.filter((o) => encerrarCorteTotal(o, orders, { usuario: user }));
+    const ficam = doAlvo.filter((o) => o.status !== "cancelado" && !corteTotal(o.itens));
+    if (!ficam.length) return encerrarSemDoca(alvo, fechados);
+    if (fechados.length) {
+      save();
+      toast(`${fechados.map(nomeDo).join(", ")}: corte total, não vai para a doca`);
+    }
+    alvo = { ...alvo, pedidos: ficam.map((o) => o.id) };
     exigirObservacao(alvo.pedidos.map(pedido), "fim", () => mostrarDoca(alvo));
+  }
+  // v151: nada foi separado em nenhum pedido: não há doca para ler
+  function encerrarSemDoca(alvo, fechados) {
+    const l = alvo.lote ? lotes.find((x) => x.id === alvo.lote) : null;
+    if (l) Object.assign(l, { status: "concluido", fim: Date.now() });
+    current = null; lote = null; docaAlvo = null;
+    save(); closeSheets(); renderHome(); show("viewHome");
+    vibrate([40, 60, 120]);
+    if (fechados.length) toast(`${fechados.map(nomeDo).join(", ")} encerrado · corte total, nada para levar à doca`);
   }
   function mostrarDoca(alvo) {
     docaAlvo = alvo;
@@ -1214,6 +1239,7 @@ import { lerQuantidade, quantidadeValida, arredondarQtd, formatarQtd as fq } fro
   function concluir(doca) {
     // pedido de lote cancelado pelo gestor sem nada separado não vai para a doca
     const fim = Date.now(), ps = docaAlvo.pedidos.map(pedido).filter((o) => o.status !== "cancelado");
+    if (!ps.length) return encerrarSemDoca(docaAlvo, []);
     ps.forEach((o) => {
       Object.assign(o, { status: "concluido", fim, doca: { ...doca, quando: fim, por: user } });
       registrar("separacao.concluir", { pedido: o.id, doca: doca.codigo });

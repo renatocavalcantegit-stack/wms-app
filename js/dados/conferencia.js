@@ -5,6 +5,7 @@
 import { seedConferencia, seedConferenciaMont } from "../demo-dados.js";
 import { lerPedidosSalvos as lerPedidosDaSeparacao } from "./separacao.js";
 import { algumaParteConcluida, juntarPartes } from "../../compartilhado/regras/separacao.js";
+import { corteTotal } from "../../compartilhado/regras/corte-total.js";
 import { entregaDoEndereco } from "../../compartilhado/regras/etiqueta-volume.js";
 
 // v4: doca de expedição e pedidos divididos (a versão nova da chave descarta os pedidos antigos)
@@ -62,7 +63,8 @@ function importarConcluidosDaSeparacao(d, setor) {
   separados.filter((o) => o.parte).forEach((o) => (partesPorPai[o.parte.pai] ||= []).push(o));
   const prontos = [
     ...separados.filter((o) => !o.parte && o.status === "concluido"),
-    ...Object.values(partesPorPai).filter(algumaParteConcluida).map(juntarPartes),
+    // v151: a parte que terminou sem nada (corte total) não leva o pedido para a conferência
+    ...Object.values(partesPorPai).filter((ps) => algumaParteConcluida(ps.filter((p) => !corteTotal(p.itens)))).map(juntarPartes),
   ];
   prontos.forEach((o) => {
     const ex = d.orders.find((x) => x.id === o.id);

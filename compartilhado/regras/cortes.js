@@ -9,6 +9,9 @@ export const SITUACAO_DO_CORTE = {
   confirmado: { txt: "Confirmado", sub: "conferência terminou · foi ao Sankhya", cls: "erp" },
   desfeito: { txt: "Desfeito", sub: "o item saiu inteiro", cls: "done" },
 };
+// v151: no corte total não houve conferência: o pedido encerrou sozinho
+export const situacaoDoCorte = (k) => (k.corteTotal && k.situacao === "confirmado"
+  ? { ...SITUACAO_DO_CORTE.confirmado, sub: "corte total · foi ao Sankhya" } : SITUACAO_DO_CORTE[k.situacao]);
 export const ORIGEM_DO_CORTE = { separacao: "separador", gestor: "gestor", conferencia: "conferente" };
 
 // aberto = ainda pede ação do analista (não tratado e não desfeito)

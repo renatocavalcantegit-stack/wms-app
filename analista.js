@@ -10,7 +10,7 @@ import { buscarCortes, tratarCorte } from "./js/dados/cortes.js";
 import { buscarAcompanhamento, ouvirQuadro } from "./js/dados/quadro.js";
 import { somDeCorte, somLiberado, liberarOSom } from "./js/som.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
-import { SITUACAO_DO_CORTE, ORIGEM_DO_CORTE, FILTROS_DOS_CORTES, filtrarCortes, contarCortes, cortesNovos, corteAberto } from "./compartilhado/regras/cortes.js";
+import { situacaoDoCorte, ORIGEM_DO_CORTE, FILTROS_DOS_CORTES, filtrarCortes, contarCortes, cortesNovos, corteAberto } from "./compartilhado/regras/cortes.js";
 import { situacaoDoPedido } from "./compartilhado/regras/acompanhamento.js";
 
 const sess = session();
@@ -93,14 +93,14 @@ function telaDosCortes() {
   const lista = filtrarCortes(estado.cortes, estado.filtro, estado.busca);
   const agora = Date.now();
   const linhas = lista.map((k) => {
-    const s = SITUACAO_DO_CORTE[k.situacao], novo = (estado.novos.get(k.id) || 0) > agora;
+    const s = situacaoDoCorte(k), novo = (estado.novos.get(k.id) || 0) > agora;
     const tratado = k.tratadoEm
       ? `<span class="an-tratado">Tratado ${hora(k.tratadoEm)}${k.tratadoPor ? ` · ${esc(k.tratadoPor)}` : ""}${k.nota ? `<small>${esc(k.nota)}</small>` : ""}</span><button class="an-link" data-desfazer="${k.id}">desfazer</button>`
       : k.situacao === "desfeito" ? `<span class="muted">—</span>`
       : `<button class="btn primary an-btn" data-tratar="${k.id}">Tratado</button>`;
     return `<tr class="${novo ? "an-novo" : ""} ${corteAberto(k) ? "" : "an-fechado"}">
       <td class="an-hora">${hora(k.criadoEm)}<small>${dia(k.criadoEm)}</small></td>
-      <td><span class="ac-id">${esc(nP(k.pedido))}</span>${k.nunota ? `<small>NUNOTA ${esc(k.nunota)}</small>` : ""}${k.cancelado ? `<small class="an-cancel">pedido cancelado</small>` : ""}</td>
+      <td><span class="ac-id">${esc(nP(k.pedido))}</span>${k.nunota ? `<small>NUNOTA ${esc(k.nunota)}</small>` : ""}${k.cancelado ? `<small class="an-cancel">${k.corteTotal ? "corte total · pedido encerrado" : "pedido cancelado"}</small>` : ""}</td>
       <td class="ac-cli">${k.clienteCodigo ? `<b>${esc(k.clienteCodigo)}</b>` : ""}${esc(k.cliente)}<small>vendedor ${esc(k.vendedor || "—")}</small></td>
       <td class="an-prod"><b>${esc(k.produto)}</b>${esc(k.descricao)}</td>
       <td class="r"><span class="an-cortado">${k.situacao === "desfeito" ? "0" : `−${qtd(k.qtdCortada)}`}</span><small>de ${qtd(k.qtdPedida)}</small></td>

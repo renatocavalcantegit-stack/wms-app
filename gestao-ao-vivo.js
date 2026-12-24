@@ -158,7 +158,7 @@ function linhaPedido(p, nomeDe) {
   const tags = (p.prioridade === "alta" ? `<span class="vivo-tag red">Prioridade</span>` : "")
     + (p.lote ? `<span class="vivo-tag">${esc(p.lote)} · caixa ${esc(p.posicao_lote)}</span>` : "")
     + (p.itens_com_falta ? `<span class="vivo-tag warn">${p.itens_com_falta} com falta</span>` : "");
-  const quando = p.status === "concluido" ? `concluído ${hora(p.fim)} · doca ${esc(p.doca)}`
+  const quando = p.status === "concluido" ? `concluído ${hora(p.fim)} · ${p.doca ? `doca ${esc(p.doca)}` : "corte total"}`
     : p.status === "andamento" ? `desde ${hora(p.inicio)}` : esc(p.cidade);
   return `<div class="vivo-ped" data-status="${p.status}">
     <div class="vivo-ped-top"><b>${esc(nP(p.id))}</b><span>${esc(p.cliente)}</span>${tags}</div>

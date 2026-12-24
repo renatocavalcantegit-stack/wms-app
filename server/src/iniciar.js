@@ -10,6 +10,7 @@
 import http from "node:http";
 import { conectar } from "./banco.js";
 import { criarServidor } from "./servidor.js";
+import { encerrarCortesTotaisParados } from "./consultas/corte-total.js";
 import { criarClienteSankhya, sankhyaConfigurado } from "./integracao/cliente-sankhya.js";
 import { criarFonteSankhya } from "./integracao/fonte-sankhya.js";
 import { criarIntegrador, INTERVALO_PADRAO_S } from "./integracao/integrador.js";
@@ -27,6 +28,11 @@ const integrador = sankhyaConfigurado() ? criarIntegrador({
   log: (t) => console.log(t),
 }) : null;
 const app = criarServidor({ pool, registrarLog: true, https: certificado, integrador });
+// v151: pedido que ficou aberto com tudo cortado (de antes da regra) encerra agora
+try {
+  const fechados = await encerrarCortesTotaisParados(pool);
+  if (fechados.length) app.log.info(`Corte total: encerrei ${fechados.join(", ")}.`);
+} catch (e) { app.log.error(`Não consegui encerrar os cortes totais: ${e.message}`); }
 integrador?.iniciar();
 if (!integrador) app.log.info("Sankhya sem credencial no .env: a integração fica desligada.");
 let redirecionador = null;

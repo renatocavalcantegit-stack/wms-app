@@ -188,6 +188,7 @@ function resultado(tipo, o, pedido) {
   const prontas = entregas.filter((e) => !e.aguardando), esperando = entregas.filter((e) => e.aguardando);
   if (prontas.length) partes.push(`entrada ${prontas.map((e) => `DEV ${nP(e.numero)}`).join(", ")} criada para o estoque`);
   if (esperando.length) partes.push(`devolução ${esperando.map((e) => `DEV ${nP(e.numero)}${e.quem ? ` (${e.quem})` : ""}`).join(", ")} aguardando a entrega ao estoque`);
+  if (tipo === "corte" && pedido?.etapa === "cancelado") partes.push("nada foi separado: o pedido foi encerrado (corte total)"); // v151
   if (o.avisar?.includes("separador")) partes.push("o separador confirma no coletor");
   if (o.avisar?.includes("conferente")) partes.push("o conferente tira da caixa na conferência (F9)");
   if (pedido?.reaberto && pedido.etapa === "aguardando-conferencia" && tipo !== "cancelamento") partes.push("o pedido voltou para a fila de quem conferiu refazer volumes e etiquetas");

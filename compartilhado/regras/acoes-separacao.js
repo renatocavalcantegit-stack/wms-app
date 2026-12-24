@@ -26,11 +26,13 @@
 // Por que gravar o VALOR e não somar? Se o coletor reenviar a mesma ação, o resultado é o mesmo.
 import { lerQuantidade, quantidadeValida, formatarQtd, arredondarQtd } from "./quantidade.js";
 import { confirmarDevolucaoDaLinha } from "./ocorrencias.js";
+import { ehCorteTotal } from "./corte-total.js";
 import { LIBERADO, AGUARDANDO, MOTIVO_SEM_ABASTECIMENTO, MSG_AINDA_AGUARDANDO } from "./abastecimento-do-pedido.js";
 
 export const TIPOS_DA_SEPARACAO = ["separacao.iniciar", "separacao.item", "separacao.concluir", "separacao.reabrir", "separacao.ocorrencia", "separacao.entregar"];
 
 const aplicada = (pedido = {}, itens = [], devolverAgora = []) => ({ resultado: "aplicada", pedido, itens, ...(devolverAgora.length ? { devolverAgora } : {}) });
+export const msgCorteTotal = (id) => `O ${id} FOI ENCERRADO: CORTE TOTAL.`;
 export const msgCanceladoPeloGestor = (id) => `O GESTOR CANCELOU O ${id}. ENTREGUE O QUE JÁ SEPAROU AO ESTOQUE.`;
 const conflito = (motivo) => ({ resultado: "conflito", motivo });
 const recusada = (motivo) => ({ resultado: "recusada", motivo });
@@ -68,12 +70,16 @@ export function avaliarAcaoDaSeparacao(acao, pedido, itens) {
   // volta ao estoque: vira entrada pendente, entregue por ele.
   if (pedido.status === "cancelado") {
     if (tipo === "separacao.ocorrencia") return aplicada();
+    // v151: encerrou sozinho (corte total). Um coletor na versão antiga ainda manda a doca: não muda nada e não é erro
+    const corteTotal = ehCorteTotal(pedido.cancelado);
+    if (corteTotal && tipo === "separacao.concluir" && pedido.separador === login) return aplicada();
+    const msgFechado = corteTotal ? msgCorteTotal(pedido.id ?? "") : msgCanceladoPeloGestor(pedido.id ?? "");
     // marcou "Entregue ao estoque": a devolução que esperava por ele vira entrada para o estoque
     if (tipo === "separacao.entregar") return pedido.separador === login ? { ...aplicada(), entregar: true } : recusada(`O ${pedido.id ?? ""} NÃO ESTAVA COM VOCÊ.`);
-    if (tipo !== "separacao.item" || pedido.separador !== login) return recusada(msgCanceladoPeloGestor(pedido.id ?? ""));
+    if (tipo !== "separacao.item" || pedido.separador !== login) return recusada(msgFechado);
     const item = itens.find((i) => i.sequencia === Number(dados.sequencia));
     const qtd = lerQuantidade(dados.qtdSeparada);
-    if (!item || !quantidadeValida(qtd)) return recusada(msgCanceladoPeloGestor(pedido.id ?? ""));
+    if (!item || !quantidadeValida(qtd)) return recusada(msgFechado);
     const extra = arredondarQtd(qtd - (Number(item.qtdSeparada) || 0));
     return extra > 0 ? aplicada({}, [], [{ sequencia: item.sequencia, qtd: extra }]) : aplicada();
   }

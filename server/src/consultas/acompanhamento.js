@@ -63,7 +63,7 @@ export async function acompanhamento(pool, { soAguardando = false } = {}) {
       endereco: p.endereco, vendedor: p.vendedor, rota: p.rota, aguardando: !!p.aguardando, chegada: p.chegada,
       prioridade: p.prioridade, etiqueta: p.etiqueta ?? null, acrescimoDe: p.acrescimoDe, acrescimoN: p.acrescimoDe ? acrescimos.get(p.id) ?? null : null,
       embarqueDefinido: p.embarqueDefinido, embarqueDefinidoPor: p.embarqueDefinidoPor,
-      cancelado: p.cancelado ? { quando: p.cancelado.quando ?? null, motivo: p.cancelado.motivo ?? "", usuario: p.cancelado.usuario ?? null } : null,
+      cancelado: p.cancelado ? { quando: p.cancelado.quando ?? null, motivo: p.cancelado.motivo ?? "", usuario: p.cancelado.usuario ?? null, corteTotal: !!p.cancelado.corteTotal } : null,
       retiradoEm: p.retiradoEm, retiradoPor: p.retirado_por_nome, nota: p.nota, faturadoEm: p.faturado_em,
       // v122 (gaveta): a observação do vendedor e as horas de cada etapa, para o histórico
       observacao: p.observacao_pedido ?? null, observacaoPara: p.observacao_para ?? null,

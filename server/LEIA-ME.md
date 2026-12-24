@@ -1060,6 +1060,20 @@ produção por um interruptor.
   Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
   (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
 
+## Corte total (v151)
+
+Todos os itens resolvidos e nada na caixa: o pedido encerra sozinho. A decisão é de `compartilhado/regras/corte-total.js`
+(o coletor usa a mesma, sem rede); a gravação, de `src/consultas/corte-total.js` (`encerrarSeCorteTotal`), na transação de
+quem chamou: a falta do separador, a confirmação do corte do gestor e o próprio corte do gestor.
+
+- **Status:** `cancelado`, com `pedidos.cancelado = { corteTotal: true, motivo, quando, usuario }`. As filas já ignoram esse
+  status; as telas usam `corteTotal` para não dizer que o gestor cancelou. Não nasce linha em `conferencias`.
+- **Cortes:** ficam `confirmado` (não há conferência para mudar). **Sankhya** (com `SANKHYA_VOLTA=ligada`): situação
+  `CANCELADO` e `QTDCONFERIDA` de cada linha com a quantidade inteira.
+- **Dividido:** a parte vazia vira `concluido` sem doca. O original só é corte total se todas as partes forem vazias.
+- **Já parados:** ao ligar, `iniciar.js` chama `encerrarCortesTotaisParados` e escreve no log quais fechou.
+- O coletor na versão antiga ainda manda a doca desse pedido: a ação é aceita e não muda nada.
+
 ## Busca por palavras (v150)
 
 A regra está em `compartilhado/regras/busca.js` e vale para a demonstração e para o servidor. Cada palavra digitada é

@@ -7,7 +7,7 @@
 //   fat  · Aguardando liberar p/ faturamento → Aguardando faturamento (com a faturista e a ordem)
 //   emb  · Aguardando romaneio / Aguardando retirada → No romaneio → Carregando → Carregado · aguardando fechar
 //   fim  · Embarcado (romaneio fechado) / Retirado pelo cliente
-//   cancel · Cancelado (só aparece em "Todos", e só no dia)
+//   cancel · Cancelado ou Corte total (só aparece em "Todos", e só no dia)
 import { embarqueDoPedido, foraDoHorario } from "./filtros-da-caixa.js";
 import { iso } from "./rotas.js";
 
@@ -23,6 +23,7 @@ const primeiro = (n) => String(n || "").split(/\s+/)[0] || "";
 // Devolve { txt, cls, grp, sub } (cls = a cor da etiqueta, a mesma da demonstração).
 export function situacaoDoPedido(p) {
   const nf = p.nota ? `NF ${p.nota}` : "";
+  if (p.cancelado?.corteTotal) return S("Corte total", "cancel", "cancel", "nenhum item foi separado"); // v151
   if (p.cancelado) return S("Cancelado", "cancel", "cancel", p.cancelado.motivo || "");
   if (p.retiradoEm) return S("Retirado pelo cliente", "done", "fim", nf);
   const r = p.romaneio;
@@ -135,6 +136,7 @@ export function historicoDoPedido(p) {
     add(r.fechadoEm, `Romaneio ${r.numero} fechado${r.motorista ? ` · ${r.motorista}` : ""}${r.oc ? ` · OC ${r.oc}` : ""}`);
   }
   add(p.retiradoEm, `Retirado pelo cliente${p.retiradoPor ? ` · baixa por ${p.retiradoPor}` : ""}`);
-  if (p.cancelado) add(p.cancelado.quando, `Cancelado${p.cancelado.motivo ? `: ${p.cancelado.motivo}` : ""}${p.cancelado.usuario ? ` · ${p.cancelado.usuario}` : ""}`);
+  if (p.cancelado?.corteTotal) add(p.cancelado.quando, `Encerrado: corte total${p.cancelado.usuario ? ` · ${p.cancelado.usuario}` : ""}`);
+  else if (p.cancelado) add(p.cancelado.quando, `Cancelado${p.cancelado.motivo ? `: ${p.cancelado.motivo}` : ""}${p.cancelado.usuario ? ` · ${p.cancelado.usuario}` : ""}`);
   return h.sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
 }

@@ -18,6 +18,7 @@ import { concluirOriginalSeFaltaNada } from "./divisao.js";
 // v96: separa quem está na operação de separação (o separador, ou o conferente que entrou num coletor)
 import { operacaoDe } from "../../../compartilhado/regras/equipe.js";
 import { anotarCortesDaSeparacao } from "./cortes.js";
+import { encerrarSeCorteTotal } from "./corte-total.js";
 
 // nome do campo na regra → coluna no banco
 const COLUNAS_DO_PEDIDO = { status: "status", separador: "separador", inicio: "inicio", fim: "fim", doca: "doca", lote: "lote", posicaoLote: "posicao_lote",
@@ -49,7 +50,7 @@ export async function aplicarAcao(conexao, usuario, acao) {
   // FOR UPDATE: trava a linha do pedido até o fim da transação.
   // Se dois coletores sincronizarem o mesmo pedido ao mesmo tempo, o segundo espera o primeiro terminar.
   const pedido = (await conexao.query(
-    `SELECT id, setor, status, separador, designado_para AS "designadoPara", pedido_pai AS "pedidoPai" FROM pedidos WHERE id = $1 FOR UPDATE`,
+    `SELECT id, setor, status, separador, designado_para AS "designadoPara", pedido_pai AS "pedidoPai", cancelado FROM pedidos WHERE id = $1 FOR UPDATE`,
     [pedidoId],
   )).rows[0] || null;
   // qtdPedida/devolver (v75): o corte do gestor e o que ainda tem que sair da caixa
@@ -121,6 +122,8 @@ export async function aplicarAcao(conexao, usuario, acao) {
     const produtos = r.itens.map((m) => itens.find((i) => i.sequencia === m.sequencia)?.produto).filter(Boolean);
     if (produtos.length) await anotarCortesDaSeparacao(conexao, pedidoId, { origem: "separacao", quem: usuario.login, produtos });
   }
+  // v151: era o último item e nada foi separado (falta, ou o corte do gestor confirmado) → o pedido encerra sozinho
+  if (acao.tipo === "separacao.item" || acao.tipo === "separacao.ocorrencia") await encerrarSeCorteTotal(conexao, pedidoId, { quem: usuario.login, quando: acao.feitaEm });
   // Fase 2: o pedido separado entra na caixa de entrada da conferência
   if (acao.tipo === "separacao.concluir" && r.pedido.status === "concluido") await entrarNaConferencia(conexao, pedido);
   // v108: a volta ao Sankhya (só com SANKHYA_VOLTA=ligada): começou a separar; separado quando todas as partes terminaram

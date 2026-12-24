@@ -11,7 +11,7 @@
 import { emTransacao } from "../banco.js";
 import { gruposDoFaturamento, ordemDaFila, filaDepoisDeSoltar, distribuirAutomatico, posicaoDoAguardando } from "../../../compartilhado/regras/faturamento.js";
 import { dataHoraParaOSankhya } from "../../../compartilhado/regras/integracao.js";
-import { pedirEscrita, avisarSituacao, voltaAoSankhyaLigada } from "./volta-sankhya.js";
+import { pedirEscrita, avisarSituacao, avisarVolumes, voltaAoSankhyaLigada } from "./volta-sankhya.js";
 import { numerosDosAcrescimos } from "./conferencia.js";
 
 export class ErroDoFaturamento extends Error {
@@ -211,6 +211,15 @@ export async function tirarDoFaturamento(c, pedidoId) {
   if (!p) return;
   if (voltaAoSankhyaLigada() && p.nunota) await pedirEscrita(c, p.nunota, camposDaDevolucao);
   await acertarFilasNa(c);
+}
+
+// O pedido não vai mais sair (cancelado, ou corte total): se era acréscimo, não segura mais o original (v110), os volumes
+// do grupo voltam a ser a soma sem ele (v142) e o original aguardando, se ficou pronto, vai para a fila (v138).
+export async function pedidoSaiuDoGrupo(c, pedidoId) {
+  await acertarAcrescimos(c, pedidoId);
+  const original = (await c.query("SELECT acrescimo_de FROM pedidos WHERE id = $1", [pedidoId])).rows[0]?.acrescimo_de;
+  if (original) await avisarVolumes(c, original);
+  await mandarAguardandoParaAFila(c, pedidoId);
 }
 
 // ---------- o acréscimo segura o original (AGACRESC) ----------

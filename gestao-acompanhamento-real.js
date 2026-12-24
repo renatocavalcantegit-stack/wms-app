@@ -227,7 +227,7 @@ function htmlDaGaveta(p, { itens = [], ciencias = [], erro = "" }) {
       <button class="dr-x" data-acfechar="1" aria-label="Fechar">×</button>
     </header>
     <div class="dr-body">
-      ${p.cancelado ? `<p class="dr-sankhya"><b>Cancelado.</b> ${esc(p.cancelado.motivo || "")}</p>` : ""}
+      ${p.cancelado ? `<p class="dr-sankhya"><b>${p.cancelado.corteTotal ? "Encerrado." : "Cancelado."}</b> ${esc(p.cancelado.motivo || "")}</p>` : ""}
       ${secaoDaObservacao({ texto: p.observacao, para: p.observacaoPara, ciencias })}
       <div class="dr-grid">
         <div class="dr-f"><small>Cliente</small><b>${p.clienteCodigo ? `${esc(p.clienteCodigo)} · ` : ""}${esc(p.cliente)}</b><span>${esc([p.cidade, p.bairro || p.endereco].filter(Boolean).join(" · "))}</span></div>
