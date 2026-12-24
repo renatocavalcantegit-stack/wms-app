@@ -7,7 +7,7 @@ export const HORAS_DO_TURNO = 14;
 // v148: procura pelo usuário que a pessoa digita (entra_com; vazio = o login). O login devolvido é o interno.
 export async function buscarUsuario(pool, digitado) {
   const { rows } = await pool.query(
-    "SELECT login, nome, perfil, pin_hash, ativo, setor_padrao FROM usuarios WHERE coalesce(entra_com, login) = $1",
+    "SELECT login, nome, perfil, pin_hash, ativo, setor_padrao FROM usuarios WHERE coalesce(entra_com, login) = $1 AND excluido_em IS NULL",
     [digitado],
   );
   return rows[0] || null;

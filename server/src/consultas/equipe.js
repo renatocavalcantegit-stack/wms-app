@@ -4,8 +4,9 @@
 import { emTransacao } from "../banco.js";
 import { gerarHash } from "../senha.js";
 import {
-  validarUsuario, travaDaEquipe, perfisQueGerencia, pinValido, MSG_PIN_INVALIDO,
+  validarUsuario, travaDaEquipe, travaDaExclusao, perfisQueVe, gerenciaEquipe, PERFIS_DA_EQUIPE, pinValido, MSG_PIN_INVALIDO,
 } from "../../../compartilhado/regras/equipe.js";
+import { numeroDoRomaneio } from "../../../compartilhado/regras/romaneio.js";
 
 // erro que a rota devolve para a tela (409 = a regra não deixou; 404 = não existe; 400 = dado inválido)
 export class ErroDaEquipe extends Error {
@@ -33,28 +34,38 @@ const COLUNAS = `u.login, coalesce(u.entra_com, u.login) AS "entraCom", u.nome, 
   u.criado_em AS "criadoEm", u.alterado_em AS "alteradoEm", coalesce(al.nome, u.alterado_por) AS "alteradoPor",
   u.pin_em AS "pinEm", a.operacao, a.setor, (a.login IS NOT NULL) AS conectado`;
 
-// a lista da Equipe: só os perfis que este gestor cadastra (o de estoque vê só os estoquistas)
+// a lista da Equipe, sem os excluídos (v149: o Gestor Logístico também vê)
 export async function listarEquipe(pool, quem) {
   const { rows } = await pool.query(
     `SELECT ${COLUNAS}
        FROM usuarios u
        LEFT JOIN ${SESSAO_ATUAL} a ON a.login = u.login
        LEFT JOIN usuarios al ON al.login = u.alterado_por
-      WHERE u.perfil = ANY($1)
+      WHERE u.perfil = ANY($1) AND u.excluido_em IS NULL
       ORDER BY u.ativo DESC, u.nome`,
-    [perfisQueGerencia(quem)],
+    [perfisQueVe(quem)],
   );
   return rows;
 }
 
 const lerUsuario = async (c, login, travar = false) =>
-  (await c.query(`SELECT login, nome, perfil, ativo FROM usuarios WHERE login = $1${travar ? " FOR UPDATE" : ""}`, [login])).rows[0] || null;
+  (await c.query(`SELECT login, nome, perfil, ativo FROM usuarios WHERE login = $1 AND excluido_em IS NULL${travar ? " FOR UPDATE" : ""}`, [login])).rows[0] || null;
 
 // v148: outra pessoa já entra com este usuário, ou ele é o login interno de outra? (login = quem está sendo alterado)
+// v149: o usuário de quem foi excluído está livre.
 async function recusarRepetido(c, usado, login = null) {
   const { rowCount } = await c.query(
-    "SELECT 1 FROM usuarios WHERE (login = $1 OR entra_com = $1) AND login IS DISTINCT FROM $2", [usado, login]);
+    "SELECT 1 FROM usuarios WHERE (login = $1 OR entra_com = $1) AND login IS DISTINCT FROM $2 AND excluido_em IS NULL", [usado, login]);
   if (rowCount) throw new ErroDaEquipe(`O USUÁRIO "${usado}" JÁ EXISTE. ESCOLHA OUTRO.`);
+}
+
+// v149: o login interno do cadastro novo. É o próprio usuário digitado; se ele ficou no histórico de alguém excluído,
+// a pessoa nova ganha "ana-2" por dentro e continua entrando com "ana" (o histórico das duas não se mistura).
+async function loginInternoLivre(c, login) {
+  for (let n = 1; ; n++) {
+    const interno = n === 1 ? login : `${login.slice(0, 26)}-${n}`;
+    if (!(await c.query("SELECT 1 FROM usuarios WHERE login = $1 OR entra_com = $1", [interno])).rowCount) return interno;
+  }
 }
 
 async function devolver(c, login) {
@@ -75,13 +86,14 @@ export async function criarUsuario(pool, dados, usuario) {
   if (trava) throw new ErroDaEquipe(trava, 403);
   return emTransacao(pool, async (c) => {
     await recusarRepetido(c, v.usuario.login);
+    const interno = await loginInternoLivre(c, v.usuario.login);
     const pin = dados.pin ? gerarHash(String(dados.pin)) : null;
     await c.query(
-      `INSERT INTO usuarios (login, nome, perfil, setor_padrao, pin_hash, pin_em, pin_por, alterado_em, alterado_por)
-       VALUES ($1, $2, $3, $4, $5, CASE WHEN $5::text IS NULL THEN NULL ELSE now() END, CASE WHEN $5::text IS NULL THEN NULL ELSE $6 END, now(), $6)`,
-      [v.usuario.login, v.usuario.nome, v.usuario.perfil, v.usuario.setorPadrao, pin, usuario.login],
+      `INSERT INTO usuarios (login, nome, perfil, setor_padrao, pin_hash, pin_em, pin_por, alterado_em, alterado_por, entra_com)
+       VALUES ($1, $2, $3, $4, $5, CASE WHEN $5::text IS NULL THEN NULL ELSE now() END, CASE WHEN $5::text IS NULL THEN NULL ELSE $6 END, now(), $6, nullif($7, $1))`,
+      [interno, v.usuario.nome, v.usuario.perfil, v.usuario.setorPadrao, pin, usuario.login, v.usuario.login],
     );
-    return devolver(c, v.usuario.login);
+    return devolver(c, interno);
   });
 }
 
@@ -127,5 +139,54 @@ export async function definirPin(pool, login, pin, usuario) {
     if (trava) throw new ErroDaEquipe(trava, 403);
     await c.query("UPDATE usuarios SET pin_hash = $2, pin_em = now(), pin_por = $3 WHERE login = $1", [login, gerarHash(String(pin)), usuario.login]);
     return devolver(c, login);
+  });
+}
+
+// v149: o que a pessoa ainda tem na mão (só o que é DELA: tarefa de abastecimento e inventário qualquer um continua)
+async function trabalhoDe(c, login) {
+  const ids = async (sql) => (await c.query(sql, [login])).rows.map((r) => r.id);
+  return {
+    separacao: await ids(`SELECT id FROM pedidos WHERE status NOT IN ('concluido', 'cancelado', 'dividido')
+                             AND (designado_para = $1 OR separador = $1) ORDER BY id`),
+    conferencia: await ids(`SELECT c.pedido AS id FROM conferencias c LEFT JOIN pedidos p ON p.id = c.pedido
+                             WHERE c.status IN ('aguardando', 'andamento') AND p.status IS DISTINCT FROM 'cancelado'
+                               AND (c.designado_para = $1 OR c.conferente = $1) ORDER BY c.pedido`),
+    romaneios: (await ids("SELECT id FROM romaneios WHERE operador = $1 AND situacao <> 'fechado' ORDER BY id")).map(numeroDoRomaneio),
+    devolucoes: await ids("SELECT numero AS id FROM devolucoes WHERE responsavel = $1 AND status = 'a_entregar' ORDER BY id"),
+  };
+}
+
+// v149: exclui da Equipe. Quem nunca entrou é apagado; quem está no histórico fica guardado como excluído (sem PIN, fora
+// das telas, o nome continua nos registros). As sessões abertas terminam. Devolve { apagado, encerradas }.
+export async function excluirUsuario(pool, login, usuario) {
+  return emTransacao(pool, async (c) => {
+    // trava os gestores primeiro: duas exclusões ao mesmo tempo não deixam a equipe sem ninguém que cadastre
+    const gestores = (await c.query(
+      `SELECT login FROM usuarios WHERE perfil = ANY($1) AND ativo AND pin_hash IS NOT NULL AND excluido_em IS NULL ORDER BY login FOR UPDATE`,
+      [PERFIS_DA_EQUIPE.filter(gerenciaEquipe)])).rows;
+    const atual = await lerUsuario(c, login, true);
+    if (!atual) throw new ErroDaEquipe("Usuário não encontrado.", 404);
+    const trava = travaDaExclusao({
+      quem: usuario.perfil, eu: usuario.login, atual, trabalho: await trabalhoDe(c, login), outroGestor: gestores.some((g) => g.login !== login),
+    });
+    if (trava) throw new ErroDaEquipe(trava);
+    // o banco responde se a pessoa está no histórico: ele recusa apagar quem outra tabela aponta (erro 23503)
+    await c.query("SAVEPOINT apagar");
+    try {
+      await c.query("DELETE FROM usuarios WHERE login = $1", [login]);
+      return { apagado: true, encerradas: 0 };
+    } catch (e) {
+      if (e.code !== "23503") throw e;
+      await c.query("ROLLBACK TO SAVEPOINT apagar");
+    }
+    const encerradas = (await c.query(
+      `UPDATE sessoes SET encerrada_em = now(), encerrada_por = $2, motivo = 'coordenador'
+        WHERE login = $1 AND encerrada_em IS NULL AND expira_em > now()`,
+      [login, usuario.login])).rowCount;
+    await c.query(
+      `UPDATE usuarios SET excluido_em = now(), excluido_por = $2, ativo = false, pin_hash = NULL, alterado_em = now(), alterado_por = $2
+        WHERE login = $1`,
+      [login, usuario.login]);
+    return { apagado: false, encerradas };
   });
 }

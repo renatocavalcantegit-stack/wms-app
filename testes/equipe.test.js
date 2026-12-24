@@ -5,6 +5,7 @@ import {
   sugerirLogin, loginValido, pinValido, validarUsuario, travaDaEquipe, perfisQueGerencia, gerenciaEquipe,
   operacaoDoAparelho, operacaoDe, embarca, MSG_LOGIN_INVALIDO, MSG_NOME_INVALIDO, MSG_PERFIL_INVALIDO, MSG_SETOR_INVALIDO,
   MSG_PIN_INVALIDO, MSG_SEM_PERMISSAO, MSG_A_SI_MESMO,
+  excluiDaEquipe, perfisQueVe, travaDaExclusao, trabalhoNaMao, MSG_EXCLUIR_SEM_PERMISSAO, MSG_EXCLUIR_A_SI_MESMO, MSG_ULTIMO_GESTOR,
 } from "../compartilhado/regras/equipe.js";
 
 test("o usuário sugerido vem do nome, sem acento nem espaço", () => {
@@ -89,4 +90,26 @@ test("v148: na edição, o usuário de entrada pode mudar (e é conferido como n
   assert.equal(validarUsuario({ ...dados, entraCom: " Ana.Lima " }).usuario.entraCom, "ana.lima");
   assert.equal("entraCom" in validarUsuario(dados).usuario, false);
   assert.equal(validarUsuario({ ...dados, entraCom: "ana lima" }).erro, MSG_LOGIN_INVALIDO);
+});
+
+test("v149: excluem o gestor de expedição, o de estoque e o Gestor Logístico; os outros, não", () => {
+  assert.deepEqual(["coord", "gest", "glog", "coordmont", "estq", "sep", "conf", "emb", "ret", "anl"].filter(excluiDaEquipe), ["coord", "gest", "glog"]);
+  assert.equal(perfisQueVe("glog").length, 10);
+  assert.deepEqual(perfisQueVe("coordmont"), []);
+  assert.ok(!gerenciaEquipe("glog"), "o Gestor Logístico vê e exclui, mas não cadastra");
+});
+
+test("v149: travas da exclusão", () => {
+  const atual = { login: "davi", perfil: "sep" };
+  assert.equal(travaDaExclusao({ quem: "glog", eu: "gestorlogistico", atual }), null);
+  assert.equal(travaDaExclusao({ quem: "coordmont", eu: "montagem", atual }), MSG_EXCLUIR_SEM_PERMISSAO);
+  assert.equal(travaDaExclusao({ quem: "coord", eu: "davi", atual }), MSG_EXCLUIR_A_SI_MESMO);
+  assert.equal(travaDaExclusao({ quem: "glog", eu: "x", atual: { login: "c", perfil: "coord" }, outroGestor: false }), MSG_ULTIMO_GESTOR);
+  assert.equal(travaDaExclusao({ quem: "glog", eu: "x", atual, outroGestor: false }), null);
+  assert.match(travaDaExclusao({ quem: "coord", eu: "c", atual, trabalho: { separacao: ["PV-1"] } }), /AINDA TEM TRABALHO.*SEPARAÇÃO: PV-1$/);
+});
+
+test("v149: a frase do que a pessoa tem na mão", () => {
+  assert.equal(trabalhoNaMao({ separacao: [], conferencia: [] }), null);
+  assert.equal(trabalhoNaMao({ separacao: ["1", "2", "3", "4", "5", "6", "7"], romaneios: ["R-0001"] }), "SEPARAÇÃO: 1, 2, 3, 4, 5 E MAIS 2 · ROMANEIO: R-0001");
 });

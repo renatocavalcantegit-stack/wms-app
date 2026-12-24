@@ -160,3 +160,70 @@ test("v148: o usuário de entrada muda sem mexer no login interno; o antigo deix
   assert.equal((await chamar(coord, "PUT", "/api/equipe/cadastro.antigo", { ...dados, entraCom: "cadastro.antigo" })).statusCode, 200);
   assert.equal((await entrar("cadastro.antigo", "4321")).statusCode, 200);
 });
+
+test("v149: excluir apaga quem nunca entrou; quem tem histórico some das telas e o nome continua nos registros", async () => {
+  const entrar = (l, pin) => app.inject({ method: "POST", url: "/api/login", payload: { login: l, pin, aparelho: `teste-${l}`, coletor: true } });
+  const dados = { nome: "Zeca", perfil: "sep", setorPadrao: "exp" };
+  const naLista = async (l) => (await chamar(coord, "GET", "/api/equipe")).json().usuarios.some((u) => u.login === l);
+  const noBanco = async (l) => (await pool.query("SELECT nome, ativo, pin_hash, excluido_por FROM usuarios WHERE login = $1", [l])).rows[0];
+
+  // nunca entrou: apagado de vez
+  await chamar(coord, "POST", "/api/equipe", { login: "zeca", ...dados, pin: "4321" });
+  assert.deepEqual((await chamar(coord, "DELETE", "/api/equipe/zeca")).json(), { apagado: true, encerradas: 0 });
+  assert.equal(await noBanco("zeca"), undefined);
+  assert.equal((await chamar(coord, "DELETE", "/api/equipe/zeca")).statusCode, 404);
+
+  // entrou: a sessão termina, o PIN some e o registro fica
+  await chamar(coord, "POST", "/api/equipe", { login: "zeca", ...dados, pin: "4321" });
+  const token = (await entrar("zeca", "4321")).json().token;
+  assert.deepEqual((await chamar(gest, "DELETE", "/api/equipe/zeca")).json(), { apagado: false, encerradas: 1 });
+  assert.equal((await chamar(token, "POST", "/api/sincronizar", { acoes: [] })).statusCode, 401);
+  assert.equal((await entrar("zeca", "4321")).statusCode, 401);
+  assert.deepEqual(await noBanco("zeca"), { nome: "Zeca", ativo: false, pin_hash: null, excluido_por: "gestorestoque" });
+  assert.equal(await naLista("zeca"), false);
+  // excluído não volta por fora
+  assert.equal((await chamar(coord, "PUT", "/api/equipe/zeca", { ...dados, ativo: true })).statusCode, 404);
+  assert.equal((await chamar(coord, "POST", "/api/equipe/zeca/pin", { pin: "4321" })).statusCode, 404);
+
+  // o usuário "zeca" fica livre: a pessoa nova entra com ele, com outro login interno
+  const novo = (await chamar(coord, "POST", "/api/equipe", { login: "zeca", ...dados, nome: "Zeca Novo", pin: "8765" })).json().usuario;
+  assert.deepEqual([novo.login, novo.entraCom], ["zeca-2", "zeca"]);
+  assert.equal((await entrar("zeca", "4321")).statusCode, 401, "o PIN da pessoa antiga não vale");
+  const r = (await entrar("zeca", "8765")).json();
+  assert.deepEqual([r.login, r.nome], ["zeca-2", "Zeca Novo"]);
+  assert.equal((await noBanco("zeca")).nome, "Zeca");
+});
+
+test("v149: não exclui quem tem trabalho na mão, nem a si mesmo, nem o último gestor; o Gestor Logístico só vê e exclui", async () => {
+  // pedido na fila da separação
+  const alvo = (await pool.query("SELECT id, designado_para AS login FROM pedidos WHERE status = 'pendente' AND designado_para IS NOT NULL ORDER BY id LIMIT 1")).rows[0];
+  const r = await chamar(coord, "DELETE", `/api/equipe/${alvo.login}`);
+  assert.equal(r.statusCode, 409);
+  assert.match(r.json().erro, /AINDA TEM TRABALHO NA MÃO/);
+  assert.ok(r.json().erro.includes("SEPARAÇÃO"));
+  // romaneio aberto e devolução a entregar
+  await chamar(coord, "POST", "/api/equipe", { login: "rui", nome: "Rui", perfil: "emb", pin: "4321" });
+  const { id } = (await pool.query("INSERT INTO romaneios (rota, operador) VALUES ('centro', 'rui') RETURNING id")).rows[0];
+  await pool.query("INSERT INTO devolucoes (numero, pedido, setor, origem, responsavel, status) VALUES ('PV-T149', 'PV-T149', 'exp', 'cancelamento', 'rui', 'a_entregar')");
+  assert.match((await chamar(coord, "DELETE", "/api/equipe/rui")).json().erro, /ROMANEIO: R-\d{4} · DEVOLUÇÃO A ENTREGAR: PV-T149/);
+  await pool.query("UPDATE romaneios SET situacao = 'fechado' WHERE id = $1", [id]);
+  await pool.query("UPDATE devolucoes SET status = 'pendente', entregue_por = 'rui' WHERE numero = 'PV-T149'");
+  assert.equal((await chamar(coord, "DELETE", "/api/equipe/rui")).json().apagado, false); // está no histórico do romaneio
+
+  assert.equal((await chamar(coord, "DELETE", "/api/equipe/coordenador")).statusCode, 409);
+  const mont = (await login("montagem")).json().token;
+  assert.equal((await chamar(mont, "DELETE", "/api/equipe/estoquista")).statusCode, 403);
+
+  // o Gestor Logístico: vê a lista e exclui; não cadastra, não edita, não troca PIN
+  const glog = (await login("gestorlogistico")).json().token;
+  assert.ok((await chamar(glog, "GET", "/api/equipe")).json().usuarios.length > 5);
+  assert.equal((await chamar(glog, "POST", "/api/equipe", { login: "novo", nome: "Novo", perfil: "estq" })).statusCode, 403);
+  assert.equal((await chamar(glog, "PUT", "/api/equipe/estoquista", { nome: "X", perfil: "estq" })).statusCode, 403);
+  assert.equal((await chamar(glog, "POST", "/api/equipe/estoquista/pin", { pin: "1234" })).statusCode, 403);
+  assert.equal((await chamar(glog, "DELETE", "/api/equipe/gestorlogistico")).statusCode, 409);
+  // caio (gestor, cadastrado num teste acima) nunca teve PIN: não conta como outro gestor
+  assert.equal((await chamar(glog, "DELETE", "/api/equipe/gestorestoque")).statusCode, 200);
+  const ultimo = await chamar(glog, "DELETE", "/api/equipe/coordenador");
+  assert.equal(ultimo.statusCode, 409);
+  assert.match(ultimo.json().erro, /ÚNICO GESTOR/);
+});

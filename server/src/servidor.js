@@ -31,10 +31,13 @@ import { rotasDasTelas } from "./telas.js";
 // https = { key, cert }: o servidor fala HTTPS (v88; ver certificado.js). Sem ele, HTTP como antes (e nos testes).
 // integrador = o integrador do Sankhya (v95), quando o .env tem a credencial; sem ele, a tela mostra "não configurado".
 // Perfis que só veem (v127 glog, v139 anl): qualquer gravação é recusada, menos sair e a exceção de cada um.
-const MSG_SO_VE = { glog: "O Gestor Logístico só visualiza.", anl: "O analista de pedidos só visualiza (e marca os cortes tratados)." };
-const PODE_GRAVAR = { glog: ["/api/logout"], anl: ["/api/logout", "/api/cortes/:id/tratar"] };
+const MSG_SO_VE = { glog: "O Gestor Logístico só visualiza (e exclui usuários na Equipe).", anl: "O analista de pedidos só visualiza (e marca os cortes tratados)." };
+const PODE_GRAVAR = {
+  glog: ["POST /api/logout", "DELETE /api/equipe/:login"], // v149: excluir usuário
+  anl: ["POST /api/logout", "POST /api/cortes/:id/tratar"],
+};
 const soVe = (perfil, request) => !!PODE_GRAVAR[perfil] && !["GET", "HEAD", "OPTIONS"].includes(request.method)
-  && !PODE_GRAVAR[perfil].includes(request.routeOptions?.url);
+  && !PODE_GRAVAR[perfil].includes(`${request.method} ${request.routeOptions?.url}`);
 
 export function criarServidor({ pool, registrarLog = false, https = null, integrador = null }) {
   const app = Fastify({ logger: registrarLog, ...(https ? { https } : {}) });

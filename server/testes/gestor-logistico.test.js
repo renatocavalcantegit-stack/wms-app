@@ -1,4 +1,5 @@
-// v127: o Gestor Logístico vê os quadros (Expedição, Montagem, Faturamento, Embarque, Acompanhamento) e NÃO grava nada:
+// v127: o Gestor Logístico vê os quadros (Expedição, Montagem, Faturamento, Embarque, Acompanhamento) e NÃO grava nada
+// (v149: a única exceção é excluir usuário na Equipe, testada em equipe.test.js):
 // toda rota de gravação do servidor recusa o perfil glog (o teste percorre todas as rotas cadastradas).
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -29,13 +30,14 @@ test("o Gestor Logístico lê os quadros", async () => {
 test("nenhuma rota de gravação aceita o Gestor Logístico", async () => {
   const gravacoes = app.rotasDoServidor
     .flatMap((r) => [r.metodo].flat().map((m) => ({ metodo: m, url: r.url })))
-    .filter((r) => !["GET", "HEAD", "OPTIONS"].includes(r.metodo) && r.url.startsWith("/api/") && r.url !== "/api/login" && r.url !== "/api/logout");
+    .filter((r) => !["GET", "HEAD", "OPTIONS"].includes(r.metodo) && r.url.startsWith("/api/") && r.url !== "/api/login" && r.url !== "/api/logout"
+      && !(r.metodo === "DELETE" && r.url === "/api/equipe/:login"));
   assert.ok(gravacoes.length > 40, `achou ${gravacoes.length} rotas de gravação`);
   for (const r of gravacoes) {
     const url = r.url.replace(/:[a-z]+/gi, "1");
     const x = await pedir(r.metodo, url, {});
     assert.equal(x.status, 403, `${r.metodo} ${url}`);
-    assert.equal(x.corpo.erro, "O Gestor Logístico só visualiza.", `${r.metodo} ${url}`);
+    assert.equal(x.corpo.erro, "O Gestor Logístico só visualiza (e exclui usuários na Equipe).", `${r.metodo} ${url}`);
   }
   // e sair continua funcionando
   assert.equal((await pedir("POST", "/api/logout", {})).status, 200);

@@ -28,5 +28,7 @@ export const buscarEquipe = (sessao, buscar) => chamar(sessao, "api/equipe", {},
 export const cadastrarUsuario = (sessao, dados, buscar) => chamar(sessao, "api/equipe", { corpo: dados }, buscar);
 // dados = { nome, perfil, setorPadrao, ativo, entraCom? } → { usuario, encerradas }
 export const alterarUsuario = (sessao, login, dados, buscar) => chamar(sessao, doUsuario(login), { corpo: dados, metodo: "PUT" }, buscar);
+// v149: apaga quem nunca entrou; quem tem histórico some das telas → { apagado, encerradas }
+export const excluirUsuario = (sessao, login, buscar) => chamar(sessao, doUsuario(login), { metodo: "DELETE" }, buscar);
 // o PIN vai para o servidor e só o hash fica guardado lá → { usuario }
 export const definirPin = (sessao, login, pin, buscar) => chamar(sessao, `${doUsuario(login)}/pin`, { corpo: { pin } }, buscar);

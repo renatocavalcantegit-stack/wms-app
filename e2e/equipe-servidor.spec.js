@@ -113,3 +113,40 @@ test("o separador que entra no computador do posto vai para a Conferência", asy
   const coluna = g.locator('#board .col', { has: g.locator('.gx-list[data-col="separador2"]') });
   await expect(coluna.locator(".gq-papel")).toHaveText("separador");
 });
+
+test("v149: o gestor exclui pela janela de editar; o Gestor Logístico vê a Equipe e só exclui", async ({ browser }) => {
+  await pool.query("INSERT INTO usuarios (login, nome, perfil) VALUES ('teste.um', 'Teste Um', 'estq'), ('teste.dois', 'Teste Dois', 'estq') ON CONFLICT DO NOTHING");
+  const g = await gestao(browser);
+  await g.locator("#userBtn").click();
+  await g.locator("#mEquipe").click();
+  const janela = g.locator("#modal");
+  await janela.locator("tbody tr", { hasText: "Teste Um" }).locator("[data-eqeditar]").click();
+  await janela.locator("[data-eqexcluir]").click();
+  await expect(janela.locator("h2")).toHaveText("Excluir Teste Um?");
+  await janela.locator("#gqEqConfirmar").click();
+  await expect(janela.locator("h2")).toHaveText("Equipe");
+  await expect(janela.locator("tbody tr", { hasText: "Teste Um" })).toHaveCount(0);
+  // quem tem pedido na fila: a janela diz o que falta passar
+  await janela.locator("tbody tr", { hasText: "Usuário Separador" }).locator("[data-eqeditar]").click();
+  await janela.locator("[data-eqexcluir]").click();
+  await janela.locator("#gqEqConfirmar").click();
+  await expect(janela.locator("#gqEqErro")).toContainText("AINDA TEM TRABALHO NA MÃO");
+  // no próprio cadastro o botão não aparece
+  await janela.locator("[data-eqvoltar]").click();
+  await janela.locator("tbody tr", { hasText: "Usuário Coordenador" }).locator("[data-eqeditar]").click();
+  await expect(janela.locator("#gqEqSalvar")).toBeVisible();
+  await expect(janela.locator("[data-eqexcluir]")).toHaveCount(0);
+
+  const p = await aparelho(browser, false);
+  await entrar(p, "gestorlogistico");
+  await expect(p).toHaveURL(/painel\.html/);
+  await p.locator("#userBtn").click();
+  await p.locator("#plEquipe").click();
+  const dele = p.locator("#modal");
+  await expect(dele.locator("tbody tr", { hasText: "Teste Dois" })).toBeVisible();
+  await expect(dele.locator("[data-eqnovo], [data-eqeditar], [data-eqpin]")).toHaveCount(0);
+  await dele.locator("tbody tr", { hasText: "Teste Dois" }).locator("[data-eqexcluir]").click();
+  await dele.locator("#gqEqConfirmar").click();
+  await expect(dele.locator("tbody tr", { hasText: "Teste Dois" })).toHaveCount(0);
+  expect((await pool.query("SELECT 1 FROM usuarios WHERE login LIKE 'teste.%'")).rowCount).toBe(0);
+});

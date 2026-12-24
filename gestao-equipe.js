@@ -4,12 +4,13 @@
 //
 // Cada usuário tem nome, usuário (o "ID" do login, não muda), PIN de 4 a 6 números, tipo e, para separador e
 // conferente, o setor padrão (onde entra no login). O PIN é só da pessoa: o gestor define ou troca, mas nunca vê.
-// Ninguém é apagado: desativa (o histórico continua dizendo quem fez o quê).
+// Desativar afasta por um tempo; excluir (v149) é para sempre: a pessoa some daqui, e o histórico continua dizendo quem fez o quê.
+// O Gestor Logístico (v149) abre a mesma lista pelo painel dele, só para ver e excluir.
 // A coluna "Agora" mostra onde cada um está: separando (coletor) ou conferindo (computador do posto), e o setor.
 import { esc as escapar } from "./js/util.js";
 import { SETORES } from "./js/sessao.js";
-import { buscarEquipe, cadastrarUsuario, alterarUsuario, definirPin } from "./js/dados/equipe.js";
-import { sugerirLogin, pinValido, PERFIS_DA_OPERACAO, MSG_PIN_INVALIDO } from "./compartilhado/regras/equipe.js";
+import { buscarEquipe, cadastrarUsuario, alterarUsuario, definirPin, excluirUsuario } from "./js/dados/equipe.js";
+import { sugerirLogin, pinValido, gerenciaEquipe, PERFIS_DA_OPERACAO, MSG_PIN_INVALIDO } from "./compartilhado/regras/equipe.js";
 
 const esc = (s) => escapar(s ?? "");
 // o nome de cada tipo no cadastro (o PERFIS de js/sessao.js é o nome da tela de cada um)
@@ -20,6 +21,10 @@ export const TIPOS = {
 
 let ctx = null;        // { sess, abrirJanela, fecharJanela, toast }
 let lista = [], perfis = [], busca = "", verInativos = false;
+
+// quem cadastra e edita (gestor de expedição e de estoque); o Gestor Logístico só vê e exclui
+const cadastra = () => gerenciaEquipe(ctx.sess.perfil);
+const souEu = (u) => u.login === ctx.sess.login;
 
 const janela = () => document.querySelector("#modal");
 // a janela fica larga só enquanto a Equipe está aberta (as outras janelas da Gestão continuam do tamanho delas)
@@ -67,7 +72,9 @@ function linhas() {
       <td>${PERFIS_DA_OPERACAO.includes(u.perfil) ? esc(SETORES[u.setorPadrao]) : `<span class="gq-eq-nd">—</span>`}</td>
       <td>${agora(u)}</td>
       <td>${u.temPin ? "Definido" : `<b class="gq-eq-sem">Sem PIN</b>`}</td>
-      <td class="gq-eq-acoes"><button class="btn ghost" data-eqeditar="${esc(u.login)}">Editar</button><button class="btn ghost" data-eqpin="${esc(u.login)}">${u.temPin ? "Trocar PIN" : "Definir PIN"}</button></td>
+      <td class="gq-eq-acoes">${cadastra()
+    ? `<button class="btn ghost" data-eqeditar="${esc(u.login)}">Editar</button><button class="btn ghost" data-eqpin="${esc(u.login)}">${u.temPin ? "Trocar PIN" : "Definir PIN"}</button>`
+    : souEu(u) ? "" : `<button class="btn ghost" data-eqexcluir="${esc(u.login)}">Excluir</button>`}</td>
     </tr>`).join("") || `<tr><td colspan="6">Ninguém encontrado.</td></tr>`;
 }
 
@@ -75,13 +82,14 @@ function desenharLista() {
   const ativos = lista.filter((u) => u.ativo), semPin = ativos.filter((u) => !u.temPin).length;
   const inativos = lista.length - ativos.length;
   ctx.abrirJanela(`<h2>Equipe</h2>
-    <p>${perfis.length === 1 ? "Os estoquistas que usam o WMS." : "Quem usa o WMS."} O PIN é só da pessoa: você define ou troca, mas não vê.
-      Separador e conferente entram no <b>setor padrão</b>; no coletor eles separam, no computador da conferência conferem.</p>
-    ${semPin ? `<p class="gq-eq-aviso">${semPin} usuário(s) sem PIN: só entram depois que você definir.</p>` : ""}
+    <p>${cadastra() ? `Quem usa o WMS. O PIN é só da pessoa: você define ou troca, mas não vê.
+      Separador e conferente entram no <b>setor padrão</b>; no coletor eles separam, no computador da conferência conferem.`
+    : "Quem usa o WMS. Daqui você só exclui; cadastrar, editar e trocar o PIN é com o gestor de expedição ou de estoque."}</p>
+    ${semPin && cadastra() ? `<p class="gq-eq-aviso">${semPin} usuário(s) sem PIN: só entram depois que você definir.</p>` : ""}
     <div class="gq-eq-barra">
       <input type="search" id="gqEqBusca" placeholder="Buscar por nome ou usuário" value="${esc(busca)}" autocomplete="off">
       ${inativos ? `<label class="gq-eq-chk"><input type="checkbox" id="gqEqInativos" ${verInativos ? "checked" : ""}> Ver desativados (${inativos})</label>` : ""}
-      <button class="btn primary" data-eqnovo>Novo usuário</button>
+      ${cadastra() ? `<button class="btn primary" data-eqnovo>Novo usuário</button>` : ""}
     </div>
     <div class="gq-dsp"><table>
       <thead><tr><th>Nome</th><th>Tipo</th><th>Setor padrão</th><th>Agora</th><th>PIN</th><th></th></tr></thead>
@@ -102,6 +110,7 @@ function ligar() {
     if (b.dataset.eqvoltar !== undefined) return desenharLista();
     if (b.dataset.eqnovo !== undefined) return formulario(null);
     if (b.dataset.eqeditar) return formulario(lista.find((u) => u.login === b.dataset.eqeditar));
+    if (b.dataset.eqexcluir) return confirmarExclusao(lista.find((u) => u.login === b.dataset.eqexcluir));
     if (b.dataset.eqpin) return formularioDoPin(lista.find((u) => u.login === b.dataset.eqpin));
   };
 }
@@ -126,7 +135,7 @@ function formulario(u) {
       ? `<label class="field"><span>PIN (4 a 6 números; pode definir depois)</span><input id="gqEqPin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>`
       : `<label class="gq-eq-chk"><input type="checkbox" id="gqEqAtivo" ${u.ativo ? "checked" : ""}> Ativo (desativado não entra; o histórico continua)</label>`}
     <p class="dv-erro" id="gqEqErro"></p>
-    <div class="m-act"><button class="btn ghost" data-eqvoltar>Cancelar</button><button class="btn primary" id="gqEqSalvar">${novo ? "Cadastrar" : "Salvar"}</button></div>`);
+    <div class="m-act">${novo || souEu(u) ? "" : `<button class="btn ghost gq-eq-excluir" data-eqexcluir="${esc(u.login)}">Excluir</button>`}<button class="btn ghost" data-eqvoltar>Cancelar</button><button class="btn primary" id="gqEqSalvar">${novo ? "Cadastrar" : "Salvar"}</button></div>`);
   larga(); ligar();
   const m = janela(), $ = (s) => m.querySelector(s);
   const setorVisivel = () => { $("#gqEqSetorL").hidden = !PERFIS_DA_OPERACAO.includes($("#gqEqTipo").value); };
@@ -157,6 +166,25 @@ function formulario(u) {
       if (!r.ok) return erro(r.erro);
       ctx.toast(!ativo && u.ativo ? `${u.nome} desativado` : mudou ? `${r.usuario.nome} salvo · agora entra com "${r.usuario.entraCom}"` : `${r.usuario.nome} salvo${r.encerradas ? " · a sessão aberta terminou (vale no próximo login)" : ""}`);
     }
+    await carregar();
+  };
+}
+
+// v149: excluir é para sempre, por isso tem a própria janela (é nela que aparece o que a pessoa ainda tem na mão)
+function confirmarExclusao(u) {
+  ctx.abrirJanela(`<h2>Excluir ${esc(u.nome)}?</h2>
+    <p><b>${esc(u.entraCom)}</b> · ${esc(TIPOS[u.perfil] || u.perfil)}. Não entra mais no WMS e some da Equipe. O que já fez continua no histórico com o nome.
+      <b>Não dá para desfazer.</b> ${cadastra() ? "Para afastar por um tempo, use Editar e desmarque Ativo." : "Para afastar por um tempo, peça ao gestor de expedição ou de estoque para desativar."}</p>
+    ${u.conectado ? `<p class="gq-eq-aviso">Está com o WMS aberto agora: a sessão termina. Confira antes se o aparelho já enviou tudo.</p>` : ""}
+    <p class="dv-erro" id="gqEqErro"></p>
+    <div class="m-act"><button class="btn ghost" data-eqvoltar>Cancelar</button><button class="btn primary" id="gqEqConfirmar">Excluir</button></div>`);
+  larga(); ligar();
+  const m = janela(), bt = m.querySelector("#gqEqConfirmar");
+  bt.onclick = async () => {
+    bt.disabled = true; // dois toques não excluem duas vezes
+    const r = await excluirUsuario(ctx.sess, u.login);
+    if (!r.ok) { bt.disabled = false; m.querySelector("#gqEqErro").textContent = r.erro; return; }
+    ctx.toast(`${u.nome} excluído da Equipe`);
     await carregar();
   };
 }

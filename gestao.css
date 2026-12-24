@@ -560,6 +560,7 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 .gx-modal p.gq-eq-aviso { background: var(--warn-soft); color: #8a5200; padding: 8px 12px; border-radius: 10px; font-weight: 600; }
 .gq-eq-acoes { white-space: nowrap; text-align: right; }
 .gq-eq-acoes .btn + .btn { margin-left: 6px; }
+.btn.ghost.gq-eq-excluir { margin-right: auto; color: var(--red); } /* v149: longe do Salvar */
 .gq-dsp-off { color: var(--red-brand); font-weight: 700; }
 .gq-dsp-pend { color: #B45309; }
 

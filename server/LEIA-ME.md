@@ -1060,6 +1060,17 @@ produção por um interruptor.
   Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
   (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
 
+## Excluir usuário (v149)
+
+`DELETE /api/equipe/:login` (perfis `coord`, `gest` e `glog`). O servidor tenta apagar a linha de `usuarios`; se outra
+tabela aponta para a pessoa (erro 23503 do banco), ela fica guardada com `excluido_em` e `excluido_por`, desativada e
+sem PIN, e as sessões abertas terminam (migração 046). Quem já entrou uma vez tem sessão guardada, então nunca é apagado.
+Os excluídos não aparecem na Equipe, não entram e não podem ser editados; as consultas do histórico continuam achando o nome.
+
+O usuário de entrada do excluído fica livre. Se o login interno antigo ficou no histórico, a pessoa nova ganha outro por
+dentro ("zeca-2") e entra com "zeca". As travas estão em `travaDaExclusao` (compartilhado/regras/equipe.js).
+O Gestor Logístico continua só leitura: `PODE_GRAVAR` (src/servidor.js) agora confere método e rota.
+
 ## Usuário de entrada (v148)
 
 `usuarios.login` é a chave interna e não muda nunca (o histórico aponta para ela). O que a pessoa digita é

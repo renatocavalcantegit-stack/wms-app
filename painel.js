@@ -12,6 +12,7 @@ import { buscarHoje, buscarSetores, buscarProdutividade, buscarIndicadores } fro
 import { atualizarRotas } from "./js/dados/rotas.js";
 import { rota as rotaPeloId } from "./compartilhado/regras/rotas.js";
 import { baixarExcel } from "./js/excel.js";
+import { abrirEquipe } from "./gestao-equipe.js"; // v149: ver a equipe e excluir
 import { ligarQuadros, mostrarQuadros, desenharQuadros } from "./painel-quadros.js";
 import { hms, duracao, fracao, porcento, periodoRapido, tabelasDaProdutividade, tabelasDosIndicadores, tabelasDeHoje } from "./compartilhado/regras/relatorios.js";
 
@@ -225,10 +226,11 @@ $("#tela").addEventListener("input", (e) => {
 
 $("#userName").textContent = sess?.nome || "";
 $("#userBtn").addEventListener("click", () => abrirModal(`<h2>${esc(sess.nome)}</h2><p>Perfil: ${esc(PERFIS[sess.perfil])}</p>
-  <p>Este perfil só vê: o painel de hoje e os relatórios. Nenhuma operação é feita daqui.</p>
-  <div class="m-act"><button class="btn ghost" id="plFechar">Fechar</button><button class="btn primary" id="plSair">Sair</button></div>`));
+  <p>Este perfil só vê: o painel de hoje e os relatórios. Na Equipe, pode excluir usuários.</p>
+  <div class="m-act gq-menu">${estado.servidor ? `<button class="btn ghost" id="plEquipe">Equipe</button>` : ""}<button class="btn ghost" id="plFechar">Fechar</button><button class="btn primary" id="plSair">Sair</button></div>`));
 $("#modal").addEventListener("click", async (e) => {
   if (e.target.id === "plFechar") fecharModal();
+  if (e.target.id === "plEquipe") abrirEquipe({ sess, abrirJanela: abrirModal, fecharJanela: fecharModal, toast });
   if (e.target.id === "plSair") { await sairNoServidor(sess); logout(); location.replace("./"); }
 });
 $("#mScrim").addEventListener("click", fecharModal);
