@@ -110,14 +110,18 @@ test("acréscimo conferido: o grupo vai junto, com a mesma ordem (v142), para a 
   await acertarAcrescimos(pool, "PV-10402");
   assert.deepEqual(await novasGravacoes(), [{ nunota: 310401, AD_DOTEO_SITUACAO: "CONFERIDO" }]);
 
-  const r = await coord("POST", "/api/faturamento/automatico");
-  assert.equal(r.corpo.liberados, 2); // o grupo 10401+10402 e o 10404
-  // Erika já tem 1: o grupo (2 pedidos) vai para a Raquel; o 10404 para o Rubens (a menor fila agora)
+  // v155: a distribuição inteligente no lugar do "Liberar automaticamente"
+  await pool.query("UPDATE pedidos SET embarque_definido = current_date, rota = 'centro' WHERE id = 'PV-10401'");
+  const ligar = (ligada, extra = {}) => coord("PUT", "/api/quadro/distribuicao", { setor: "exp", quadro: "fat", ligada, ...extra });
+  const r = await ligar(true, { rotas: ["centro"], faturistas: [14, 32, 81] });
+  assert.equal(r.corpo.distribuidos, 1); // o grupo; o 10404 o coordenador devolveu para a caixa: fica com ele
+  await ligar(false);
+  // Erika já tem 1: o grupo vai para a Raquel (a primeira sem fila)
   assert.deepEqual(await fila(32), [["PV-10401", 1], ["PV-10402", 1]]);
-  assert.deepEqual(await fila(81), [["PV-10404", 1]]);
   const g = await novasGravacoes();
   assert.deepEqual(g.filter((x) => x.AD_DOTEO_LIBFAT).map((x) => [x.nunota, x.AD_DOTEO_FATURISTA, x.AD_DOTEO_ORDEMFAT]).sort(),
-    [[310401, 32, 1], [310402, 32, 1], [310404, 81, 1]]);
+    [[310401, 32, 1], [310402, 32, 1]]);
+  assert.equal((await coord("POST", "/api/faturamento/automatico")).status, 404, "o botão antigo saiu");
 
   // mudar o acréscimo de faturista leva o original junto
   await coord("POST", "/api/faturamento/organizar", { pedidos: ["PV-10402"], faturista: 14, ordem: ["PV-10403", "PV-10402"] });

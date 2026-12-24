@@ -8,8 +8,10 @@
 // O pedido sai do quadro quando o integrador vê a nota de venda (romaneios.js › gravarNotas).
 // v138: o pedido AGUARDANDO (o cliente vem buscar) pula a caixa: ao terminar a conferência vai sozinho para a fila da
 // faturista escolhida (tabela faturamento_aguardando), no topo. Ver mandarAguardandoParaAFila.
+// v155: a DISTRIBUIÇÃO INTELIGENTE (no lugar do "Liberar automaticamente"): quem roda é o src/distribuidor.js, como na
+// Separação e na Conferência; o interruptor, as rotas e as faturistas marcadas ficam em consultas/distribuicao.js.
 import { emTransacao } from "../banco.js";
-import { gruposDoFaturamento, ordemDaFila, filaDepoisDeSoltar, distribuirAutomatico, posicaoDoAguardando } from "../../../compartilhado/regras/faturamento.js";
+import { gruposDoFaturamento, ordemDaFila, filaDepoisDeSoltar, planejarFaturamento, posicaoDoAguardando } from "../../../compartilhado/regras/faturamento.js";
 import { dataHoraParaOSankhya } from "../../../compartilhado/regras/integracao.js";
 import { pedirEscrita, avisarSituacao, avisarVolumes, voltaAoSankhyaLigada } from "./volta-sankhya.js";
 import { numerosDosAcrescimos } from "./conferencia.js";
@@ -32,7 +34,8 @@ async function pedidosDoQuadro(conexao, { travar = false } = {}) {
             to_char(p.embarque_definido, 'YYYY-MM-DD') AS "embarqueDefinido", -- v122
             (${CONFERIDO}) IS TRUE AS conferido, c.status AS conferencia, coalesce(c.volumes, 0) AS volumes, c.fim AS "conferidoEm",
             coalesce(u.nome, c.conferente) AS "conferenteNome",
-            p.fat_faturista AS faturista, p.fat_ordem AS ordem, p.fat_liberado_em AS "liberadoEm", l.nome AS "liberadoPor"
+            p.fat_faturista AS faturista, p.fat_ordem AS ordem, p.fat_liberado_em AS "liberadoEm", l.nome AS "liberadoPor",
+            p.fat_na_caixa_por AS "naCaixaPor" -- v155: o coordenador devolveu para a caixa
        FROM pedidos p LEFT JOIN conferencias c ON c.pedido = p.id
             LEFT JOIN usuarios u ON u.login = c.conferente LEFT JOIN usuarios l ON l.login = p.fat_liberado_por
       WHERE p.setor = 'exp' AND p.pedido_pai IS NULL AND p.cancelado IS NULL AND p.nota_nunota IS NULL AND NOT p.baixa_no_pedido
@@ -120,7 +123,8 @@ async function aplicar(c, pedidos, depois, usuario) {
     const r = (await c.query(
       `UPDATE pedidos SET fat_faturista = $2, fat_ordem = $3,
               fat_liberado_em = CASE WHEN $2::int IS NULL THEN NULL WHEN $4 THEN now() ELSE fat_liberado_em END,
-              fat_liberado_por = CASE WHEN $2::int IS NULL THEN NULL WHEN $4 THEN $5 ELSE fat_liberado_por END
+              fat_liberado_por = CASE WHEN $2::int IS NULL THEN NULL WHEN $4 THEN $5 ELSE fat_liberado_por END,
+              fat_na_caixa_por = CASE WHEN $2::int IS NULL THEN $5 END -- v155: devolvido à mão, a distribuição não pega de novo
         WHERE id = $1 RETURNING fat_liberado_em AS "liberadoEm"`,
       [id, novo.faturista, novo.ordem, mudouDeFaturista, usuario])).rows[0];
     if (!voltaAoSankhyaLigada() || !p.nunota) continue;
@@ -176,20 +180,32 @@ export async function organizarFaturamento(pool, { pedidos: ids, faturista = nul
   });
 }
 
-// "Liberar automaticamente": os grupos prontos da caixa vão para a faturista com a menor fila
-export async function liberarAutomatico(pool, usuario) {
+// v155: uma rodada da distribuição inteligente (consultas/distribuicao.js chama com as rotas e as faturistas que o
+// coordenador marcou, só com ela ligada). O aguardando vai para a faturista escolhida, no topo; sem escolhida, para a
+// menor fila entre as marcadas. Quem liberou fica vazio (foi o servidor). Devolve [{ unidade, para, topo? }].
+export async function distribuirNoFaturamento(pool, { rotas, faturistas, hoje }) {
+  const ativas = (await faturistasAtivas(pool)).map((f) => f.codigo);
+  const marcadas = ativas.filter((codigo) => faturistas.includes(codigo)); // quem saiu do grupo no Sankhya não recebe
+  if (!marcadas.length) return [];
+  const escolhida = (await destinoDoAguardando(pool)).faturista;
+  const planejar = (grupos, porFaturista) => planejarFaturamento(grupos, {
+    hoje, rotas, aguardandoPara: ativas.includes(escolhida) ? escolhida : null,
+    filas: marcadas.map((codigo) => ({ codigo, n: (porFaturista.get(codigo) || []).reduce((t, g) => t + g.pedidos.length, 0) })),
+  });
+  // olha primeiro sem travar: na maioria das rodadas (uma por minuto) não há nada para mandar
+  const antes = gruposDoFaturamento(await pedidosDoQuadro(pool));
+  if (!planejar(antes, filas(antes)).length) return [];
   return emTransacao(pool, async (c) => {
-    const ativas = await faturistasAtivas(c);
-    if (!ativas.length) throw erro("Nenhuma faturista no grupo Faturamento do Sankhya", 409);
     const pedidos = await pedidosDoQuadro(c, { travar: true });
-    const grupos = gruposDoFaturamento(pedidos);
-    const filasNovas = filas(grupos);
-    for (const f of ativas) if (!filasNovas.has(f.codigo)) filasNovas.set(f.codigo, []);
-    const carga = new Map(ativas.map((f) => [f.codigo, filasNovas.get(f.codigo).reduce((t, g) => t + g.pedidos.length, 0)]));
-    const destino = distribuirAutomatico(grupos.filter((g) => g.faturista == null), carga);
-    for (const g of grupos) if (destino.has(g.id)) filasNovas.get(destino.get(g.id)).push(g);
-    await aplicar(c, pedidos, situacaoNova(grupos, filasNovas), usuario);
-    return { liberados: destino.size };
+    const grupos = gruposDoFaturamento(pedidos), filasNovas = filas(grupos);
+    const plano = planejar(grupos, filasNovas);
+    for (const { unidade, para, topo } of plano) {
+      const fila = filasNovas.get(para) || [];
+      fila.splice(topo ? posicaoDoAguardando(fila) : fila.length, 0, grupos.find((g) => g.id === unidade));
+      filasNovas.set(para, fila);
+    }
+    await aplicar(c, pedidos, situacaoNova(grupos, filasNovas), null);
+    return plano;
   });
 }
 

@@ -874,8 +874,8 @@ o servidor (`src/distribuidor.js`), com o SQL em `src/consultas/distribuicao.js`
 
 - **Onde:** Separação e Conferência da Expedição, um interruptor por quadro (botão "Distribuição inteligente" no topo
   do quadro; só o coordenador da expedição; `PUT /api/quadro/distribuicao`). Fica ligada até alguém desligar, mesmo
-  com a tela fechada; o botão mostra quem ligou e quando. Montagem e Faturamento não têm (decisão do user: hoje só
-  há uma faturista).
+  com a tela fechada; o botão mostra quem ligou e quando. A Montagem não tem; o Faturamento passou a
+  ter na v155 (ver a seção Faturamento).
 - **O que vai sozinho:** aguardando (o cliente retira) e pedido com embarque HOJE chegado dentro do horário de corte
   da rota. Ficam na caixa: sem rota, rota sem configuração, fora do horário e embarque em outro dia. Lote: vai só se
   todos os pedidos dele podem ir. Ordem: aguardando, rota com o corte mais cedo, prioridade, chegada.
@@ -943,8 +943,14 @@ Aprovado em 15/12/2026 (entrega 2 da volta ao Sankhya). Regras puras em `compart
   quadro (os pedidos dela voltam a aparecer em Conferidos). "Ler de novo": `POST /api/faturamento/faturistas`.
 - **Quadro** (Gestão › Faturamento, só o coordenador de expedição): "Conferidos" (os pedidos da Expedição conferidos e
   sem nota, com os filtros por rota, Hoje, Aguardando e Fora do horário) e uma coluna por faturista. Arrastar para a
-  faturista libera; a ordem da fila é a prioridade; de volta para a caixa desfaz. Marcar vários e "Liberar para …";
-  "Liberar automaticamente" manda cada pronto para a menor fila (em pedidos).
+  faturista libera; a ordem da fila é a prioridade; de volta para a caixa desfaz. Marcar vários e "Liberar para …".
+- **Distribuição inteligente (v155, migração `048`):** no lugar do "Liberar automaticamente". O mesmo interruptor da
+  Separação e da Conferência (`PUT /api/quadro/distribuicao`, quadro `fat`), rodando no `src/distribuidor.js`. As
+  faturistas não entram no WMS, então o coordenador marca **quem recebe**, além das rotas. Vai para a menor fila (em
+  pedidos; empate: a primeira por nome) o grupo pronto que embarca **hoje ou está atrasado**, o mais antigo primeiro. Fica na
+  caixa: outra rota, outro dia, sem rota, acréscimo sem conferir e o que o coordenador devolveu (`pedidos.fat_na_caixa_por`).
+  O aguardando vai para a escolhida em "Aguardando vai para"; sem escolhida, para o topo da menor fila. Regra pura:
+  `planejarFaturamento`; testes: `testes/faturamento-distribuicao.test.js` e `e2e/faturamento-servidor.spec.js`.
 - **No Sankhya** (só com `SANKHYA_VOLTA=ligada`), pela fila de gravações:
   - liberado: `AD_DOTEO_LIBFAT = S`, `AD_DOTEO_FATURISTA` (CODUSU), `AD_DOTEO_ORDEMFAT` (1, 2, 3…),
     `AD_DOTEO_DHLIBFAT` e a situação `LIBFAT`;

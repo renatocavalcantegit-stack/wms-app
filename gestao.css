@@ -647,6 +647,8 @@ button.etag svg { width: 11px; height: 11px; fill: none; stroke: currentColor; s
 /* v141: a janela da distribuição inteligente (escolher as rotas) */
 .gx-dist-marcar { display: flex; gap: 8px; margin: 10px 0 8px; }
 .gx-dist-rotas { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; max-height: 46vh; overflow: auto; }
+.gx-dist-h { margin: 14px 0 6px; font-size: 13px; }
+.gx-dist-quem { display: flex; flex-wrap: wrap; gap: 6px; }
 .gx-dist-rota { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line, #E5E7EB); border-radius: 10px; cursor: pointer; }
 .gx-dist-rota:has(input:checked) { border-color: var(--ink, #111827); background: #F8FAFC; }
 .gx-dist-rota i { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }

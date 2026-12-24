@@ -9,7 +9,7 @@
 // POST /api/quadro/conferencia/pular             — { setor, pedidos }: Montagem, dispensa a conferência
 // POST /api/quadro/dividir                       — { setor, pedido, grupos: [[sequencia…]…] }: v114, divide a separação
 // POST /api/quadro/dividir/desfazer              — { setor, pedido }: v114, desfaz (o original ou qualquer parte)
-// PUT  /api/quadro/distribuicao                  — { setor: "exp", quadro: "sep" | "conf", ligada, rotas? }: v112, liga ou
+// PUT  /api/quadro/distribuicao                  — { setor: "exp", quadro: "sep" | "conf" | "fat", ligada, rotas?, faturistas? }: v112, liga ou
 //                                                  desliga a distribuição inteligente (e já distribui, se ligou)
 //                                                  v141: rotas = as que vão sozinhas (ligar pede ao menos uma)
 // Os dois GET da expedição trazem também "distribuicao": { ligada, rotas, por, porNome, em } daquele quadro.
@@ -20,6 +20,7 @@
 import { quadroDaSeparacao, moverNoQuadro, definirRota, criarLote, desfazerLote, ErroDoQuadro } from "../consultas/quadro.js";
 import { quadroDaConferencia, moverNaConferencia, pularConferencia } from "../consultas/quadro-conferencia.js";
 import { estadoDaDistribuicao, ligarDistribuicao } from "../consultas/distribuicao.js";
+import { faturistasAtivas } from "../consultas/faturamento.js";
 import { dividirPedido, desfazerDivisao } from "../consultas/divisao.js";
 
 const SETOR_DO_PERFIL = { coord: "exp", coordmont: "mont" };
@@ -124,7 +125,9 @@ export function rotasDoQuadro(app, { pool, exigirLogin, tempoReal, distribuidor 
         type: "object",
         required: ["setor", "quadro", "ligada"],
         properties: {
-          setor: { type: "string", enum: ["exp"] }, quadro: { type: "string", enum: ["sep", "conf"] }, ligada: { type: "boolean" },
+          setor: { type: "string", enum: ["exp"] }, quadro: { type: "string", enum: ["sep", "conf", "fat"] }, ligada: { type: "boolean" },
+          // v155: quem recebe no faturamento, pelo código no Sankhya (sem a lista, fica a guardada)
+          faturistas: { type: "array", maxItems: 50, items: { type: "integer", minimum: 1 } },
           // v141: as rotas que vão sozinhas (sem a lista, fica a guardada)
           rotas: { type: "array", maxItems: 200, items: { type: "string", minLength: 1, maxLength: 60 } },
         },
@@ -132,14 +135,21 @@ export function rotasDoQuadro(app, { pool, exigirLogin, tempoReal, distribuidor 
     },
   }, async (request, reply) => {
     const { quadro, ligada, rotas = null } = request.body;
+    const faturistas = quadro === "fat" ? request.body.faturistas ?? null : null;
     if (rotas) {
       const existem = new Set((await pool.query("SELECT id FROM rotas WHERE id = ANY($1)", [rotas])).rows.map((r) => r.id));
       const falta = rotas.find((r) => !existem.has(r));
       if (falta) return reply.code(400).send({ erro: `Rota não encontrada: ${falta}.` });
     }
-    const guardadas = rotas ?? (await estadoDaDistribuicao(pool))[quadro].rotas;
+    const guardado = (await estadoDaDistribuicao(pool))[quadro], guardadas = rotas ?? guardado.rotas;
     if (ligada && !guardadas.length) return reply.code(400).send({ erro: "Escolha ao menos uma rota para ligar a distribuição." });
-    const estado = await ligarDistribuicao(pool, quadro, ligada, request.usuario.login, rotas);
+    if (ligada && quadro === "fat") {
+      const ativas = new Set((await faturistasAtivas(pool)).map((f) => f.codigo));
+      const fora = (faturistas || []).find((codigo) => !ativas.has(codigo));
+      if (fora) return reply.code(400).send({ erro: `Faturista ${fora} não está no grupo Faturamento do Sankhya.` });
+      if (!(faturistas ?? guardado.faturistas).some((codigo) => ativas.has(codigo))) return reply.code(400).send({ erro: "Marque ao menos uma faturista para ligar a distribuição." });
+    }
+    const estado = await ligarDistribuicao(pool, quadro, ligada, request.usuario.login, rotas, faturistas);
     tempoReal.avisar("quadro", { distribuicao: true, quadro, ligada }); // as outras Gestões mostram o botão novo
     const feitos = ligada && distribuidor ? (await distribuidor.rodarAgora())[quadro] || [] : [];
     return { ok: true, distribuicao: estado[quadro], distribuidos: feitos.length };

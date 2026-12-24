@@ -102,6 +102,7 @@ test("corte com o pedido em conferência: o posto pede para tirar da caixa (F9) 
 test("o pedido aberto na aba Ocorrências se atualiza sozinho, sem perder o que o gestor digitou", async ({ browser }) => {
   const g = await aparelho(browser, "coordenador", { width: 1366, height: 768 });
   await expect(g).toHaveURL(/gestao\.html/);
+  await expect(g.locator('#board .gx-list[data-col="separador"]')).toBeVisible(); // a tela pronta para ouvir o clique
   await g.locator('.gx-tab[data-board="ocorr"]').click();
   await g.locator('[data-oc-busca] input[name="pedido"]').fill("PV-10422");
   await g.locator("[data-oc-busca] button").click();

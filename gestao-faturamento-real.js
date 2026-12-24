@@ -6,7 +6,9 @@
 // grupo 5-FATURAMENTO do Sankhya).
 //   - arrastar da caixa para uma faturista libera o pedido no Sankhya; a ordem da fila é a prioridade (ORDEMFAT);
 //     de volta para a caixa desfaz a liberação;
-//   - marcar vários (filtro por rota ajuda) e "Liberar para …"; "Liberar automaticamente" (a menor fila);
+//   - marcar vários (filtro por rota ajuda) e "Liberar para …";
+//   - v155: a distribuição inteligente, como na Separação e na Conferência (quem distribui é o servidor). O coordenador
+//     escolhe as rotas e quem recebe, porque as faturistas não entram no WMS;
 //   - o acréscimo anda junto do original: o card mostra "+1 acréscimo" e só pode ser liberado com os dois conferidos;
 //   - o pedido sai daqui quando o Sankhya tem a nota de venda (vai para o Embarque).
 // O WMS não sabe quando a faturista COMEÇA a faturar no Sankhya: não há "Faturando agora" (a demonstração tem).
@@ -15,10 +17,11 @@ import { esc as escapar } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { temServidor } from "./js/sessao.js";
 import {
-  buscarQuadroDoFaturamento, organizarFaturamento, liberarAutomatico, lerFaturistasDeNovo, ouvirQuadro, destinoDoAguardando,
+  buscarQuadroDoFaturamento, organizarFaturamento, ligarDistribuicao, lerFaturistasDeNovo, ouvirQuadro, destinoDoAguardando,
 } from "./js/dados/quadro.js";
 import { gruposDoFaturamento } from "./compartilhado/regras/faturamento.js";
 import { AGUARDANDO } from "./compartilhado/regras/aguardando.js";
+import { nomesDasRotas } from "./compartilhado/regras/distribuicao.js";
 import { rota as rotaPeloId, tag as tagDoEmbarque, iso } from "./compartilhado/regras/rotas.js";
 import { filtrarCaixa, embarqueDoPedido } from "./compartilhado/regras/filtros-da-caixa.js";
 
@@ -56,7 +59,8 @@ export async function ligarQuadroDoFaturamento({ sess, container, ativa, toast, 
 async function recarregar() {
   const r = await buscarQuadroDoFaturamento(ctx.sess);
   if (r.ok) {
-    estado.quadro = { agora: r.agora, faturistas: r.faturistas, pedidos: r.pedidos, faturadosHoje: r.faturadosHoje, aguardando: r.aguardando };
+    estado.quadro = { agora: r.agora, faturistas: r.faturistas, pedidos: r.pedidos, faturadosHoje: r.faturadosHoje, aguardando: r.aguardando,
+      distribuicao: r.distribuicao ?? null };
     estado.diferenca = Date.parse(r.agora) - Date.now();
     estado.erro = "";
     const naCaixa = new Set(colunas().caixa.map((g) => g.id));
@@ -130,7 +134,7 @@ function card(g, { col, pos = "" }) {
 function seletorDoAguardando() {
   const a = estado.quadro.aguardando || {}, fs = estado.quadro.faturistas;
   if (!fs.length && a.faturista == null) return "";
-  const opcoes = [`<option value="">ninguém (fica aqui)</option>`,
+  const opcoes = [`<option value="">${distribuicaoReal()?.ligada ? "a menor fila" : "ninguém (fica aqui)"}</option>`, // v155
     ...fs.map((f) => `<option value="${f.codigo}" ${f.codigo === a.faturista ? "selected" : ""}>${esc(primeiroNome(f.nome))} · no topo da fila</option>`)];
   if (a.faturista != null && !fs.some((f) => f.codigo === a.faturista)) opcoes.push(`<option value="${a.faturista}" selected>faturista ${a.faturista} (fora do grupo: fica aqui)</option>`);
   const quem = a.porNome ? `alterado por ${a.porNome}${a.em ? ` às ${hora(a.em)}` : ""}` : "";
@@ -158,6 +162,7 @@ function colunaDaCaixa(caixa) {
     <header class="col-head">
       <div class="ch-row"><h3>Conferidos</h3><span class="count">${caixa.length}</span></div>
       <p class="ch-sub">Aguardando liberação para faturamento</p>
+      ${distribuicaoReal()?.ligada ? `<p class="gx-intel-sub"><i></i>Distribuição ligada: ${esc(nomesDasRotas(distribuicaoReal().rotas))}, para ${esc(quemRecebe(distribuicaoReal()))}. Aqui ficam as outras rotas e o que precisa de você</p>` : ""}
       ${seletorDoAguardando()}
       <div class="gchips">${chips}</div>
       ${extra}
@@ -231,12 +236,24 @@ async function organizar(ids, faturista, ordem) {
   }
   recarregar();
 }
-async function automatico() {
-  const r = await liberarAutomatico(ctx.sess);
-  ctx.toast(r.ok ? (r.liberados ? `${r.liberados} pedido(s) liberado(s) para faturamento` : "Nada pronto para liberar na caixa") : r.erro);
-  recarregar();
+// ---------- distribuição inteligente (v155): quem distribui é o servidor; aqui só o interruptor ----------
+export const distribuicaoReal = () => estado.quadro?.distribuicao ?? null;
+// quem pode receber, para a janela: [{ codigo, nome }]
+export const faturistasDaDistribuicao = () => estado.quadro?.faturistas ?? [];
+// liga (com as rotas e as faturistas escolhidas), troca as listas ou desliga. Devolve true se gravou.
+export async function salvarDistribuicaoReal(ligada, rotas = null, faturistas = null) {
+  const r = await ligarDistribuicao(ctx.sess, "fat", ligada, undefined, rotas, faturistas);
+  if (!r.ok) { ctx.toast(r.erro); return false; }
+  const n = r.distribuicao.rotas.length;
+  ctx.toast(r.distribuicao.ligada
+    ? `Distribuição inteligente ligada para ${n} rota${n > 1 ? "s" : ""}, para ${quemRecebe(r.distribuicao)}${r.distribuidos ? ` · ${r.distribuidos} pedido(s) liberado(s)` : ""}`
+    : "Distribuição inteligente desligada · os conferidos ficam na caixa");
+  await recarregar();
+  ctx.aoMudar();
+  return true;
 }
-export const liberarAutomaticamente = () => ctx && automatico();
+// "Erika, Raquel" (só as que ainda estão no grupo do Sankhya)
+const quemRecebe = (d) => faturistasDaDistribuicao().filter((f) => d.faturistas.includes(f.codigo)).map((f) => primeiroNome(f.nome)).join(", ") || "ninguém";
 
 // ---------- gaveta do pedido (a mesma #drawer da demonstração) ----------
 let aberto = null;
@@ -272,7 +289,7 @@ function desenharGaveta() {
       <td class="r">${x.volumes || "—"}</td></tr>`).join("");
   const h = [];
   for (const x of g.pedidos) if (x.conferidoEm) h.push({ t: x.conferidoEm, txt: `${nP(x.id)}: conferência finalizada por ${x.conferenteNome || "—"}${x.volumes ? ` · ${x.volumes} vol.` : ""}` });
-  if (p.liberadoEm && fat) h.push({ t: p.liberadoEm, txt: `Liberado para faturamento → ${fat.nome}${p.liberadoPor ? ` por ${p.liberadoPor}` : ""}` });
+  if (p.liberadoEm && fat) h.push({ t: p.liberadoEm, txt: `Liberado para faturamento → ${fat.nome}${p.liberadoPor ? ` por ${p.liberadoPor}` : " (automático)"}` });
   gaveta().innerHTML = `
     <header class="dr-head">
       <div><p class="dr-k">${p.acrescimoDe ? `Acréscimo de ${esc(nP(p.acrescimoDe))}` : "Pedido"}</p><h2>${esc(nP(g.id))}</h2></div>
@@ -409,7 +426,7 @@ function ligarEventos() {
     sel.disabled = true;
     const r = await destinoDoAguardando(ctx.sess, faturista);
     const nome = estado.quadro.faturistas.find((f) => f.codigo === faturista)?.nome;
-    ctx.toast(!r.ok ? r.erro : faturista == null ? "Aguardando conferido fica em Conferidos, como os outros"
+    ctx.toast(!r.ok ? r.erro : faturista == null ? (distribuicaoReal()?.ligada ? "Aguardando conferido vai para o topo da menor fila" : "Aguardando conferido fica em Conferidos, como os outros")
       : `Aguardando conferido vai sozinho para o topo da fila de ${primeiroNome(nome)}`);
     recarregar();
   });

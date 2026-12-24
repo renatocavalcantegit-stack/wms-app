@@ -16,7 +16,8 @@ import { ligarQuadroDaConferencia, desenhar as desenharConferenciaReal, resumoDa
   distribuicaoReal as distribuicaoDaConferenciaReal, salvarDistribuicaoReal as salvarDistribuicaoDaConferenciaReal } from "./gestao-conferencia-real.js";
 import { nomesDasRotas } from "./compartilhado/regras/distribuicao.js";
 import { ligarAcompanhamento, desenhar as desenharAcompanhamentoReal, resumoDoAcompanhamento, textoDaBuscaDoAcompanhamento } from "./gestao-acompanhamento-real.js";
-import { ligarQuadroDoFaturamento, desenhar as desenharFaturamentoReal, resumoDoFaturamentoReal, textoDaBuscaDoFaturamento, liberarAutomaticamente } from "./gestao-faturamento-real.js";
+import { ligarQuadroDoFaturamento, desenhar as desenharFaturamentoReal, resumoDoFaturamentoReal, textoDaBuscaDoFaturamento,
+  distribuicaoReal as distribuicaoDoFaturamentoReal, salvarDistribuicaoReal as salvarDistribuicaoDoFaturamentoReal, faturistasDaDistribuicao } from "./gestao-faturamento-real.js";
 import { ligarQuadroDoEmbarque, desenhar as desenharEmbarqueReal, resumoDoEmbarqueReal, textoDaBuscaDoEmbarque } from "./gestao-embarque-real.js";
 import { abrirDispositivos } from "./gestao-dispositivos.js";
 import { abrirEquipe } from "./gestao-equipe.js";
@@ -30,6 +31,7 @@ import { cienciasDoPedido } from "./js/dados/observacao.js";
 import { AGUARDANDO, precisaDeRota } from "./compartilhado/regras/aguardando.js";
 import { numeroDoPedido as nP, textoSemPrefixo } from "./compartilhado/regras/numero-pedido.js";
 import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regras/distribuicao.js";
+import { vaiSozinhoNoFaturamento, ordemDaDistribuicaoNoFaturamento } from "./compartilhado/regras/faturamento.js";
 
 (() => {
   "use strict";
@@ -538,12 +540,22 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   const intelOn = (k) => !MONT && !!db.intel?.[k]; // distribuição inteligente ligada neste quadro?
   // v112: o mesmo botão, para os quadros do servidor (dist = { ligada, porNome, em } ou null na Montagem)
   // v141: ligada, o botão diz quantas rotas vão sozinhas; clicar abre a janela das rotas (ligar, trocar ou desligar)
-  const botaoDaDistribuicao = (dist) => {
+  // v155: fat = o quadro do Faturamento (quem recebe são as faturistas marcadas, e o atrasado também vai)
+  const botaoDaDistribuicao = (dist, fat = false) => {
     if (!dist) return "";
     const on = dist.ligada, n = (dist.rotas || []).length, quem = dist.porNome && dist.em ? ` · ${on ? "ligada" : "desligada"} por ${dist.porNome} às ${fmtTime(dist.em)}` : "";
-    const t = on ? `Ligada para ${nomesDasRotas(dist.rotas)}: os pedidos de hoje dentro do horário dessas rotas vão direto para quem está atuando e tem a menor fila, mesmo com esta tela fechada. Clique para trocar as rotas ou desligar.`
-      : "Clique para escolher as rotas e ligar. O aguardando já vai sozinho, no topo da fila de quem está atuando.";
+    const t = fat
+      ? on ? `Ligada para ${nomesDasRotas(dist.rotas)}: os conferidos de hoje e os atrasados dessas rotas vão direto para a faturista marcada que tem a menor fila, mesmo com esta tela fechada. Clique para trocar ou desligar.`
+        : "Clique para escolher as rotas e quem recebe, e ligar."
+      : on ? `Ligada para ${nomesDasRotas(dist.rotas)}: os pedidos de hoje dentro do horário dessas rotas vão direto para quem está atuando e tem a menor fila, mesmo com esta tela fechada. Clique para trocar as rotas ou desligar.`
+        : "Clique para escolher as rotas e ligar. O aguardando já vai sozinho, no topo da fila de quem está atuando.";
     return `<button class="btn ${on ? "primary" : "ghost"} gx-intel ${on ? "on" : ""}" data-act="intel" title="${esc(t + quem)}"><i></i>Distribuição inteligente${on ? ` · ${n} rota${n > 1 ? "s" : ""}` : ""}</button>`;
+  };
+  // a demonstração (sem servidor): interruptor simples (o coordenador liga quando vai sair da mesa)
+  const botaoDaDemonstracao = (k) => {
+    const on = intelOn(k), quais = k === "lib" ? "aguardando, os de hoje e os atrasados" : "aguardando e pedidos de hoje dentro do horário";
+    const t = on ? `Ligada: ${quais} vão direto para quem tem a menor fila. Clique para desligar.` : `Clique para ligar: ${quais} vão direto para quem tem a menor fila`;
+    return `<button class="btn ${on ? "primary" : "ghost"} gx-intel ${on ? "on" : ""}" data-act="intel" title="${t}"><i></i>Distribuição inteligente${on ? " · ligada" : ""}</button>`;
   };
   const isFlash = (id) => flashId === id || (Array.isArray(flashId) && flashId.includes(id));
   let dragId = null, dragGroup = null, pendingRender = false;
@@ -914,7 +926,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
       const q = resumoDoFaturamentoReal();
       k = kp(q.caixa, "aguardando liberação") + (q.aguardandoAcrescimo ? kp(q.aguardandoAcrescimo, "aguardando acréscimo", "red") : "")
         + kp(q.naFila, "liberados na fila") + kp(q.faturadosHoje, "faturados hoje", "green");
-      a = `<span class="hint">Arrastar para a faturista libera o pedido no Sankhya · a ordem da fila é a prioridade</span><button class="btn primary" data-act="autoDist">Liberar automaticamente</button>`;
+      a = `<span class="hint">Arrastar para a faturista libera o pedido no Sankhya · a ordem da fila é a prioridade</span>` + botaoDaDistribuicao(distribuicaoDoFaturamentoReal(), true);
     } else if (realEmb()) {
       const q = resumoDoEmbarqueReal();
       k = kp(q.semOperador, "sem operador", q.semOperador ? "red" : "") + kp(q.carregando, "carregando") + kp(q.aFechar, "aguardando fechar", q.aFechar ? "red" : "")
@@ -932,14 +944,12 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
       const B = db[board], hojeN = BOARDS[board].people.reduce((t, x) => t + db.stats[x.id], 0);
       k = kp(B.inbox.length, "na caixa de entrada") + (board === "sep" ? kp(B.inbox.filter((id) => semRota(E(id))).length, "sem rota", "red") : "")
         + kp(firstLive(board), board === "sep" ? "em separação" : "em conferência") + kp(queued(board), "na fila") + kp(hojeN, board === "sep" ? "separados hoje" : "conferidos hoje", "green");
-      // distribuição inteligente: interruptor (o coordenador liga quando vai sair da mesa)
-      const on = intelOn(board);
       a = (board === "sep" ? `<button class="btn ghost" data-act="sugerirLotes">Sugerir lotes</button><button class="btn ghost" data-act="novoPedido">+ Pedido de teste</button>` : "")
-        + `<button class="btn ${on ? "primary" : "ghost"} gx-intel ${on ? "on" : ""}" data-act="intel" title="${on ? "Ligada: aguardando e pedidos de hoje dentro do horário vão direto para quem tem a menor fila. Clique para desligar." : "Clique para ligar: aguardando e pedidos de hoje dentro do horário vão direto para quem tem a menor fila"}"><i></i>Distribuição inteligente${on ? " · ligada" : ""}</button>`;
+        + botaoDaDemonstracao(board);
     } else if (board === "lib") {
       const fat = Object.values(db.pedidos).filter((p) => p.lib.fim && sameDay(p.lib.fim)).length;
       k = kp(db.lib.inbox.length, "aguardando liberação") + kp(queued("lib"), "liberados na fila") + kp(firstLive("lib"), "faturando") + kp(db.mont.length, "aguardando romaneio") + kp(fat, "faturados hoje", "green");
-      a = `<span class="hint">Arrastar para a faturista libera o pedido no Sankhya · a ordem da fila é a prioridade</span><button class="btn primary" data-act="autoDist">Liberar automaticamente</button>`;
+      a = `<span class="hint">Arrastar para a faturista libera o pedido no Sankhya · a ordem da fila é a prioridade</span>` + botaoDaDemonstracao("lib");
     } else if (board === "emb") {
       const cs = Object.values(db.cargas), fechados = cs.filter((c) => c.status === "fechado" && sameDay(c.fechadoEm)).length;
       k = kp(db.emb.inbox.length, "sem operador", db.emb.inbox.length ? "red" : "") + kp(cs.filter((c) => c.status === "carregando").length, "carregando")
@@ -1524,7 +1534,8 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   });
   $("#actions").addEventListener("click", (e) => {
     const a = e.target.closest("[data-act]");
-    if (a && realFat() && a.dataset.act === "autoDist") return liberarAutomaticamente(); // v110: o Faturamento do servidor
+    // v155: no Faturamento, a janela também pergunta quem recebe
+    if (a && realFat() && a.dataset.act === "intel") return abrirDistribuicao("Faturamento", distribuicaoDoFaturamentoReal(), salvarDistribuicaoDoFaturamentoReal, faturistasDaDistribuicao());
     // v112: a distribuição inteligente da expedição com servidor (quem distribui é o servidor)
     if (a && realSep() && a.dataset.act === "intel") return abrirDistribuicao("Separação", distribuicaoReal(), salvarDistribuicaoReal);
     if (a && realConf() && a.dataset.act === "intel") return abrirDistribuicao("Conferência", distribuicaoDaConferenciaReal(), salvarDistribuicaoDaConferenciaReal);
@@ -1635,32 +1646,34 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     const cand = sortInbox(B.inbox, k).filter((id) => MONT || k !== "sep" || !semRota(E(id)));
     const skipped = B.inbox.length - cand.length;
     if (!cand.length) return toast(skipped ? "Defina a rota dos pedidos antes de distribuir" : "Caixa de entrada vazia");
-    const loadOf = (pid) => B.cols[pid].reduce((t, id) => t + (k === "emb" ? cargaVol(C(id)) - cargaLidos(C(id)) : k === "lib" ? 1 : units(E(id)) - doneU(E(id), k)), 0);
+    const loadOf = (pid) => B.cols[pid].reduce((t, id) => t + (k === "emb" ? cargaVol(C(id)) - cargaLidos(C(id)) : units(E(id)) - doneU(E(id), k)), 0);
     // só para quem está atuando neste setor agora
     const ids = Object.keys(B.cols).filter((pid) => !temSetor(k) || aqui(pid));
     if (!ids.length) return toast(`Ninguém da ${BOARDS[k].nome.toLowerCase()} está atuando na ${SETORES[SETOR]} agora`);
     cand.forEach((id) => moveCore(k, id, ids.slice().sort((a, b) => loadOf(a) - loadOf(b))[0], null));
     save(); render();
-    const what = { sep: "distribuído(s) por carga de trabalho", conf: "distribuído(s) por carga de trabalho", lib: "liberado(s) no Sankhya", emb: "designado(s) aos operadores" }[k];
+    const what = { sep: "distribuído(s) por carga de trabalho", conf: "distribuído(s) por carga de trabalho", emb: "designado(s) aos operadores" }[k];
     toast(`${cand.length} ${k === "emb" ? "romaneio(s)" : "pedido(s)"} ${what}${skipped ? ` · ${skipped} sem rota ficaram na caixa` : ""}`);
   }
 
   // ---------- distribuição inteligente (compartilhado/regras/distribuicao.js) ----------
-  // Ligada pelo coordenador (separação e conferência da expedição). O que pode seguir sozinho vai para quem está
-  // atuando no setor e tem a menor fila; o resto fica na caixa. Devolve os ids distribuídos.
+  // Ligada pelo coordenador (separação, conferência e, desde a v155, faturamento da expedição). O que pode seguir sozinho
+  // vai para quem está atuando no setor e tem a menor fila; o resto fica na caixa. Devolve os ids distribuídos.
+  // No faturamento (lib): todas as faturistas recebem, a fila conta pedidos e o atrasado também vai.
   function distribuirInteligente(k) {
     if (!intelOn(k)) return [];
     const B = db[k], td = hoje();
-    const quem = Object.keys(B.cols).filter(aqui);
+    const fat = k === "lib", pode = fat ? vaiSozinhoNoFaturamento : vaiSozinho, ordem = fat ? ordemDaDistribuicaoNoFaturamento : ordemDaDistribuicao;
+    const quem = Object.keys(B.cols).filter((pid) => fat || aqui(pid));
     if (!quem.length) return [];
     const dados = (id) => {
       const e = E(id);
       return { id, aguardando: !!e.aguardando, rota: e.rota, embarque: e.embarque, prio: e.prio, chegada: e.chegada,
         foraDoHorario: e.lt ? e.membros.some(foraPend) : foraPend(e) };
     };
-    const pendente = (pid) => B.cols[pid].reduce((t, id) => t + units(E(id)) - doneU(E(id), k), 0);
+    const pendente = (pid) => (fat ? B.cols[pid].length : B.cols[pid].reduce((t, id) => t + units(E(id)) - doneU(E(id), k), 0));
     const foram = [];
-    B.inbox.map(dados).filter((x) => vaiSozinho(x, td)).sort(ordemDaDistribuicao).forEach((x) => {
+    B.inbox.map(dados).filter((x) => pode(x, td)).sort(ordem).forEach((x) => {
       const pid = menorFila(quem.map((id) => ({ id, pendente: pendente(id) })));
       if (moveCore(k, x.id, pid, null)) return;
       logE(E(x.id), `Distribuição inteligente: ${nameOf(pid)} tinha a menor fila`);
@@ -1713,29 +1726,36 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
   }
 
   // v141: a janela da distribuição inteligente (só com o servidor): o coordenador escolhe as rotas que vão sozinhas.
-  // A lista fica guardada: da próxima vez, abre com a última escolha. salvar(ligada, rotas) → true se gravou.
-  function abrirDistribuicao(titulo, dist, salvar) {
+  // A lista fica guardada: da próxima vez, abre com a última escolha. salvar(ligada, rotas, quem) → true se gravou.
+  // v155: faturistas = [{ codigo, nome }], só no Faturamento: a janela pergunta também quem recebe.
+  function abrirDistribuicao(titulo, dist, salvar, faturistas = null) {
     if (!dist) return;
     const marcadas = new Set(dist.rotas || []);
     openModal(`<h2>Distribuição inteligente · ${titulo}</h2>
-      <p>Escolha as rotas que vão sozinhas para quem está atuando e tem a menor fila: só o que embarca hoje, dentro do horário de corte. As outras rotas ficam na caixa de entrada para você decidir.</p>
+      <p>${faturistas
+        ? "Escolha quem recebe e as rotas que vão sozinhas para quem tem a menor fila: os conferidos que embarcam hoje e os atrasados. As outras rotas ficam em Conferidos para você decidir."
+        : "Escolha as rotas que vão sozinhas para quem está atuando e tem a menor fila: só o que embarca hoje, dentro do horário de corte. As outras rotas ficam na caixa de entrada para você decidir."}</p>
+      ${faturistas ? `<h3 class="gx-dist-h">Quem recebe</h3><div class="gx-dist-quem">${faturistas.map((f) => `<label class="gx-dist-rota"><input type="checkbox" value="${f.codigo}" ${dist.faturistas.includes(f.codigo) ? "checked" : ""}><span>${esc(f.nome)}</span></label>`).join("")
+        || '<p class="gx-dist-vazio">Nenhuma faturista no grupo Faturamento do Sankhya.</p>'}</div><h3 class="gx-dist-h">Rotas</h3>` : ""}
       <div class="gx-dist-marcar"><button type="button" class="btn ghost" data-distm="todas">Marcar todas</button><button type="button" class="btn ghost" data-distm="nenhuma">Nenhuma</button></div>
       <div class="gx-dist-rotas">${R.ROTAS.map((r) => `<label class="gx-dist-rota"><input type="checkbox" value="${esc(r.id)}" ${marcadas.has(r.id) ? "checked" : ""}>
         <i style="background:${esc(r.cor)}"></i><span>${esc(r.nome)}</span><small class="${r.corte ? "" : "gx-dist-falta"}">${r.corte ? `corte ${esc(r.corte)}` : "sem horário de corte: fica na caixa"}</small></label>`).join("")
         || '<p class="gx-dist-vazio">Nenhuma rota ativa. Configure as rotas no botão Rotas.</p>'}</div>
-      <p class="gx-dist-nota">O <b>aguardando</b> não depende desta lista: vai sempre sozinho para o topo da fila de quem está atuando, mesmo com a distribuição desligada.</p>
+      <p class="gx-dist-nota">O <b>aguardando</b> não depende desta lista${faturistas ? ": vai para o topo da fila da faturista escolhida em \"Aguardando vai para\". Sem ninguém escolhido, vai para a menor fila." : ": vai sempre sozinho para o topo da fila de quem está atuando, mesmo com a distribuição desligada."}</p>
       <div class="m-act">${dist.ligada ? '<button class="btn ghost" id="mDistOff">Desligar</button>' : '<button class="btn ghost" data-close>Cancelar</button>'}<button class="btn primary" id="mDistOk">${dist.ligada ? "Salvar rotas" : "Ligar"}</button></div>`);
     $("#modal").classList.add("wide");
-    const caixas = () => [...document.querySelectorAll(".gx-dist-rota input")];
+    const caixas = () => [...document.querySelectorAll(".gx-dist-rotas input")], quem = () => [...document.querySelectorAll(".gx-dist-quem input")];
     document.querySelectorAll("[data-distm]").forEach((b) => (b.onclick = () => caixas().forEach((c) => (c.checked = b.dataset.distm === "todas"))));
-    const gravar = async (ligada, rotas, botao) => {
+    const gravar = async (ligada, rotas, botao, recebem = null) => {
       botao.disabled = true;
-      if (await salvar(ligada, rotas)) closeModal(); else botao.disabled = false;
+      if (await salvar(ligada, rotas, recebem)) closeModal(); else botao.disabled = false;
     };
     $("#mDistOk").onclick = (e) => {
       const rotas = caixas().filter((c) => c.checked).map((c) => c.value);
-      if (!rotas.length) return toast("Marque ao menos uma rota (ou feche: o aguardando já vai sozinho)");
-      gravar(true, rotas, e.currentTarget);
+      const recebem = faturistas ? quem().filter((c) => c.checked).map((c) => Number(c.value)) : null;
+      if (recebem && !recebem.length) return toast("Marque ao menos uma faturista para receber");
+      if (!rotas.length) return toast(faturistas ? "Marque ao menos uma rota" : "Marque ao menos uma rota (ou feche: o aguardando já vai sozinho)");
+      gravar(true, rotas, e.currentTarget, recebem);
     };
     if ($("#mDistOff")) $("#mDistOff").onclick = (e) => gravar(false, null, e.currentTarget);
   }
@@ -2171,7 +2191,7 @@ import { vaiSozinho, ordemDaDistribuicao, menorFila } from "./compartilhado/regr
     db.tick = (db.tick || 0) + 1;
 
     // distribuição inteligente (ligada pelo coordenador): o que chegou na caixa e pode seguir sozinho
-    ["sep", "conf"].forEach((k) => {
+    ["sep", "conf", "lib"].forEach((k) => {
       const ids = distribuirInteligente(k);
       if (!ids.length) return;
       changed = true; flashId = ids;

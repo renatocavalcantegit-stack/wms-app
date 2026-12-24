@@ -32,6 +32,20 @@ test("aguardando: entra como prioridade, sem rota; a distribuição inteligente 
   await expect(page.locator('[data-act="intel"]')).not.toContainText("ligada");
 });
 
+test("faturamento (v155): a distribuição inteligente no lugar do Liberar automaticamente", async ({ page }) => {
+  await page.locator('.gx-tab[data-board="lib"]').click();
+  await expect(page.locator("#boardTitle")).toHaveText("Liberação para faturamento");
+  await expect(page.locator('[data-act="autoDist"]')).toHaveCount(0);
+  const antes = await caixa(page).locator(".card").count();
+  expect(antes).toBeGreaterThan(0);
+  await page.locator('[data-act="intel"]').click();
+  await expect(page.locator('[data-act="intel"]')).toContainText("ligada");
+  await expect(page.locator("#toast")).toContainText("Distribuição inteligente ligada");
+  // o que embarca hoje saiu da caixa; o que ficou é de outro dia
+  expect(await caixa(page).locator(".card").count()).toBeLessThan(antes);
+  await expect(caixa(page).locator(".card .etag.hoje")).toHaveCount(0);
+});
+
 test("aguardando: depois do faturamento fica aguardando retirada no Acompanhamento (v104: botão Retirado na linha)", async ({ page }) => {
   await page.locator('.gx-tab[data-board="rota"]').click();
   await page.locator('[data-rota="aguardando"]').click();

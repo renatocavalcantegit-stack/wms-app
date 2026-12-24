@@ -3,14 +3,14 @@
 //   GET  /api/faturamento/quadro       — faturistas (grupo 5-FATURAMENTO do Sankhya) e os pedidos conferidos sem nota
 //   POST /api/faturamento/organizar    — { pedidos, faturista, ordem }: libera para a faturista na ordem da coluna
 //                                        (faturista null = volta para a caixa: desfaz a liberação)
-//   POST /api/faturamento/automatico   — os prontos da caixa vão para a faturista com a menor fila
 //   POST /api/faturamento/faturistas   — lê de novo as faturistas no Sankhya (sem esperar os 10 minutos)
 //   POST /api/faturamento/aguardando   — { faturista }: para quem vai sozinho o aguardando conferido (v138; null = caixa)
 //
 // O que vai ao Sankhya (só com SANKHYA_VOLTA=ligada): ver src/consultas/faturamento.js.
 import {
-  quadroDoFaturamento, organizarFaturamento, liberarAutomatico, definirDestinoDoAguardando, ErroDoFaturamento,
+  quadroDoFaturamento, organizarFaturamento, definirDestinoDoAguardando, ErroDoFaturamento,
 } from "../consultas/faturamento.js";
+import { estadoDaDistribuicao } from "../consultas/distribuicao.js";
 import { atualizarFaturistas } from "../integracao/importar.js";
 
 const codigo = { type: "string", minLength: 1, maxLength: 40 };
@@ -33,7 +33,8 @@ export function rotasDoFaturamento(app, { pool, exigirLogin, tempoReal, integrad
     }
   }
 
-  app.get("/api/faturamento/quadro", coord, async () => quadroDoFaturamento(pool));
+  // v155: distribuicao = o interruptor, as rotas e as faturistas marcadas (liga e desliga em PUT /api/quadro/distribuicao)
+  app.get("/api/faturamento/quadro", coord, async () => ({ ...(await quadroDoFaturamento(pool)), distribuicao: (await estadoDaDistribuicao(pool)).fat }));
 
   app.post("/api/faturamento/organizar", {
     ...coord,
@@ -53,8 +54,6 @@ export function rotasDoFaturamento(app, { pool, exigirLogin, tempoReal, integrad
     ...coord,
     schema: { body: { type: "object", required: ["faturista"], properties: { faturista: { type: ["integer", "null"], minimum: 1 } } } },
   }, (request, reply) => executar(reply, () => definirDestinoDoAguardando(pool, request.body.faturista, request.usuario.login)));
-
-  app.post("/api/faturamento/automatico", coord, (request, reply) => executar(reply, () => liberarAutomatico(pool, request.usuario.login)));
 
   app.post("/api/faturamento/faturistas", coord, async (request, reply) => {
     const fonte = integrador?.fonte;

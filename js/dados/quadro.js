@@ -46,11 +46,12 @@ export const moverNaConferencia = (sessao, setor, pedido, para, ordem, buscar) =
 export const pularConferencia = (sessao, setor, pedidos, buscar) =>
   chamar(sessao, "api/quadro/conferencia/pular", { corpo: { setor, pedidos } }, buscar);
 
-// ---------- distribuição inteligente (v112): só a expedição; quadro = "sep" ou "conf" ----------
+// ---------- distribuição inteligente (v112): só a expedição; quadro = "sep", "conf" ou "fat" (v155) ----------
 // Devolve { ok, distribuicao: { ligada, rotas, por, porNome, em }, distribuidos: quantos já foram para as filas }.
 // v141: rotas = as que vão sozinhas (sem a lista, fica a guardada; ligar pede ao menos uma)
-export const ligarDistribuicao = (sessao, quadro, ligada, buscar, rotas = null) =>
-  chamar(sessao, "api/quadro/distribuicao", { metodo: "PUT", corpo: { setor: "exp", quadro, ligada, ...(rotas ? { rotas } : {}) } }, buscar);
+// v155: faturistas = quem recebe no faturamento, pelo código no Sankhya (só no "fat", com a mesma regra)
+export const ligarDistribuicao = (sessao, quadro, ligada, buscar, rotas = null, faturistas = null) =>
+  chamar(sessao, "api/quadro/distribuicao", { metodo: "PUT", corpo: { setor: "exp", quadro, ligada, ...(rotas ? { rotas } : {}), ...(faturistas ? { faturistas } : {}) } }, buscar);
 
 // ---------- Faturamento (v110) ----------
 // v122: o Acompanhamento (a etapa de cada pedido da Expedição) e a data de embarque que o coordenador define
@@ -63,7 +64,6 @@ export const buscarQuadroDoFaturamento = (sessao, buscar) => chamar(sessao, "api
 // ordem = a coluna de destino depois de soltar
 export const organizarFaturamento = (sessao, pedidos, faturista, ordem, buscar) =>
   chamar(sessao, "api/faturamento/organizar", { corpo: { pedidos, faturista, ordem } }, buscar);
-export const liberarAutomatico = (sessao, buscar) => chamar(sessao, "api/faturamento/automatico", { metodo: "POST" }, buscar);
 export const lerFaturistasDeNovo = (sessao, buscar) => chamar(sessao, "api/faturamento/faturistas", { metodo: "POST" }, buscar);
 // v138: para quem vai sozinho o aguardando conferido (faturista = código no Sankhya; null = fica na caixa)
 export const destinoDoAguardando = (sessao, faturista, buscar) =>

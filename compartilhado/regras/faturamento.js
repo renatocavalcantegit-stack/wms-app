@@ -5,6 +5,9 @@
 // todos estiverem conferidos, e vão juntos para a mesma faturista, com a mesma ordem (v142).
 // Acréscimo cujo original já foi faturado fica sozinho.
 import { agruparComAcrescimos, pedidosDoGrupo } from "./acrescimo.js";
+import { ehAguardando } from "./aguardando.js";
+import { ordemDaDistribuicao, menorFila } from "./distribuicao.js";
+import { embarqueDoPedido } from "./filtros-da-caixa.js";
 
 // pedidos: [{ id, acrescimoDe, conferido, faturista, ordem, ... }] (os ainda não faturados nem cancelados)
 // Devolve [{ id, pedidos, pronto, faltam, faturista, ordem }]:
@@ -45,20 +48,51 @@ export function filaDepoisDeSoltar(pedidos, gruposDaFila, grupoDoPedido) {
   return ordem;
 }
 
-// "Liberar automaticamente": cada grupo pronto da caixa (na ordem da caixa) vai para a faturista com a menor fila
-// (em pedidos); empate: a primeira da lista. filas: Map(codigo → quantos pedidos já tem). Devolve Map(grupo → codigo).
-export function distribuirAutomatico(grupos, filas) {
-  const carga = new Map(filas);
-  const destino = new Map();
-  if (!carga.size) return destino;
-  for (const g of grupos) {
-    if (!g.pronto) continue;
-    let melhor = null;
-    for (const [codigo, n] of carga) if (melhor === null || n < carga.get(melhor)) melhor = codigo;
-    destino.set(g.id, melhor);
-    carga.set(melhor, carga.get(melhor) + g.pedidos.length);
+// ---------- v155: distribuição inteligente no faturamento (pedido do user em 24/12/2026) ----------
+// Como na Separação e na Conferência (distribuicao.js), com duas diferenças:
+//   - as faturistas não entram no WMS: quem recebe são as que o coordenador MARCOU (não há "quem está atuando");
+//   - vai o que embarca hoje E o atrasado: já está conferido, só falta a nota.
+// Fica na caixa: sem rota · rota não escolhida · embarque em outro dia · acréscimo ainda sem conferir · o que o
+// coordenador devolveu para a caixa (naCaixaPor).
+// p: { aguardando, rota, embarque: "AAAA-MM-DD" ou null } · hoje: "AAAA-MM-DD" · rotas: as escolhidas (null = todas)
+export function vaiSozinhoNoFaturamento(p, hoje, rotas = null) {
+  if (ehAguardando(p)) return true;
+  if (!p.rota || !p.embarque || (rotas && !rotas.includes(p.rota))) return false;
+  return p.embarque <= hoje;
+}
+
+// a ordem em que os pedidos são entregues (use em .sort): aguardando, o embarque mais antigo (o atrasado antes do
+// de hoje) e, no mesmo dia, a ordem de sempre (corte mais cedo, prioridade, chegada)
+export function ordemDaDistribuicaoNoFaturamento(a, b) {
+  if (!ehAguardando(a) && !ehAguardando(b) && a.embarque !== b.embarque) return a.embarque < b.embarque ? -1 : 1;
+  return ordemDaDistribuicao(a, b);
+}
+
+// Decide (sem gravar) para quem vai cada grupo pronto da caixa: a faturista marcada com a menor fila, em pedidos
+// (empate: a primeira da lista).
+// grupos: de gruposDoFaturamento · filas: [{ codigo, n }] das marcadas (n = pedidos que já tem)
+// aguardandoPara: a faturista escolhida em "Aguardando vai para" (null = a menor fila entre as marcadas)
+// Devolve [{ unidade: id do grupo, para: codigo, topo? }] na ordem (topo: aguardando, entra no topo da fila).
+export function planejarFaturamento(grupos, { hoje, rotas = null, filas, aguardandoPara = null }) {
+  const carga = filas.map((x) => ({ id: x.codigo, pendente: x.n }));
+  const prontos = grupos
+    .filter((g) => g.pronto && g.faturista == null && !g.pedidos.some((p) => p.naCaixaPor))
+    .map((g) => {
+      const p = g.pedidos[0]; // o acréscimo segue o original
+      return { id: g.id, n: g.pedidos.length, aguardando: p.aguardando, rota: p.rota, embarque: embarqueDoPedido(p)?.data ?? null,
+        prio: p.prioridade === "alta" ? "alta" : "normal", chegada: new Date(p.chegada).getTime() };
+    })
+    .filter((x) => vaiSozinhoNoFaturamento(x, hoje, rotas))
+    .sort(ordemDaDistribuicaoNoFaturamento);
+  const plano = [];
+  for (const x of prontos) {
+    const topo = ehAguardando(x), para = (topo && aguardandoPara) || menorFila(carga);
+    if (para == null) continue;
+    plano.push(topo ? { unidade: x.id, para, topo } : { unidade: x.id, para });
+    const c = carga.find((y) => y.id === para);
+    if (c) c.pendente += x.n; // a escolhida para o aguardando pode não estar entre as marcadas
   }
-  return destino;
+  return plano;
 }
 
 // v138: o pedido AGUARDANDO (o cliente está esperando) pula a caixa: ao terminar a conferência vai sozinho para a

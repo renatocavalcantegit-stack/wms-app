@@ -162,11 +162,13 @@ test("o coordenador distribui no quadro e cada coletor mostra só a fila do seu 
   await g.locator('#board .card[data-id="PV-10428"]').click();
   await expect(gav.locator(".dr-head h2")).toHaveText("10428");
   await expect(gav.locator(".dr-head .stage")).toHaveText(/Aguardando início da separação · \d+º na fila/);
+  await gav.locator("#gqMover").focus(); // com o foco na lista, a gaveta não se redesenha no meio
   await gav.locator("#gqMover").selectOption("inbox");
   await gav.locator("#gqMoverOk").click();
   await expect.poll(async () => (await designado("PV-10428")).designado_para).toBeNull();
   await expect(gav.locator(".dr-head .stage")).toHaveText(/Aguardando designar separador/);
   // e da caixa para a Bruna, no fim da fila (a rota já foi definida)
+  await gav.locator("#gqMover").focus(); // com o foco na lista, a gaveta não se redesenha no meio
   await gav.locator("#gqMover").selectOption("separador2");
   await gav.locator("#gqMoverOk").click();
   await expect.poll(async () => (await designado("PV-10428")).designado_para).toBe("separador2");

@@ -252,6 +252,7 @@ async function separarNoServidor(login, id) {
 }
 
 test("pedido dividido: confere a parte que chegou, não finaliza até a outra parte terminar", async ({ browser }) => {
+  test.slow(); // confere o pedido inteiro, peça por peça: ~70 s, perto demais do limite de 90 s
   // a 2/2 termina antes da 1/2
   await separarNoServidor("separador2", "PV-10426/2");
   await pool.query("UPDATE conferencias SET designado_para = 'conferente', ordem_fila = 0 WHERE pedido = 'PV-10426'");

@@ -11,12 +11,14 @@
 //   - a menor fila conta PEDIDOS (o lote conta cada pedido dele);
 //   - "atuando" = sessão aberta no setor e na operação, com contato do aparelho nos últimos 15 minutos
 //     (ninguém atuando: o pedido espera na caixa);
-//   - Montagem e Faturamento não têm.
+//   - a Montagem não tem (o Faturamento passou a ter na v155).
 // v141 (decisões do user em 22/12/2026):
 //   - ao ligar, o coordenador escolhe AS ROTAS que vão sozinhas; as outras ficam na caixa (cada quadro tem a sua lista);
 //   - o AGUARDANDO vai sempre, mesmo desligada, e entra NO TOPO da fila (atrás só do que está em andamento e dos
 //     aguardando que já estão lá), como no faturamento (v138);
 //   - empate na menor fila: vai para quem não está com pedido em andamento.
+// v155 (pedido do user em 24/12/2026): o FATURAMENTO também tem (fat). As faturistas não entram no WMS: recebe quem o
+// coordenador marcou na janela, e vai também o atrasado. Ver distribuirNoFaturamento (faturamento.js).
 // O pedido que o COORDENADOR pôs de volta na caixa (designado_por preenchido) fica com ele: a distribuição não pega
 // de novo (senão o servidor e o coordenador ficariam brigando pelo pedido).
 import { vaiSozinho, ordemDaDistribuicao, menorFila } from "../../../compartilhado/regras/distribuicao.js";
@@ -26,30 +28,33 @@ import { usarRotas, usarDiasSemOperacao, iso } from "../../../compartilhado/regr
 import { listarRotas, listarDiasSemOperacao } from "./rotas.js";
 import { moverNoQuadro, ErroDoQuadro } from "./quadro.js";
 import { moverNaConferencia } from "./quadro-conferencia.js";
+import { distribuirNoFaturamento } from "./faturamento.js";
 
-export const QUADROS = ["sep", "conf"];
+export const QUADROS = ["sep", "conf", "fat"];
 export const CONTATO_MINUTOS = 15; // sem contato do aparelho há mais que isso: não conta como atuando
 const SETOR = "exp";
 
-// { sep: { ligada, rotas, por, porNome, em }, conf: {...} } · rotas: as escolhidas pelo coordenador (v141)
+// { sep: { ligada, rotas, faturistas, por, porNome, em }, conf: {...}, fat: {...} } · rotas: as escolhidas pelo
+// coordenador (v141) · faturistas: os códigos de quem recebe (v155, só no fat)
 export async function estadoDaDistribuicao(conexao) {
   const { rows } = await conexao.query(
-    `SELECT d.quadro, d.ligada, d.rotas, d.alterada_por, d.alterada_em, u.nome
+    `SELECT d.quadro, d.ligada, d.rotas, d.faturistas, d.alterada_por, d.alterada_em, u.nome
        FROM distribuicao_inteligente d LEFT JOIN usuarios u ON u.login = d.alterada_por`);
   const estado = {};
   for (const q of QUADROS) {
     const r = rows.find((x) => x.quadro === q);
-    estado[q] = { ligada: !!r?.ligada, rotas: r?.rotas ?? [], por: r?.alterada_por ?? null, porNome: r?.nome ?? r?.alterada_por ?? null, em: r?.alterada_em ?? null };
+    estado[q] = { ligada: !!r?.ligada, rotas: r?.rotas ?? [], faturistas: r?.faturistas ?? [], por: r?.alterada_por ?? null, porNome: r?.nome ?? r?.alterada_por ?? null, em: r?.alterada_em ?? null };
   }
   return estado;
 }
 
-// rotas: a lista escolhida (v141); sem ela, fica a que estava guardada
-export async function ligarDistribuicao(conexao, quadro, ligada, usuario, rotas = null) {
+// rotas e faturistas: as listas escolhidas (v141, v155); sem elas, ficam as que estavam guardadas
+export async function ligarDistribuicao(conexao, quadro, ligada, usuario, rotas = null, faturistas = null) {
   await conexao.query(
-    `UPDATE distribuicao_inteligente SET ligada = $2, alterada_por = $3, alterada_em = now(), rotas = coalesce($4, rotas)
+    `UPDATE distribuicao_inteligente SET ligada = $2, alterada_por = $3, alterada_em = now(), rotas = coalesce($4, rotas),
+            faturistas = coalesce($5, faturistas)
       WHERE quadro = $1`,
-    [quadro, !!ligada, usuario, rotas ? [...new Set(rotas)] : null]);
+    [quadro, !!ligada, usuario, rotas ? [...new Set(rotas)] : null, faturistas ? [...new Set(faturistas)] : null]);
   return estadoDaDistribuicao(conexao);
 }
 
@@ -131,16 +136,25 @@ export function planejarDistribuicao(unidades, pessoas, agora, { ligada = true, 
   return plano;
 }
 
+async function carregarRotas(pool) {
+  usarRotas(await listarRotas(pool)); // horário de corte e dias de saída da tela Rotas
+  usarDiasSemOperacao(await listarDiasSemOperacao(pool)); // v115: feriados e recessos do Sankhya
+}
+
 // Roda a distribuição de um quadro. Devolve [{ unidade, para, topo? }] do que foi para alguma fila.
 // Desligada, só o aguardando anda (v141). O que o coordenador mexeu no meio do caminho (já saiu da caixa) fica de fora sem erro.
 export async function distribuir(pool, quadro, agora = Date.now()) {
-  const { ligada, rotas } = (await estadoDaDistribuicao(pool))[quadro];
+  const { ligada, rotas, faturistas } = (await estadoDaDistribuicao(pool))[quadro];
+  if (quadro === "fat") {
+    if (!ligada) return []; // desligada, o aguardando segue a escolha "Aguardando vai para" ao terminar a conferência
+    await carregarRotas(pool);
+    return distribuirNoFaturamento(pool, { rotas, faturistas, hoje: iso(new Date(agora)) });
+  }
   const pessoas = await quemEstaAtuando(pool, quadro);
   if (!pessoas.length) return [];
   const unidades = await caixaDeEntrada(pool, quadro);
   if (!unidades.length) return [];
-  usarRotas(await listarRotas(pool)); // horário de corte e dias de saída da tela Rotas
-  usarDiasSemOperacao(await listarDiasSemOperacao(pool)); // v115: feriados e recessos do Sankhya
+  await carregarRotas(pool);
   const feitos = [];
   for (const item of planejarDistribuicao(unidades, pessoas, agora, { ligada, rotas })) {
     const { unidade, para, topo = false } = item;
