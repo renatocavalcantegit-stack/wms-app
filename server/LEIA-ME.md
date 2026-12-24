@@ -1060,6 +1060,18 @@ produção por um interruptor.
   Pelo Grupo de Empresas") e a 257066 ficou criada sem confirmar. Testes: `testes/lancador-transferencias.test.js`
   (Sankhya falso) e `testes/transferencias-lancamento.test.js` (fila, ciclo e rotas).
 
+## Busca por palavras (v150)
+
+A regra está em `compartilhado/regras/busca.js` e vale para a demonstração e para o servidor. Cada palavra digitada é
+procurada sozinha no código e na descrição (`casaComBusca`). `procurarProdutos` também devolve os **parecidos** quando
+nenhum produto tem todas as palavras: aí a resposta de `/api/cadastro/produto` é sempre uma lista com `parecidos: true`.
+
+- Um produto (`buscarProduto`, em cadastro.js): lê código e descrição dos produtos e aplica a regra em JavaScript.
+- Listas paginadas (tarefas, mínimo e máximo, divergências, pares do inventário): a mesma regra em SQL, em
+  `src/consultas/busca.js` (`filtroDaBusca`), sem os parecidos.
+
+O ID embaixo da máscara é `enderecoComId` (js/util.js).
+
 ## Excluir usuário (v149)
 
 `DELETE /api/equipe/:login` (perfis `coord`, `gest` e `glog`). O servidor tenta apagar a linha de `usuarios`; se outra

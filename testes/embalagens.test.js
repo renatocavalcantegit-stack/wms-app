@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  validarEmbalagem, lerQuantidade, acharPorCodigoLido, buscarProdutos, separarImportacao,
+  validarEmbalagem, lerQuantidade, acharPorCodigoLido, separarImportacao,
   MSG_CODIGO_DUPLICADO, MSG_PRODUTO_JA_IMPORTADO,
 } from "../compartilhado/regras/embalagens.js";
 
@@ -44,12 +44,6 @@ test("código lido: acha pela embalagem (e sabe qual) ou pelo código interno do
   assert.equal(interno.produto.codigo, "PN-29-225");
   assert.equal(interno.embalagem, null);
   assert.equal(acharPorCodigoLido(produtos, embalagens, "000"), null);
-});
-
-test("busca de produto por código ou descrição, sem ligar para acento e maiúsculas", () => {
-  assert.deepEqual(buscarProdutos(produtos, "camara").map((p) => p.codigo), ["CM-29-PRESTA"]);
-  assert.equal(buscarProdutos(produtos, "29").length, 2);
-  assert.equal(buscarProdutos(produtos, "").length, 2);
 });
 
 test("importação do ERP: produto que já existe é bloqueado sem alterar o que está no WMS", () => {

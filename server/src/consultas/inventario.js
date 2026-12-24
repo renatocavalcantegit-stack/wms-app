@@ -15,6 +15,7 @@ import {
   itemEncerrado, statusDoEndereco, planejarSincronizacao, indicadores,
   MSG_ENDERECO_FORA_DO_INVENTARIO, MSG_ENDERECO_CONCLUIDO, MSG_INVENTARIO_FECHADO,
 } from "../../../compartilhado/regras/inventario.js";
+import { filtroDaBusca, padroesDaBusca } from "./busca.js";
 import { planejarBaixa } from "../../../compartilhado/regras/baixa-separacao.js";
 import { lerQuantidade, arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
 import { produtoNosVolumes, tirarDoVolumeNoBanco } from "./baixa-separacao.js";
@@ -96,11 +97,11 @@ export async function detalheDoInventario(pool, id) {
 // Gestão, "Novo inventário": os pares produto + endereço que podem entrar (saldo ou endereço padrão, em picking ou
 // aéreo ativos). Mostra até 200; todos = true devolve só as chaves de todos os filtrados ("Selecionar todos").
 export async function paresParaInventario(pool, { busca = "", rua = "", tipo = "" }, { todos = false } = {}) {
-  const b = busca.trim();
+  const b = padroesDaBusca(busca); // v150: por palavras
   const de = `FROM (SELECT endereco_id, produto FROM saldos WHERE qtd > 0 UNION SELECT endereco_id, produto FROM associacoes) x
     JOIN enderecos e ON e.id = x.endereco_id JOIN produtos p ON p.codigo = x.produto
    WHERE e.ativo AND e.tipo IN ('picking', 'aereo') AND ($1 = '' OR e.rua::text = $1) AND ($2 = '' OR e.tipo = $2)
-     AND ($3 = '' OR x.produto ILIKE '%' || $3 || '%' OR p.descricao ILIKE '%' || $3 || '%' OR e.codigo ILIKE '%' || $3 || '%')`;
+     AND ${filtroDaBusca("$3", "x.produto", "p.descricao", "e.codigo")}`;
   const params = [String(rua || ""), tipo, b];
   if (todos) return { chaves: (await pool.query(`SELECT x.endereco_id || '|' || x.produto AS chave ${de}`, params)).rows.map((r) => r.chave) };
   const total = Number((await pool.query(`SELECT count(*) ${de}`, params)).rows[0].count);
@@ -263,8 +264,8 @@ export async function aplicarAcaoDoInventario(conexao, usuario, acao) {
 
 // ---------- divergências de saldo da separação (v91) ----------
 export async function listarDivergencias(pool, { busca = "" }, pagina, porPagina) {
-  const b = busca.trim();
-  const filtro = "($1 = '' OR d.produto ILIKE '%' || $1 || '%' OR p.descricao ILIKE '%' || $1 || '%')";
+  const b = padroesDaBusca(busca); // v150: por palavras
+  const filtro = filtroDaBusca("$1", "d.produto", "p.descricao");
   const de = "FROM divergencias_saldo d JOIN produtos p ON p.codigo = d.produto LEFT JOIN enderecos e ON e.id = d.endereco_id";
   const total = Number((await pool.query(`SELECT count(*) ${de} WHERE ${filtro}`, [b])).rows[0].count);
   const { rows } = await pool.query(

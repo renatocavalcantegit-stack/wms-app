@@ -15,6 +15,7 @@ import {
   TIPOS_ENDERECO, MSG_ENDERECO_EM_USO, MSG_DIRECAO_INVALIDA,
 } from "../../../compartilhado/regras/enderecos.js";
 import { validarEmbalagem } from "../../../compartilhado/regras/embalagens.js";
+import { procurarProdutos } from "../../../compartilhado/regras/busca.js";
 import { enderecarItensSemPicking } from "./sem-picking.js";
 
 export class ErroDoCadastro extends Error {
@@ -37,12 +38,10 @@ export async function enderecoPeloLido(conexao, lido) {
   return acharEndereco(rows, t);
 }
 
-// "Câmara" e "camara" são a mesma coisa numa busca (como buscarProdutos da demonstração)
-const SEM_ACENTO = (campo) => `translate(lower(${campo}), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')`;
-const semAcento = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-
 // o produto pelo código lido (código de barras de uma embalagem ou o código interno) ou, se não for código, a busca
-// pela descrição. { produto } quando acha um só; { lista } (até 30) quando a busca acha vários; { lista: [] } nenhum
+// pela descrição. { produto } quando acha um só; { lista } (até 30) quando a busca acha vários; { lista: [] } nenhum.
+// v150: a busca é por palavras, em qualquer ordem (compartilhado/regras/busca.js, a mesma da demonstração). Quando só
+// há parecidos, vai sempre a lista com parecidos = true, mesmo com um só: quem escolhe é a pessoa.
 export async function buscarProduto(pool, lido) {
   const t = String(lido || "").trim();
   if (!t) return { lista: [] };
@@ -51,11 +50,10 @@ export async function buscarProduto(pool, lido) {
       WHERE codigo IN (SELECT produto FROM embalagens WHERE codigo = $1) OR upper(codigo) = upper($1)
       ORDER BY (codigo IN (SELECT produto FROM embalagens WHERE codigo = $1)) DESC LIMIT 1`, [t])).rows[0];
   if (exato) return { produto: exato };
-  const termo = `%${semAcento(t).replace(/[%_\\]/g, "\\$&")}%`;
-  const lista = (await pool.query(
-    `SELECT ${PRODUTO} FROM produtos WHERE ${SEM_ACENTO("codigo")} LIKE $1 OR ${SEM_ACENTO("descricao")} LIKE $1
-      ORDER BY length(codigo), codigo LIMIT 30`, [termo])).rows;
-  return lista.length === 1 ? { produto: lista[0] } : { lista };
+  const todos = (await pool.query(`SELECT ${PRODUTO} FROM produtos ORDER BY length(codigo), codigo`)).rows;
+  const { lista, parecidos } = procurarProdutos(todos, t);
+  if (parecidos) return { lista: lista.slice(0, 30), parecidos };
+  return lista.length === 1 ? { produto: lista[0] } : { lista: lista.slice(0, 30) };
 }
 
 // ---------- pedaços do estoque no formato da demonstração ----------

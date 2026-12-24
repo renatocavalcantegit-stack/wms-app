@@ -147,6 +147,7 @@ test("v149: o gestor exclui pela janela de editar; o Gestor Logístico vê a Equ
   await expect(dele.locator("[data-eqnovo], [data-eqeditar], [data-eqpin]")).toHaveCount(0);
   await dele.locator("tbody tr", { hasText: "Teste Dois" }).locator("[data-eqexcluir]").click();
   await dele.locator("#gqEqConfirmar").click();
+  await expect(dele.locator("h2")).toHaveText("Equipe"); // a lista voltou: o servidor já excluiu
   await expect(dele.locator("tbody tr", { hasText: "Teste Dois" })).toHaveCount(0);
   expect((await pool.query("SELECT 1 FROM usuarios WHERE login LIKE 'teste.%'")).rowCount).toBe(0);
 });

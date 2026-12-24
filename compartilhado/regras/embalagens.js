@@ -6,9 +6,6 @@ export const MSG_CODIGO_DUPLICADO = "CÓDIGO DE BARRAS JÁ CADASTRADO.";
 export const MSG_EXCLUIR_EMBALAGEM = "DESEJA REALMENTE EXCLUIR ESTA EMBALAGEM?";
 export const MSG_PRODUTO_JA_IMPORTADO = "PRODUTO JÁ IMPORTADO.";
 
-// "Câmara" e "camara" são a mesma coisa numa busca
-const semAcento = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-
 // quantidade da embalagem: aceita inteiro ou decimal, com vírgula ou ponto ("12", "0,5")
 export function lerQuantidade(texto) {
   const n = Number(String(texto).trim().replace(",", "."));
@@ -40,13 +37,6 @@ export function acharPorCodigoLido(produtos, embalagens, lido) {
   }
   const produto = produtos.find((p) => p.codigo.toUpperCase() === t.toUpperCase());
   return produto ? { produto, embalagem: null } : null;
-}
-
-// busca por código interno ou descrição (para quando a embalagem não tem código de barras)
-export function buscarProdutos(produtos, termo) {
-  const t = semAcento(termo);
-  if (!t) return produtos;
-  return produtos.filter((p) => semAcento(p.codigo).includes(t) || semAcento(p.descricao).includes(t));
 }
 
 // importação vinda do ERP: produto que já existe é bloqueado, sem duplicar nem alterar o que já está no WMS

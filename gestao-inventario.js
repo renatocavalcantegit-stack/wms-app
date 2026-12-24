@@ -4,7 +4,8 @@
 // O relatório de Inventário (PDF/Excel) fica para quando os relatórios entrarem.
 // Com servidor (v93): só o ROTATIVO (o completo fica para depois da virada). Lista, painel e "Novo inventário" vêm do
 // servidor (js/dados/inventario-servidor.js); a tela é a mesma, montada a partir do que o servidor mandou.
-import { $, esc } from "./js/util.js";
+import { $, esc, enderecoComId } from "./js/util.js";
+import { casaComBusca } from "./compartilhado/regras/busca.js";
 import { session } from "./js/sessao.js";
 import { enderecoPorId, produtoPorCodigo } from "./js/dados/estoque.js";
 import { inventarioPorId, itensDoEndereco, situacaoDoEndereco, saldoDoItem, criarInventario, finalizarInventario, sincronizar } from "./js/dados/inventario.js";
@@ -267,11 +268,11 @@ function telaPainel(db, f, inv) {
   const todos = itensDetalhados(db, inv);
   const k = resumo(db, inv);
   const sit = (i) => situacaoDoEndereco(inv, i.enderecoId);
-  const busca = f.busca.trim().toLowerCase(), end = f.endereco.trim().toUpperCase();
+  const end = f.endereco.trim().toUpperCase();
   const lista = todos
     .filter((i) => !f.rua || i.e.rua === +f.rua)
     .filter((i) => !end || i.e.codigo.includes(end) || String(i.e.id) === end)
-    .filter((i) => !busca || i.produto.toLowerCase().includes(busca) || i.p.descricao.toLowerCase().includes(busca))
+    .filter((i) => casaComBusca(f.busca, i.produto, i.p.descricao))
     .filter((i) => !f.status || (f.status === "contados" ? i.contagens.length > 0 : f.status === "naocontados" ? !i.contagens.length
       : f.status === "divergencias" ? ["divergente", "ajustado", "aprovado", "rejeitado"].includes(i.st) : i.st === f.status))
     .filter((i) => !f.situacao || (f.situacao === "pendente" ? sit(i) !== "concluido" : sit(i) === f.situacao))
@@ -293,7 +294,7 @@ function telaPainel(db, f, inv) {
     : fin ? `<button class="btn primary" data-sincinv="${inv.id}">Sincronizar ajustes</button>` : "";
   // quem está contando agora (quantidades incluídas e ainda não finalizadas)
   const agora = Object.entries(inv.rascunhos).filter(([, l]) => l.length).map(([id, l]) =>
-    `<span class="iv-agora"><span class="gaddr">${enderecoPorId(db, +id).codigo}</span> ${esc(l[l.length - 1].operador)} · ${l.length} inclusão(ões) · ${hora(l[l.length - 1].quando)}</span>`).join("");
+    `<span class="iv-agora">${enderecoComId(enderecoPorId(db, +id).codigo, id)} ${esc(l[l.length - 1].operador)} · ${l.length} inclusão(ões) · ${hora(l[l.length - 1].quando)}</span>`).join("");
   const sincTxt = sinc ? "Sincronizado" : inv.sincErro ? "Erro: tentar de novo" : fin ? "Aguardando" : "Após finalizar";
 
   return `
@@ -350,7 +351,7 @@ function linhaItem(inv, i) {
     : i.st === "divergente" ? `${num(i.saldo)} → ${num(cons)}` : "";
   const ajuste = i.ajuste ? `<small class="iv-ajuste">${num(i.ajuste.antes)} → ${num(i.ajuste.depois)}</small>` : "";
   return `<tr>
-    <td>${tipoTag(i.e.tipo)} <span class="gaddr">${i.e.codigo}</span></td>
+    <td>${tipoTag(i.e.tipo)} ${enderecoComId(i.e.codigo, i.e.id)}</td>
     <td><b class="mono">${esc(i.produto)}</b> <span class="ge-desc">${esc(i.p.descricao)}</span>${i.previsto ? "" : ` <span class="ge-st y">Fora da previsão</span>`}</td>
     <td class="r">${num(i.saldo)}</td>
     ${Array.from({ length: MAXIMO_CONTAGENS }, (_, n) => {
@@ -382,15 +383,14 @@ function todosOsPares(db) {
   return [...m.values()].sort((a, b) => compararEnderecos(a.e.codigo, b.e.codigo));
 }
 function paresFiltrados(db) {
-  const b = novo.fBusca.trim().toLowerCase();
   return todosOsPares(db).filter((x) => (!novo.fRua || x.e.rua === +novo.fRua) && (!novo.fTipo || x.e.tipo === novo.fTipo)
-    && (!b || x.produto.toLowerCase().includes(b) || x.p.descricao.toLowerCase().includes(b) || x.e.codigo.includes(b.toUpperCase())));
+    && casaComBusca(novo.fBusca, x.produto, x.p.descricao, x.e.codigo));
 }
 
 // com servidor: os pares filtrados vêm do servidor (até 200 na tela; "Selecionar todos" pede só as chaves)
 async function buscarPares(foco) {
   const r = await paresNoServidor(servidor.sess, { busca: novo.fBusca, rua: novo.fRua, tipo: novo.fTipo });
-  novo.servidor = r.ok ? { ...r, itens: r.itens.map((x) => ({ chave: x.chave, e: { codigo: x.codigo, tipo: x.tipo }, produto: x.produto, p: { descricao: x.descricao } })) }
+  novo.servidor = r.ok ? { ...r, itens: r.itens.map((x) => ({ chave: x.chave, e: { id: x.enderecoId, codigo: x.codigo, tipo: x.tipo }, produto: x.produto, p: { descricao: x.descricao } })) }
     : { itens: [], total: 0, ruas: novo.servidor?.ruas || [], erro: r.erro };
   if (!$("#modal").hidden && $("#fNovoInv")) modalNovo(null, foco);
 }
@@ -432,7 +432,7 @@ function modalNovo(db, foco) {
           <label class="iv-par iv-todos"><input type="checkbox" name="todos" ${todosMarcados ? "checked" : ""}> Selecionar todos os ${num(totalPares)} filtrados</label>
           ${novo.servidor?.erro ? `<p class="ge-msg">${esc(novo.servidor.erro)}</p>` : ""}
           ${mostra.map((x) => `<label class="iv-par"><input type="checkbox" name="par" value="${x.chave}" ${novo.marcados.has(x.chave) ? "checked" : ""}>
-            <span class="gaddr">${x.e.codigo}</span> <b class="mono">${esc(x.produto)}</b> <span class="ge-desc">${esc(x.p.descricao)}</span></label>`).join("")}
+            ${enderecoComId(x.e.codigo, x.e.id)} <b class="mono">${esc(x.produto)}</b> <span class="ge-desc">${esc(x.p.descricao)}</span></label>`).join("")}
           ${totalPares > mostra.length ? `<p class="ge-sub">Mostrando 200 de ${num(totalPares)}. Filtre para ver os outros (ou use Selecionar todos).</p>` : ""}
         </div>
         <p class="ge-sub"><b>${num(novo.marcados.size)}</b> selecionado(s)</p>`}

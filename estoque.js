@@ -3,7 +3,7 @@
 // A Movimentação (abastecimento e transferência) fica em estoque-movimentacao.js. A Auditoria (inventário) fica em estoque-inventario.js.
 // As regras ficam em compartilhado/regras/ e os dados passam por js/dados/.
 import { session, logout, PERFIS } from "./js/sessao.js";
-import { $, $$, esc } from "./js/util.js";
+import { $, $$, esc, enderecoComId } from "./js/util.js";
 import { show, openSheet, closeSheets, toast, openCam, beep, versaoDoApp } from "./js/ui-coletor.js";
 import { num, tipoTag, msg, confirmar, cartaoProduto, escolherProduto, MSG_FORA_DO_SERVIDOR } from "./js/ui-estoque.js";
 import { abrirRecepcao, atualizarRecepcao, resumoDoMenu, ligarRecepcaoNoServidor, aoBaixarNotas } from "./estoque-recepcao.js";
@@ -101,7 +101,7 @@ $("#cForm").addEventListener("submit", async (e) => {
     const r = await buscarProdutoLido(sess, lido);
     if (!r.ok) { $("#cRes").innerHTML = ""; return msg($("#cMsg"), r.msg, "err"); }
     if (r.produto) return await mostrarConsulta("produto", r.produto.codigo);
-    msg($("#cMsg"), ""); $("#cRes").innerHTML = escolherProduto(r.lista, "data-consulta");
+    msg($("#cMsg"), ""); $("#cRes").innerHTML = escolherProduto(r.lista, "data-consulta", r.parecidos);
   } finally { consultando = false; }
 });
 $("#cRes").addEventListener("click", (e) => {
@@ -135,7 +135,7 @@ function desenharProduto(dbConsulta, codigo) {
       e.tarefa ? `<span class="es-aviso">Abastecimento pendente${e.tarefa.prioridade === "urgente" ? " (urgente)" : ""}</span>` : "",
       e.volumes.length ? `Solto ${num(e.solto)}` : "",
     ].filter(Boolean).join(" · ");
-    return `<button class="line" data-consend="${e.endereco.id}">${tipoTag(e.endereco.tipo)}<span class="line-desc"><span class="line-addr">${e.endereco.codigo}</span>${e.padrao ? `<span class="es-padrao">Padrão</span>` : ""}
+    return `<button class="line" data-consend="${e.endereco.id}">${tipoTag(e.endereco.tipo)}<span class="line-desc">${enderecoComId(e.endereco.codigo, e.endereco.id, "line-addr")}${e.padrao ? `<span class="es-padrao">Padrão</span>` : ""}
       ${extras ? `<span class="es-sub">${extras}</span>` : ""}
       ${e.volumes.map((v) => `<span class="es-vol">${tipoDoVolume(v.tipo)} <b>${esc(v.codigo)}</b> · ${num(v.qtd)}</span>`).join("")}</span>
       <span class="line-q">${num(e.qtd)}</span></button>`;
@@ -178,7 +178,7 @@ function desenharVolume(dbConsulta, codigo) {
     <div class="product es-prod"><div class="product-info"><p class="product-desc">${tipoDoVolume(c.volume.tipo)} ${esc(c.volume.codigo)}</p>
       <p class="product-meta">${c.nota ? `NF ${esc(c.nota.numero)}${c.nota.fornecedor ? ` · ${esc(c.nota.fornecedor)}` : ""}` : "Sem nota"}${dia ? ` · recebido em ${dia}` : ""}</p></div></div>
     <p class="es-h">Onde está</p>
-    <div class="es-lista">${c.endereco ? `<button class="line" data-consend="${c.endereco.id}">${tipoTag(c.endereco.tipo)}<span class="line-desc"><span class="line-addr">${c.endereco.codigo}</span></span></button>`
+    <div class="es-lista">${c.endereco ? `<button class="line" data-consend="${c.endereco.id}">${tipoTag(c.endereco.tipo)}<span class="line-desc">${enderecoComId(c.endereco.codigo, c.endereco.id, "line-addr")}</span></button>`
       : `<p class="empty">${MSG_VOLUME_FORA_DO_ENDERECO}</p>`}</div>
     <p class="es-h">O que tem dentro</p>
     <div class="es-lista">${c.itens.map((i) => `<button class="line" data-consprod="${esc(i.produto)}"><span class="line-desc">${esc(i.descricao)}<small>${esc(i.produto)}</small></span><span class="line-q">${num(i.qtd)}</span></button>`).join("")
@@ -223,7 +223,7 @@ $("#eForm").addEventListener("submit", async (e) => {
   const r = await buscarProdutoLido(sess, lido);
   if (!r.ok) { $("#eRes").innerHTML = ""; return msg($("#eMsg"), r.msg, "err"); }
   if (r.produto) return mostrarEmbalagens(r.produto.codigo);
-  msg($("#eMsg"), ""); $("#eRes").innerHTML = escolherProduto(r.lista, "data-embprod");
+  msg($("#eMsg"), ""); $("#eRes").innerHTML = escolherProduto(r.lista, "data-embprod", r.parecidos);
 });
 
 async function mostrarEmbalagens(codigo) {
@@ -361,7 +361,7 @@ $("#aConfirmar").addEventListener("click", async () => {
 $("#aTrocar").addEventListener("click", () => { iniciarEnderecar(); $("#aInput").focus(); });
 $("#aRes").addEventListener("click", (e) => {
   const b = e.target.closest("[data-remover]"); if (!b) return;
-  confirmar("Remover associação", MSG_REMOVER_ASSOCIACAO, `${esc(b.dataset.remover)} · ${endSel.codigo}`, async () => {
+  confirmar("Remover associação", MSG_REMOVER_ASSOCIACAO, `${esc(b.dataset.remover)} · ${endSel.codigo} · ID ${endSel.id}`, async () => {
     const r = await desassociar(sess, b.dataset.remover, endSel.id);
     if (!r.ok) return toast(r.msg);
     toast("Associação removida"); recarregarEndereco();

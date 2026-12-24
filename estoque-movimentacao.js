@@ -1,7 +1,7 @@
 // WMS Beach Bike — coletor do Estoquista, menu MOVIMENTAÇÃO: abastecimento (aéreo → picking) e transferência.
 // Endereços e produto entram só por leitura (bipar o QR/embalagem ou digitar ID/código), nunca tocando numa lista.
 // As regras ficam em compartilhado/regras/movimentacao.js e os dados passam por js/dados/movimentacao.js.
-import { $, $$, esc } from "./js/util.js";
+import { $, $$, esc, enderecoComId } from "./js/util.js";
 import { session } from "./js/sessao.js";
 import { closeSheets, toast } from "./js/ui-coletor.js";
 import { num, tipoTag, msg, confirmar, cartaoProduto } from "./js/ui-estoque.js";
@@ -32,7 +32,7 @@ const usuario = () => session()?.login || "";
 // com servidor: a Transferência (v85) e o Abastecimento (v93). No abastecimento, `db` é o que veio do servidor
 // (js/dados/abastecimento.js) com o que este coletor fez e ainda está na fila.
 const comServidor = () => !!session()?.token;
-const linhaEndereco = (e, extra = "") => `<div class="rc-doca">${tipoTag(e.tipo)}<span class="line-addr">${e.codigo}</span>${extra}</div>`;
+const linhaEndereco = (e, extra = "") => `<div class="rc-doca">${tipoTag(e.tipo)}${enderecoComId(e.codigo, e.id, "line-addr")}${extra}</div>`;
 const pilulaPrioridade = (t) => `<span class="rc-st ${t.prioridade === "urgente" ? "r" : "g"}">${PRIORIDADES[t.prioridade]}</span>`;
 const pilulaStatus = (t) => `<span class="rc-st ${t.status === "andamento" ? "y" : "g"}">${STATUS_TAREFA[t.status]}</span>`;
 // endereço lido: precisa existir e estar ativo (QR de endereço inativo fica bloqueado no coletor)
@@ -148,7 +148,7 @@ function desenharTarefas() {
   $("#abRes").innerHTML = `<div class="es-lista">${ts.map((t) => {
     const p = produtoPorCodigo(db, t.produto), pk = enderecoPorId(db, t.pickingId);
     return `<button class="line mv-tarefa" data-tarefa="${t.id}"><span class="line-desc">${esc(p.descricao)}
-      <small>${esc(p.codigo)} · ${pk.codigo}</small><small>${num(abastecidoDaTarefa(t))} de ${num(planejadoDaTarefa(t))} · ${t.origens.length} origem(ns)</small></span>
+      <small>${esc(p.codigo)} · ${pk.codigo} · ID ${pk.id}</small><small>${num(abastecidoDaTarefa(t))} de ${num(planejadoDaTarefa(t))} · ${t.origens.length} origem(ns)</small></span>
       <span class="mv-pills">${pilulaPrioridade(t)}${t.status === "andamento" ? pilulaStatus(t) : ""}</span></button>`;
   }).join("") || `<p class="empty">Nenhuma tarefa de abastecimento pendente.</p>`}</div>${aEnviarAb()}
   <button class="btn ghost block" data-solicitar>Solicitar abastecimento</button>
@@ -168,7 +168,7 @@ function desenharSolicitar() {
   $("#abInput").placeholder = "Bipe o QR do picking ou digite o ID";
   const produto = comServidor() ? ab.solInfo.produto : produtoPorCodigo(db, ab.solProduto);
   $("#abRes").innerHTML = cartaoProduto(produto) + `<p class="es-h">Pickings deste produto</p>
-    <div class="es-lista">${pickingsDoProduto(ab.solProduto).map((e) => `<div class="line">${tipoTag("picking")}<span class="line-addr">${e.codigo}</span><span class="line-desc"></span><span class="line-q">${num(e.saldo ?? saldoNoEndereco(db, e.id, ab.solProduto))}</span></div>`).join("")}</div>`;
+    <div class="es-lista">${pickingsDoProduto(ab.solProduto).map((e) => `<div class="line">${tipoTag("picking")}${enderecoComId(e.codigo, e.id, "line-addr")}<span class="line-desc"></span><span class="line-q">${num(e.saldo ?? saldoNoEndereco(db, e.id, ab.solProduto))}</span></div>`).join("")}</div>`;
 }
 // com servidor, os pickings vêm junto com o produto lido (ab.solInfo)
 const pickingsDoProduto = (codigo) => (comServidor() ? ab.solInfo?.pickings || []
@@ -197,10 +197,10 @@ async function solicitar(produto, pickingId) {
 // execução da tarefa, um passo de cada vez para a origem lida
 function desenharTarefa(t) {
   const p = produtoPorCodigo(db, t.produto), pk = enderecoPorId(db, t.pickingId);
-  $("#abTopo").innerHTML = `${cartaoProduto(p, `<p class="mv-pk">Destino: <b>${pk.codigo}</b> · ${num(abastecidoDaTarefa(t))} de ${num(planejadoDaTarefa(t))}</p>`)}`;
+  $("#abTopo").innerHTML = `${cartaoProduto(p, `<p class="mv-pk">Destino: <b>${pk.codigo}</b> · ID ${pk.id} · ${num(abastecidoDaTarefa(t))} de ${num(planejadoDaTarefa(t))}</p>`)}`;
   const origens = `<p class="es-h">Origens</p><div class="es-lista">${t.origens.map((o) => {
     const e = enderecoPorId(db, o.enderecoId), feito = o.feito >= o.qtd;
-    return `<div class="line rc-item ${feito ? "ok" : ""} ${o.enderecoId === ab.origemId ? "current" : ""}">${tipoTag(e?.tipo || "aereo")}<span class="line-addr">${e.codigo}</span><span class="line-desc"></span><span class="line-q">${num(o.feito)}<small>/${num(o.qtd)}</small></span></div>`;
+    return `<div class="line rc-item ${feito ? "ok" : ""} ${o.enderecoId === ab.origemId ? "current" : ""}">${tipoTag(e?.tipo || "aereo")}${enderecoComId(e.codigo, o.enderecoId, "line-addr")}<span class="line-desc"></span><span class="line-q">${num(o.feito)}<small>/${num(o.qtd)}</small></span></div>`;
   }).join("")}</div>`;
   if (!ab.origemId) {
     $("#abPasso").textContent = "1 · Leia o QR da origem";
@@ -231,7 +231,7 @@ function desenharTarefa(t) {
   if (!ab.destinoOk) {
     $("#abPasso").textContent = "4 · Leia o QR do picking";
     $("#abInput").placeholder = "Bipe o QR do picking ou digite o ID";
-    $("#abRes").innerHTML = cabeca + `<div class="rc-nota rc-conferindo"><span>Levando para ${pk.codigo}</span><b>${num(ab.qtd)} un</b></div>`;
+    $("#abRes").innerHTML = cabeca + `<div class="rc-nota rc-conferindo"><span>Levando para ${pk.codigo} · ID ${pk.id}</span><b>${num(ab.qtd)} un</b></div>`;
     setTimeout(() => $("#abInput").focus(), 50);
     return;
   }
@@ -239,8 +239,8 @@ function desenharTarefa(t) {
   $("#abPasso").textContent = "5 · Confirmar";
   $("#abRes").innerHTML = `<div class="mv-resumo">
       <div><span>Produto</span><b>${esc(p.codigo)}</b></div>
-      <div><span>Origem</span><b>${enderecoPorId(db, ab.origemId).codigo}</b></div>
-      <div><span>Destino</span><b>${pk.codigo}</b></div>
+      <div><span>Origem</span><b>${enderecoComId(enderecoPorId(db, ab.origemId).codigo, ab.origemId, "")}</b></div>
+      <div><span>Destino</span><b>${enderecoComId(pk.codigo, pk.id, "")}</b></div>
       <div><span>Quantidade</span><b>${num(ab.qtd)}</b></div>
     </div>
     <button class="btn primary block" data-confabast>Confirmar abastecimento</button>`;
@@ -474,8 +474,8 @@ function desenharTransferencia() {
   $("#trRes").innerHTML = `<div class="mv-resumo">
       ${tr.volume ? `<div><span>Volume</span><b>${esc(tr.volume)}</b></div>` : ""}
       ${tr.produto ? `<div><span>Produto</span><b>${esc(tr.produto)}</b></div>` : ""}
-      <div><span>Origem</span><b>${origem.codigo}</b></div>
-      <div><span>Destino</span><b>${destino.codigo}</b></div>
+      <div><span>Origem</span><b>${enderecoComId(origem.codigo, tr.origemId, "")}</b></div>
+      <div><span>Destino</span><b>${enderecoComId(destino.codigo, tr.destinoId, "")}</b></div>
       <div><span>${tr.modo === "inteiro" ? "Leva" : "Quantidade"}</span><b>${tr.modo === "inteiro" ? `inteiro · ${num(leva)}` : num(tr.qtd)}</b></div>
       ${tr.modo === "inteiro" ? "" : `<div><span>${tr.volume ? "Fica no volume" : "Fica na origem"}</span><b>${num(limite - tr.qtd)}</b></div>`}
     </div>

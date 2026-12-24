@@ -2,7 +2,7 @@
 // A aba Entrada (notas do recebimento) fica em gestao-entrada.js e a Movimentação (abastecimento) em gestao-movimentacao.js.
 // As regras ficam em compartilhado/regras/ e os dados passam por js/dados/estoque.js.
 import { session, logout, PERFIS, temServidor } from "./js/sessao.js";
-import { $, $$, esc } from "./js/util.js";
+import { $, $$, esc, enderecoComId } from "./js/util.js";
 import { CHAVE_ESTOQUE } from "./js/dados/armazenamento.js";
 import { qrSvg } from "./js/qr.js";
 import {
@@ -21,7 +21,8 @@ import {
   TIPOS_ENDERECO, compararEnderecos, codigoEmUso, podeDesativar, partesDoEndereco, codigoDoEndereco, validarPartes,
   gerarLote, contarLote, andaresDoLote, aptosDoAndar, DIRECOES, SIMBOLO_DA_DIRECAO, direcaoDoLote, validarEdicao, TIPOS_EDITAVEIS,
 } from "./compartilhado/regras/enderecos.js";
-import { buscarProdutos, validarEmbalagem, MSG_EXCLUIR_EMBALAGEM } from "./compartilhado/regras/embalagens.js";
+import { procurarProdutos, casaComBusca, MSG_PARECIDOS } from "./compartilhado/regras/busca.js";
+import { validarEmbalagem, MSG_EXCLUIR_EMBALAGEM } from "./compartilhado/regras/embalagens.js";
 import { FILTROS_ENTRADA, iniciarEntrada, telaEntrada, cliqueEntrada, cliqueModalEntrada, sairDaEntrada, ligarEntradaNoServidor } from "./gestao-entrada.js";
 import {
   FILTROS_MOVIMENTACAO, iniciarMovimentacao, telaMovimentacao, cliqueMovimentacao, cliqueModalMovimentacao, enviarModalMovimentacao, ligarMovimentacaoNoServidor,
@@ -260,7 +261,7 @@ function previaLote() {
 function pedirDesativar(id) {
   const e = enderecoPorId(db, id);
   const pode = comServidor ? { ok: true } : podeDesativar({ saldo: saldoDoEndereco(db, id) });
-  if (!pode.ok) return abrirModal(`<h2>Não foi possível desativar</h2><p class="ge-msg">${pode.msg}</p><p><span class="gaddr">${e.codigo}</span></p>
+  if (!pode.ok) return abrirModal(`<h2>Não foi possível desativar</h2><p class="ge-msg">${pode.msg}</p><p>${enderecoComId(e.codigo, e.id)}</p>
     <div class="m-act"><button class="btn primary" data-fechar>Entendi</button></div>`);
   abrirModal(`<h2>Desativar endereço?</h2>
     <p><span class="gaddr">${e.codigo}</span> · ID ${e.id}</p>
@@ -401,7 +402,8 @@ const setaSvg = (direcao) => `<svg class="qe-seta qe-seta-${direcao}" viewBox="0
 // PRODUTOS E EMBALAGENS
 // =====================================================================
 function telaProdutos() {
-  const lista = buscarProdutos(db.produtos, filtros.produtos.busca).slice().sort((a, b) => porCodigo(a.codigo, b.codigo));
+  const achados = procurarProdutos(db.produtos, filtros.produtos.busca); // v150: por palavras, em qualquer ordem
+  const lista = achados.lista.slice().sort((a, b) => porCodigo(a.codigo, b.codigo));
   const { itens, rodape } = paginar(lista, "produtos");
   return `
   <div class="ge-head">
@@ -409,6 +411,7 @@ function telaProdutos() {
     <div class="ge-actions">${comServidor ? "" : `<button class="btn primary" id="btImportar">Importar do ERP</button>`}</div>
   </div>
   ${campoDaConsulta()}
+  ${achados.parecidos ? `<p class="ge-sub ge-parecidos">${MSG_PARECIDOS}</p>` : ""}
   <div class="ge-card">
     <table class="ge-tab click">
       <thead><tr><th>Código</th><th>Descrição</th><th>Un.</th><th class="r">Fornecedor</th><th class="r">Grupo</th><th class="r">Embalagens</th><th class="r">Endereços padrão</th></tr></thead>
@@ -522,7 +525,7 @@ function gavetaDoVolume(dbConsulta, codigo) {
       <h2 class="ge-dr-t">${tipoDoVolume(c.volume.tipo)} ${esc(c.volume.codigo)}</h2></div><button class="dr-x" data-fechardr>×</button></div>
     <div class="dr-body">
       <section><p class="dr-h">Onde está</p>
-        ${c.endereco ? `<p>${tipoTag(c.endereco.tipo)} <button class="ge-link ge-cons-link" data-consend="${c.endereco.id}"><span class="gaddr">${c.endereco.codigo}</span></button></p>`
+        ${c.endereco ? `<p>${tipoTag(c.endereco.tipo)} <button class="ge-link ge-cons-link" data-consend="${c.endereco.id}">${enderecoComId(c.endereco.codigo, c.endereco.id)}</button></p>`
           : `<p class="ge-sub">${MSG_VOLUME_FORA_DO_ENDERECO}</p>`}
       </section>
       <section><p class="dr-h">O que tem dentro</p>
@@ -571,7 +574,7 @@ function abrirProduto(codigo) {
       </section>
       <section><p class="dr-h">Onde está</p><div id="geOnde">${ondeEsta.codigo === codigo ? ondeEsta.html : `<p class="ge-sub">Carregando…</p>`}</div></section>
       <section><p class="dr-h">Endereços padrão</p>
-        ${ends.length ? `<div class="ge-chips">${ends.map((e) => `<span class="ge-chip">${tipoTag(e.tipo)}<span class="gaddr">${e.codigo}</span><button title="Remover associação" data-remassoc="${e.id}">×</button></span>`).join("")}</div>`
+        ${ends.length ? `<div class="ge-chips">${ends.map((e) => `<span class="ge-chip">${tipoTag(e.tipo)}${enderecoComId(e.codigo, e.id)}<button title="Remover associação" data-remassoc="${e.id}">×</button></span>`).join("")}</div>`
           : `<p class="ge-sub">Nenhum. A associação é feita no coletor, em Cadastro › Endereçar produto.</p>`}
       </section>
     </div>`;
@@ -586,7 +589,7 @@ async function carregarOndeEsta(codigo) {
   const c = r.ok ? consultaDoProduto(r.db, codigo) : null;
   const html = !r.ok ? `<p class="ge-msg">${esc(r.msg)}</p>` : !c.enderecos.length ? `<p class="ge-sub">Sem saldo e sem endereço padrão.</p>`
     : `<table class="dr-items"><thead><tr><th>Endereço</th><th>Tipo</th><th class="r">Saldo</th><th>Detalhe</th></tr></thead><tbody>${c.enderecos.map((e) => `<tr>
-        <td><button class="ge-link ge-cons-link" data-consend="${e.endereco.id}"><span class="gaddr">${e.endereco.codigo}</span></button></td><td>${tipoTag(e.endereco.tipo)}</td><td class="r">${num(e.qtd)}</td>
+        <td><button class="ge-link ge-cons-link" data-consend="${e.endereco.id}">${enderecoComId(e.endereco.codigo, e.endereco.id)}</button></td><td>${tipoTag(e.endereco.tipo)}</td><td class="r">${num(e.qtd)}</td>
         <td>${[e.padrao ? `Padrão${e.limite ? ` · mín ${num(e.limite.minimo)} / máx ${num(e.limite.maximo)}` : ""}` : "",
           e.tarefa ? `<b class="ge-msg">Abastecimento pendente</b>` : "",
           ...e.volumes.map((v) => `${v.tipo === "palete" ? "Palete" : "Caixa"} ${esc(v.codigo)} · ${num(v.qtd)}`),
@@ -621,7 +624,7 @@ function telaEnderecamento() {
   const linhas = db.associacoes
     .map((a) => ({ p: prodPor.get(a.produto), e: endPor.get(a.enderecoId) }))
     .filter((l) => l.p && l.e)
-    .filter((l) => !busca || l.p.codigo.toLowerCase().includes(busca) || l.p.descricao.toLowerCase().includes(busca) || l.e.codigo.toLowerCase().includes(busca) || String(l.e.id) === busca)
+    .filter((l) => String(l.e.id) === busca || casaComBusca(busca, l.p.codigo, l.p.descricao, l.e.codigo))
     .filter((l) => !f.tipo || l.e.tipo === f.tipo)
     .sort((a, b) => porCodigo(a.p.codigo, b.p.codigo) || compararEnderecos(a.e.codigo, b.e.codigo));
   const { itens, rodape } = paginar(linhas, "enderecamento");
@@ -639,7 +642,7 @@ function telaEnderecamento() {
     <table class="ge-tab">
       <thead><tr><th>Produto</th><th>Descrição</th><th>Endereço padrão</th><th>Tipo</th><th></th></tr></thead>
       <tbody>${itens.map(({ p, e }) => `<tr>
-        <td class="mono">${esc(p.codigo)}</td><td>${esc(p.descricao)}</td><td><span class="gaddr">${e.codigo}</span>${e.ativo ? "" : ` <span class="ge-sit off">Inativo</span>`}</td><td>${tipoTag(e.tipo)}</td>
+        <td class="mono">${esc(p.codigo)}</td><td>${esc(p.descricao)}</td><td>${enderecoComId(e.codigo, e.id)}${e.ativo ? "" : ` <span class="ge-sit off">Inativo</span>`}</td><td>${tipoTag(e.tipo)}</td>
         <td class="r"><button class="ge-link red" data-remassoc="${e.id}" data-prod="${esc(p.codigo)}">Remover</button></td>
       </tr>`).join("") || `<tr><td colspan="5" class="ge-vazio">Nenhuma associação encontrada.</td></tr>`}</tbody>
     </table>

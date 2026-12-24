@@ -1,5 +1,5 @@
 // Service worker: mantém o app funcionando offline.
-const CACHE = "wms-bb-v149";
+const CACHE = "wms-bb-v150";
 const V = "?v=96";
 const ASSETS = ["./", "index.html", "conferencia.html", "gestao.html", "montagem.html", "gestao.css" + V, "gestao.js" + V, "styles.css" + V, "app.js" + V, "conferencia.css" + V, "conferencia.js" + V, "etiqueta.css" + V, "vendor/qrcode.js" + V,
   "estoque.html", "gestao-estoque.html", "romaneio.html", "painel.html", "painel.css" + V, "painel.js" + V, "analista.html", "analista.css" + V, "analista.js" + V, "js/dados/cortes.js", "compartilhado/regras/cortes.js", "painel-quadros.js", "js/excel.js", "js/dados/relatorios.js", "compartilhado/regras/relatorios.js", "romaneio-impresso.css" + V, "romaneio-impresso.js" + V, "estoque.css" + V, "estoque.js" + V, "gestao-estoque.css" + V, "gestao-estoque.js" + V, "etiqueta-recebimento.css" + V,
@@ -7,7 +7,7 @@ const ASSETS = ["./", "index.html", "conferencia.html", "gestao.html", "montagem
   "etiqueta.js", "embarque.js", "js/util.js", "js/ui-coletor.js", "js/som.js", "js/sessao.js", "js/demo-dados.js", "js/demo-catalogo.js", "js/demo-estoque-real.js", "js/demo-clientes.js", "js/dados/separacao.js", "js/dados/conferencia.js", "js/dados/clientes.js",
   "compartilhado/regras/rotas.js", "compartilhado/regras/volumes.js", "compartilhado/regras/etiqueta-volume.js", "compartilhado/regras/produtos.js",
   "js/qr.js", "js/etiqueta-produto.js", "js/dados/estoque.js",
-  "compartilhado/regras/enderecos.js", "compartilhado/regras/embalagens.js", "compartilhado/regras/etiqueta-produto.js",
+  "compartilhado/regras/enderecos.js", "compartilhado/regras/embalagens.js", "compartilhado/regras/busca.js", "compartilhado/regras/etiqueta-produto.js",
   "estoque-recepcao.js", "gestao-entrada.js", "js/ui-estoque.js", "js/dados/recebimento.js", "js/etiqueta-recebimento.js", "compartilhado/regras/recebimento.js",
   "estoque-movimentacao.js", "gestao-movimentacao.js", "js/dados/movimentacao.js", "compartilhado/regras/movimentacao.js",
   "estoque-inventario.js", "gestao-inventario.js", "js/dados/inventario.js", "compartilhado/regras/inventario.js", "compartilhado/regras/separacao.js",

@@ -3,7 +3,7 @@
 // A contagem é cega: o operador não vê o saldo do sistema nem as contagens anteriores.
 // Endereço e produto entram só por leitura (bipar ou digitar), nunca tocando numa lista.
 // As regras ficam em compartilhado/regras/inventario.js e os dados passam por js/dados/inventario.js.
-import { $, $$, esc } from "./js/util.js";
+import { $, $$, esc, enderecoComId } from "./js/util.js";
 import { session } from "./js/sessao.js";
 import { closeSheets, toast } from "./js/ui-coletor.js";
 import { num, tipoTag, msg, confirmar, cartaoProduto } from "./js/ui-estoque.js";
@@ -161,7 +161,7 @@ function desenharLerEndereco() {
     <div class="es-lista">${lista.slice(0, 40).map((e) => {
       const previsto = i.tipo === "rotativo" ? itensDoEndereco(i, e.id).filter((x) => !itemEncerrado(x.contagens)).map((x) => esc(produtoPorCodigo(db, x.produto).descricao)).join(", ") : "";
       const salvos = incluidosNoEndereco(i, e.id).length;
-      return `<div class="line">${tipoTag(e.tipo)}<span class="line-desc"><span class="line-addr">${e.codigo}</span>${previsto ? `<small>${previsto}</small>` : ""}${salvos ? `<small>${salvos} inclusão(ões) salvas</small>` : ""}</span>${pilulaSit(situacao(i, e.id))}</div>`;
+      return `<div class="line">${tipoTag(e.tipo)}<span class="line-desc">${enderecoComId(e.codigo, e.id, "line-addr")}${previsto ? `<small>${previsto}</small>` : ""}${salvos ? `<small>${salvos} inclusão(ões) salvas</small>` : ""}</span>${pilulaSit(situacao(i, e.id))}</div>`;
     }).join("") || `<p class="empty">Todos os endereços ${i.tipo === "completo" ? "desta rua " : ""}foram contados.</p>`}</div>${aEnviar()}
     ${comServidor() ? `<button class="btn ghost block" data-recarregar>Atualizar situação</button>` : ""}`;
   setTimeout(() => $("#ivInput").focus(), 50);
@@ -175,7 +175,7 @@ function desenharContagem() {
   $("#ivInput").placeholder = "Bipe o produto ou digite o código";
   // rotativo: o sistema informa tipo, rua, endereço e o produto previsto
   const previstos = i.tipo === "rotativo" ? itensDoEndereco(i, e.id).filter((x) => !itemEncerrado(x.contagens)) : [];
-  $("#ivTopo").innerHTML = `<div class="rc-nota"><div class="rc-doca">${tipoTag(e.tipo)}<span class="line-addr">${e.codigo}</span></div>
+  $("#ivTopo").innerHTML = `<div class="rc-nota"><div class="rc-doca">${tipoTag(e.tipo)}${enderecoComId(e.codigo, e.id, "line-addr")}</div>
     <span>Rua ${e.rua} · Contagem ${n}</span>
     ${previstos.map((x) => `<small>Produto previsto: <b class="iv-prev">${esc(x.produto)}</b> ${esc(produtoPorCodigo(db, x.produto).descricao)}</small>`).join("")}</div>`;
   const incluidos = incluidosNoEndereco(i, e.id);
@@ -265,7 +265,7 @@ $("#ivFinalizar").addEventListener("click", () => {
   if (!lerDados()) return;
   const i = inv(), e = enderecoPorId(db, iv.enderecoId);
   const semBipar = itensDoEndereco(i, e.id).filter((x) => !itemEncerrado(x.contagens) && !incluidosNoEndereco(i, e.id).some((y) => y.produto === x.produto)).length;
-  confirmar("Finalizar contagem", `${e.codigo}`,
+  confirmar("Finalizar contagem", `${e.codigo} · ID ${e.id}`,
     `${incluidosNoEndereco(i, e.id).length} inclusão(ões).${semBipar ? ` <b>${semBipar} produto(s) previsto(s) não bipado(s) contam ZERO.</b>` : ""}`, () => {
       // com servidor: vai para a fila; a situação nova (bateu ou volta para outra contagem) vem ao atualizar
       const r = comServidor() ? finalizarNoColetor(session(), db, iv.invId, e.id) : finalizarContagem(iv.invId, e.id, usuario());

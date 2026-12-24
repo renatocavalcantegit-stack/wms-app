@@ -4,14 +4,14 @@
 // Com servidor (v93): as três sub-abas vêm do servidor, filtradas e paginadas lá (js/dados/abastecimento.js);
 // a tela é a mesma, desenhada a partir de linhas "normalizadas" (o mesmo formato venha da demonstração ou do servidor).
 // Só com servidor: baixar e importar a PLANILHA do mínimo e máximo.
-import { $, esc } from "./js/util.js";
+import { $, esc, enderecoComId } from "./js/util.js";
 import { numeroDoPedido as nP } from "./compartilhado/regras/numero-pedido.js";
 import { session } from "./js/sessao.js";
 import { enderecoPorId, produtoPorCodigo, saldoNoEndereco, enderecosPadraoDoProduto } from "./js/dados/estoque.js";
 import { tarefaPorId, limiteDe, criarTarefa, cancelarTarefa, alterarPrioridade, salvarLimite } from "./js/dados/movimentacao.js";
 import { inventariarDivergencia, encerrarDivergencia } from "./js/dados/inventario.js";
 import { compararEnderecos } from "./compartilhado/regras/enderecos.js";
-import { buscarProdutos } from "./compartilhado/regras/embalagens.js";
+import { procurarProdutos, casaComBusca } from "./compartilhado/regras/busca.js";
 import {
   PRIORIDADES, STATUS_TAREFA, tarefaPendente, planejadoDaTarefa, abastecidoDaTarefa, precisaAbastecer, lerPlanilhaDeLimites, planilhaDeLimites,
 } from "./compartilhado/regras/movimentacao.js";
@@ -106,11 +106,7 @@ export function telaMovimentacao(db, f) {
 // =====================================================================
 // TAREFAS DE ABASTECIMENTO
 // =====================================================================
-const casaBusca = (db, codigo, busca) => {
-  const t = busca.trim().toLowerCase(); if (!t) return true;
-  const p = produtoPorCodigo(db, codigo);
-  return codigo.toLowerCase().includes(t) || p.descricao.toLowerCase().includes(t);
-};
+const casaBusca = (db, codigo, busca, endereco = "") => casaComBusca(busca, codigo, produtoPorCodigo(db, codigo).descricao, endereco);
 
 // a tarefa com o que a linha mostra (descrição, códigos dos endereços, saldo e mínimo/máximo do picking): o formato do servidor
 function tarefaNormalizada(db, t) {
@@ -179,14 +175,14 @@ function telaTarefas(db, f, abas) {
 // t = tarefa normalizada (tarefaNormalizada ou a que veio do servidor)
 function linhaTarefa(t) {
   const lim = t.minimo != null ? { minimo: t.minimo, maximo: t.maximo } : null, saldo = t.saldo;
-  const origens = t.origens.map((o) => `<span class="ge-orig ${o.feito >= o.qtd ? "ok" : ""}"><span class="gaddr">${o.codigo}</span> ${num(o.feito)}/${num(o.qtd)}</span>`).join("");
+  const origens = t.origens.map((o) => `<span class="ge-orig ${o.feito >= o.qtd ? "ok" : ""}">${enderecoComId(o.codigo, o.enderecoId)} ${num(o.feito)}/${num(o.qtd)}</span>`).join("");
   const pend = tarefaPendente(t);
   const acoes = pend ? `<button class="ge-link" data-prioridade="${t.id}" data-atual="${t.prioridade}">${t.prioridade === "urgente" ? "Tornar normal" : "Tornar urgente"}</button>
     <button class="ge-link red" data-canceltarefa="${t.id}">Cancelar</button>` : "";
   return `<tr class="${pend ? "" : "off"}">
     <td class="r mono">${t.id}</td>
     <td><b class="mono">${esc(t.produto)}</b> <span class="ge-desc">${esc(t.descricao)}</span></td>
-    <td><span class="gaddr">${t.pickingCodigo}</span></td>
+    <td>${enderecoComId(t.pickingCodigo, t.pickingId)}</td>
     <td class="r ${lim && precisaAbastecer(saldo, lim.minimo) ? "ge-neg" : ""}">${num(saldo)} / ${lim ? `${num(lim.minimo)} / ${num(lim.maximo)}` : "—"}</td>
     <td><div class="ge-origs">${origens}</div></td>
     <td class="r">${num(abastecidoDaTarefa(t))} / ${num(planejadoDaTarefa(t))}</td>
@@ -204,7 +200,7 @@ function modalGerar(db, codigo = "") {
   const p = servidor ? gerar?.produto || null : codigo ? produtoPorCodigo(db, codigo) : null;
   const pickings = servidor ? gerar?.pickings || []
     : p ? enderecosPadraoDoProduto(db, p.codigo).filter((e) => e && e.ativo && e.tipo === "picking").sort((a, b) => compararEnderecos(a.codigo, b.codigo)) : [];
-  const achados = !servidor && !p && codigo ? buscarProdutos(db.produtos, codigo).slice(0, 6) : [];
+  const achados = !servidor && !p && codigo ? procurarProdutos(db.produtos, codigo).lista.slice(0, 6) : [];
   const limiteDoPicking = (e) => (servidor ? (e.minimo != null ? e : null) : limiteDe(db, p.codigo, e.id));
   const saldoDoPicking = (e) => (servidor ? e.saldo : saldoNoEndereco(db, e.id, p.codigo));
   tela.abrirModal(`<h2>Gerar tarefa de abastecimento</h2>
@@ -214,7 +210,7 @@ function modalGerar(db, codigo = "") {
         `<button type="button" class="ge-link" data-escolherprod="${esc(x.codigo)}"><b>${esc(x.codigo)}</b> ${esc(x.descricao)}</button>`).join("")}</div>` : ""}
       ${p ? `<label class="field"><span>Picking</span><select name="picking">${pickings.map((e) => {
         const lim = limiteDoPicking(e);
-        return `<option value="${e.id}">${e.codigo} · saldo ${num(saldoDoPicking(e))}${lim ? ` · mín ${num(lim.minimo)} / máx ${num(lim.maximo)}` : " · sem mín/máx"}</option>`;
+        return `<option value="${e.id}">${e.codigo} · ID ${e.id} · saldo ${num(saldoDoPicking(e))}${lim ? ` · mín ${num(lim.minimo)} / máx ${num(lim.maximo)}` : " · sem mín/máx"}</option>`;
       }).join("")}</select></label>
       ${pickings.length ? "" : `<p class="ge-msg">PRODUTO SEM PICKING PADRÃO. ASSOCIE EM ENDEREÇAMENTO.</p>`}
       <label class="field"><span>Prioridade</span><select name="prioridade">${Object.entries(PRIORIDADES).map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label>` : ""}
@@ -233,7 +229,7 @@ function telaLimites(db, f, abas) {
     .map((a) => ({ a, e: enderecoPorId(db, a.enderecoId) }))
     .filter(({ e }) => e && e.ativo && e.tipo === "picking")
     .map(({ a, e }) => ({ e, produto: a.produto, saldo: saldoNoEndereco(db, e.id, a.produto), lim: limiteDe(db, a.produto, e.id) }))
-    .filter((l) => casaBusca(db, l.produto, f.busca) || l.e.codigo.includes(f.busca.trim().toUpperCase()))
+    .filter((l) => casaBusca(db, l.produto, f.busca, l.e.codigo))
     .filter((l) => !f.situacao || (f.situacao === "abaixo" ? l.lim && precisaAbastecer(l.saldo, l.lim.minimo) : !l.lim))
     .sort((x, y) => compararEnderecos(x.e.codigo, y.e.codigo))
     .map(({ e, produto, saldo, lim }) => ({ produto, descricao: produtoPorCodigo(db, produto).descricao, enderecoId: e.id, codigo: e.codigo,
@@ -261,7 +257,7 @@ function telaLimites(db, f, abas) {
         const lim = minimo != null ? { minimo, maximo } : null;
         const baixo = lim && precisaAbastecer(saldo, lim.minimo);
         return `<tr data-limite="${esc(produto)}|${enderecoId}">
-          <td><span class="gaddr">${codigo}</span></td>
+          <td>${enderecoComId(codigo, enderecoId)}</td>
           <td><b class="mono">${esc(produto)}</b> <span class="ge-desc">${esc(descricao)}</span></td>
           <td class="r ${baixo ? "ge-neg" : ""}">${num(saldo)}</td>
           <td class="r"><input class="ge-num-in" type="number" min="0" step="any" inputmode="decimal" name="minimo" value="${lim ? lim.minimo : ""}"></td>
@@ -306,7 +302,7 @@ function telaDivergencias(db, f, abas) {
           ? `<button class="ge-link" data-invdiverg="${d.id}">Inventário rotativo</button> <button class="ge-link" data-encdiverg="${d.id}">Encerrar</button>`
           : d.inventario ? `Inventário ${d.inventario}` : "";
         return `<tr data-divergencia="${d.id}">
-          <td class="r">${d.id}</td><td>${hora(d.quando)}</td><td><span class="gaddr">${esc(d.enderecoCodigo ?? "—")}</span></td>
+          <td class="r">${d.id}</td><td>${hora(d.quando)}</td><td>${enderecoComId(d.enderecoCodigo, d.enderecoId)}</td>
           <td><b class="mono">${esc(d.produto)}</b> <span class="ge-desc">${esc(d.descricao)}</span></td>
           <td>${esc(d.pedido ? nP(d.pedido) : "—")}</td><td>${TIPO_DIVERGENCIA[d.tipo] || TIPO_DIVERGENCIA.acima}</td><td class="r">${num(d.sistema)}</td><td class="r">${num(d.separado)}</td>
           <td class="r ge-neg">${num(d.diferenca)}</td><td>${pilula(cor, rotulo)}</td><td class="r">${acao}</td></tr>`;
@@ -403,7 +399,8 @@ export function enviarModalMovimentacao(form, db) {
   const p = produtoPorCodigo(db, lido);
   // ainda escolhendo o produto: busca e mostra os achados
   if (!p || !form.picking) {
-    const unico = p || (buscarProdutos(db.produtos, lido).length === 1 ? buscarProdutos(db.produtos, lido)[0] : null);
+    const achados = procurarProdutos(db.produtos, lido); // os parecidos ficam na lista, para a pessoa escolher
+    const unico = p || (achados.lista.length === 1 && !achados.parecidos ? achados.lista[0] : null);
     modalGerar(db, unico ? unico.codigo : lido);
     return true;
   }

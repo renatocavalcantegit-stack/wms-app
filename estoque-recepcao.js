@@ -6,7 +6,7 @@
 // (v80: conferência por volume, palete ou caixa: js/dados/recepcao-volumes.js)
 // confere sem rede e nunca lê o Estoque inteiro.
 // (v83, entrega C: o Armazenamento também vai pela fila, sem esperar a rede)
-import { $, $$, esc } from "./js/util.js";
+import { $, $$, esc, enderecoComId } from "./js/util.js";
 import { closeSheets, openSheet, toast } from "./js/ui-coletor.js";
 import { num, tipoTag, diaCurto, msg, confirmar, cartaoProduto } from "./js/ui-estoque.js";
 import { lerEstoque, enderecoPorId, produtoPorCodigo, saldoNoEndereco, enderecosPadraoDoProduto } from "./js/dados/estoque.js";
@@ -68,7 +68,7 @@ const COR = { aguardando: "g", aberta: "y", conferida: "v", sem: "v", com: "y", 
 const pilula = (chave, texto) => `<span class="rc-st ${COR[chave]}">${texto}</span>`;
 const cartaoNota = (nota, extra = "") => `<div class="rc-nota">
   <div><b>${esc(rotuloDaNota(nota))}</b><span>${esc(nota.fornecedor.nome)}</span><small>${diaCurto(nota.data)} · ${esc(nota.tipo)}</small></div>${extra}</div>`;
-const linhaDoca = (doca) => `<div class="rc-doca">${tipoTag("doca")}<span class="line-addr">${doca.codigo}</span></div>`;
+const linhaDoca = (doca) => `<div class="rc-doca">${tipoTag("doca")}${enderecoComId(doca.codigo, doca.id, "line-addr")}</div>`;
 
 // números do menu (aguardando, em aberto, produtos na doca)
 export function resumoDoMenu() {
@@ -298,7 +298,7 @@ function desenharVolumes(nota) {
   const somaDe = (v) => `${v.itens.length} produto(s) · ${num(v.itens.reduce((t, i) => t + i.qtd, 0))} un`;
   const linhas = [
     ...montando.map((v) => (v.itens.length ? linha(v, "Montando", "aberta", somaDe(v)) : linha(v, "Gerado", "aguardando", "vazio"))),
-    ...enderecados.map((v) => linha(v, v.aCaminho ? "Enviando" : "Endereçado", "conferida", `${somaDe(v)} · ${esc(enderecoPorId(db, v.docaId)?.codigo || "doca")}`)),
+    ...enderecados.map((v) => linha(v, v.aCaminho ? "Enviando" : "Endereçado", "conferida", `${somaDe(v)} · ${esc(codigoDaDoca(v.docaId))}`)),
   ];
   $("#rcRes").innerHTML = `${seletorDeModo()}
     <p class="es-h">Volumes da ${ehCarga(nota) ? "carga" : "nota"}</p><div class="es-lista">${linhas.join("") || `<p class="empty">Nenhum volume. Toque em "+ Volume" para criar e imprimir as etiquetas.</p>`}</div>
@@ -330,7 +330,7 @@ function desenharVolume() {
   const v = volumesEnderecados().find((x) => x.codigo === conf.volume);
   $("#rcPasso").textContent = `${conf.volume} · endereçado`;
   $("#rcRes").innerHTML = `<div class="rc-nota rc-conferindo"><span>${esc(tipoDoVolume(v.tipo))} · ${v.aCaminho ? "enviando" : "endereçado"}</span><b>${esc(v.codigo)}</b>
-      <small>${esc(enderecoPorId(db, v.docaId)?.codigo || "")}</small></div>
+      <small>${esc(codigoDaDoca(v.docaId))}</small></div>
     ${htmlDosItens("Produtos no volume", v.itens, null)}
     <p class="muted rc-dica">${MSG_VOLUME_FECHADO}</p>`;
 }
@@ -608,7 +608,7 @@ function rotuloDaNotaArm(id) {
   const n = (db.notasArmazenar || db.notas).find((x) => x.id === id);
   return n ? rotuloDaNota(n) : "";
 }
-const codigoDaDoca = (id) => enderecoPorId(db, id)?.codigo || "doca";
+const codigoDaDoca = (id) => { const e = enderecoPorId(db, id); return e ? `${e.codigo} (ID ${e.id})` : "doca"; }; // v150: com o ID
 // com servidor: quantos armazenamentos ainda não saíram do aparelho
 function linhaAguardandoEnvio() {
   const n = servidor ? armazenamentosAEnviar(servidor.sess.login) : 0;
@@ -689,7 +689,7 @@ function htmlDosSugeridos() {
   const sugeridos = enderecosPadraoDoProduto(db, arm.produto).filter((e) => e && e.ativo).sort((a, b) => compararEnderecos(a.codigo, b.codigo));
   const semRede = servidor && arm.saldos === false;
   const saldo = (e) => (!servidor ? num(saldoNoEndereco(db, e.id, arm.produto)) : arm.saldos instanceof Map ? num(arm.saldos.get(e.id) ?? 0) : "—");
-  return sugeridos.map((e) => `<div class="line">${tipoTag(e.tipo)}<span class="line-addr">${e.codigo}</span><span class="line-desc">${semRede ? "<small>sem Wi-Fi</small>" : ""}</span><span class="line-q">${saldo(e)}</span></div>`).join("")
+  return sugeridos.map((e) => `<div class="line">${tipoTag(e.tipo)}${enderecoComId(e.codigo, e.id, "line-addr")}<span class="line-desc">${semRede ? "<small>sem Wi-Fi</small>" : ""}</span><span class="line-q">${saldo(e)}</span></div>`).join("")
     || `<p class="empty">Sem endereço padrão. Leia o QR de qualquer endereço ativo.</p>`;
 }
 // com servidor: pede o saldo dos sugeridos e redesenha SÓ a lista (não apaga a quantidade que está sendo digitada)

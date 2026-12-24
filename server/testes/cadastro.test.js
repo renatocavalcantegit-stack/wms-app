@@ -46,6 +46,28 @@ test("busca de produto: código interno acha um; descrição acha a lista", asyn
   assert.ok(r.corpo.lista.length > 1 || r.corpo.produto);
 });
 
+test("v150 busca por palavras: qualquer ordem, parecidos na lista e as listas da Gestão com a mesma regra", async () => {
+  await pool.query("INSERT INTO produtos (codigo, descricao, un) VALUES ('V150-1', 'RODA LIVRE 07 VEL DOURADA/PRETO CÂMBIO PACOTESTE', 'UN')");
+  const achar = async (termo) => (await pedir(estoquista, "GET", `/api/cadastro/produto?lido=${encodeURIComponent(termo)}`)).corpo;
+  assert.equal((await achar("pacoteste 07 roda")).produto.codigo, "V150-1");
+  // errou uma letra: vem na lista para escolher, nunca escolhido sozinho
+  const parecido = await achar("roda pacotesti");
+  assert.equal(parecido.produto, undefined); assert.equal(parecido.parecidos, true);
+  assert.equal(parecido.lista[0].codigo, "V150-1");
+  // Mínimo e máximo e pares do inventário: produto, descrição e endereço juntos
+  const e = (await pool.query("SELECT id, codigo FROM enderecos WHERE ativo AND tipo = 'picking' ORDER BY id LIMIT 1")).rows[0];
+  await pool.query("INSERT INTO associacoes (produto, endereco_id) VALUES ('V150-1', $1)", [e.id]);
+  for (const url of ["/api/abastecimento/limites", "/api/inventario/pares"]) {
+    const buscar = async (termo) => (await pedir(gestor, "GET", `${url}?busca=${encodeURIComponent(termo)}`)).corpo;
+    const r = await buscar(`cambio pacoteste ${e.codigo}`);
+    assert.deepEqual(r.itens.map((i) => [i.produto, i.enderecoId]), [["V150-1", e.id]], url);
+    assert.equal((await buscar("pacoteste guidao")).total, 0, url);
+    assert.ok((await buscar("")).total > 1, url);
+  }
+  await pool.query("DELETE FROM associacoes WHERE produto = 'V150-1'");
+  await pool.query("DELETE FROM produtos WHERE codigo = 'V150-1'");
+});
+
 test("embalagem: cria, recusa código repetido, edita e exclui", async () => {
   const p = (await pool.query("SELECT codigo FROM produtos ORDER BY codigo LIMIT 1 OFFSET 3")).rows[0].codigo;
   const outro = (await pool.query("SELECT codigo FROM embalagens WHERE codigo IS NOT NULL LIMIT 1")).rows[0].codigo;

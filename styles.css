@@ -593,3 +593,7 @@ body.coletor-app .view { overflow-x: clip; }
 .order-note.sp-abast-nota { color: var(--warn); font-weight: 700; }
 .sp-abast-dica { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--warn-soft); color: #7A4A00; font-size: 13px; line-height: 1.4; }
 .tag.sp-abast { background: var(--warn-soft); color: #7A4A00; }
+
+/* v150 · a máscara do endereço com o ID embaixo (enderecoComId, em js/util.js): telas do estoque */
+.end-com-id { display: inline-flex; flex-direction: column; flex-shrink: 0; align-items: flex-start; gap: 2px; vertical-align: middle; }
+.end-com-id > small.end-id { display: block; margin: 0 0 0 2px; font-family: Inter, sans-serif; font-size: 10.5px; line-height: 1.2; font-weight: 600; color: var(--ink-3); white-space: nowrap; }

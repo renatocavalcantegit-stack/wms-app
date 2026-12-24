@@ -83,7 +83,7 @@ export async function listarTransferencias(pool, filtro = "abertas") {
       `SELECT t.id, t.situacao, t.produto, p.descricao, p.un, t.qtd, t.transferido, t.previsto, t.pendente,
               t.fora_do_wms AS "foraDoWms", t.codemp, t.pedido, t.nota_entrada AS "notaEntrada", t.saldo_doca AS "saldoDoca",
               t.conferida_em AS "conferidaEm", t.armazenado_em AS "armazenadoEm", t.usuario, u.nome AS "usuarioNome",
-              n.numero AS "notaNumero", n.fornecedor_nome AS fornecedor, e.codigo AS destino,
+              n.numero AS "notaNumero", n.fornecedor_nome AS fornecedor, e.codigo AS destino, e.id AS "destinoId",
               t.encerrada_por AS "encerradaPor", t.encerrada_em AS "encerradaEm", t.motivo,
               (SELECT coalesce(json_agg(json_build_object(
                   'id', p.id, 'parte', p.parte, 'qtd', p.qtd, 'situacao', p.situacao, 'nunota', p.nunota,

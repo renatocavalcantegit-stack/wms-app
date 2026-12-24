@@ -23,6 +23,7 @@ import {
   MSG_TAREFA_JA_ABERTA, MSG_SEM_MAXIMO, MSG_PICKING_CHEIO, MSG_SEM_AEREO, MSG_NAO_E_PICKING,
 } from "../../../compartilhado/regras/movimentacao.js";
 import { MSG_ENDERECO_INATIVO, MSG_ENDERECO_NAO_ENCONTRADO } from "../../../compartilhado/regras/enderecos.js";
+import { filtroDaBusca, padroesDaBusca } from "./busca.js";
 import { planejarBaixa } from "../../../compartilhado/regras/baixa-separacao.js";
 import { lerQuantidade, arredondarQtd } from "../../../compartilhado/regras/quantidade.js";
 import { produtoNosVolumes, tirarDoVolumeNoBanco } from "./baixa-separacao.js";
@@ -263,9 +264,9 @@ export async function importarLimites(conexao, linhas, { gravar = false, usuario
 // a lista do Mínimo e máximo (Gestão): todo produto com picking padrão ativo, filtrada e paginada no banco.
 // situacao: "" | "abaixo" (no mínimo ou abaixo) | "sem" (sem mínimo/máximo)
 export async function listarLimites(pool, { busca = "", situacao = "" }, pagina, porPagina) {
-  const b = busca.trim();
+  const b = padroesDaBusca(busca); // v150: por palavras
   const filtro = `e.ativo AND e.tipo = 'picking'
-    AND ($1 = '' OR a.produto ILIKE '%' || $1 || '%' OR p.descricao ILIKE '%' || $1 || '%' OR e.codigo ILIKE '%' || $1 || '%')
+    AND ${filtroDaBusca("$1", "a.produto", "p.descricao", "e.codigo")}
     AND ($2 = '' OR ($2 = 'sem' AND l.produto IS NULL) OR ($2 = 'abaixo' AND l.produto IS NOT NULL AND coalesce(s.qtd, 0) <= l.minimo))`;
   const de = `FROM associacoes a JOIN enderecos e ON e.id = a.endereco_id JOIN produtos p ON p.codigo = a.produto
     LEFT JOIN limites_picking l ON l.produto = a.produto AND l.endereco_id = a.endereco_id
@@ -310,9 +311,9 @@ const DE_TAREFA = `FROM tarefas_abastecimento t JOIN produtos p ON p.codigo = t.
 
 // Gestão: filtros { status: "pendentes" | status | "", prioridade, busca }, paginada, com os números do topo
 export async function listarTarefas(pool, { status = "pendentes", prioridade = "", busca = "" }, pagina, porPagina) {
-  const b = busca.trim();
+  const b = padroesDaBusca(busca); // v150: por palavras
   const filtro = `($1 = '' OR ($1 = 'pendentes' AND t.${PENDENTE}) OR t.status = $1)
-    AND ($2 = '' OR t.prioridade = $2) AND ($3 = '' OR t.produto ILIKE '%' || $3 || '%' OR p.descricao ILIKE '%' || $3 || '%')`;
+    AND ($2 = '' OR t.prioridade = $2) AND ${filtroDaBusca("$3", "t.produto", "p.descricao")}`;
   const total = Number((await pool.query(`SELECT count(*) ${DE_TAREFA} WHERE ${filtro}`, [status, prioridade, b])).rows[0].count);
   const { rows } = await pool.query(
     `SELECT ${CAMPOS_TAREFA} ${DE_TAREFA} WHERE ${filtro}

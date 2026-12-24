@@ -6,7 +6,7 @@
 // em "partes" (a 1 sozinho; as seguintes o gestor pede em "Transferir o que falta"); a tela mostra cada parte, o número
 // da transferência no Sankhya e as recusas. Etapa C (v136): o gestor liga e desliga a gravação aqui (interruptor).
 // Regras em compartilhado/regras/transferencia-sankhya.js.
-import { esc } from "./js/util.js";
+import { esc, enderecoComId } from "./js/util.js";
 import { formatarQtd } from "./compartilhado/regras/quantidade.js";
 import { ROTULO_DA_SITUACAO, ROTULO_DO_LANCAMENTO, motivoParaNaoLancar } from "./compartilhado/regras/transferencia-sankhya.js";
 import {
@@ -104,7 +104,7 @@ export function telaTransferencias() {
       <td><b class="mono">NF ${esc(l.notaNumero)}</b><small class="ge-trf-sub">${esc(l.fornecedor || "")}</small></td>
       <td class="mono">${l.pedido}<small class="ge-trf-sub">${l.codemp ? `empresa ${l.codemp}` : "empresa —"}</small></td>
       <td><b class="mono">${esc(l.produto)}</b><small class="ge-trf-sub">${esc(l.descricao || "")}</small></td>
-      <td class="mono">${esc(l.destino || "—")}</td>
+      <td>${enderecoComId(l.destino, l.destinoId, "mono")}</td>
       <td class="r">${qtd(l.qtd, l.un)}</td>
       <td class="r">${qtd(l.previsto)}</td>
       <td class="r">${qtd(l.transferido)}</td>

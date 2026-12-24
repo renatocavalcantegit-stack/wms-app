@@ -12,7 +12,8 @@ import { chamar } from "./abastecimento.js";
 import {
   lerEstoque, embalagensDoProduto, produtosDoEndereco, salvarEmbalagem, excluirEmbalagem, associarProduto, removerAssociacao,
 } from "./estoque.js";
-import { acharPorCodigoLido, buscarProdutos } from "../../compartilhado/regras/embalagens.js";
+import { acharPorCodigoLido } from "../../compartilhado/regras/embalagens.js";
+import { procurarProdutos } from "../../compartilhado/regras/busca.js";
 import { acharEndereco, MSG_ENDERECO_NAO_ENCONTRADO } from "../../compartilhado/regras/enderecos.js";
 import { MSG_VOLUME_NAO_ENCONTRADO } from "../../compartilhado/regras/consulta.js";
 import { ouvirEventos } from "./tempo-real.js"; // v140: um canal ao vivo por tela
@@ -31,19 +32,20 @@ const comListas = (d) => ({ produtos: [], embalagens: [], enderecos: [], saldos:
 
 // ---------- achar o produto lido ----------
 // { ok, produto } quando acha um só; { ok, lista } quando a busca pela descrição acha vários; { ok: false, msg }
+// v150: parecidos = true quando nenhum produto tem todas as palavras e a lista traz os mais próximos
 export async function buscarProdutoLido(sessao, lido) {
   if (comServidor(sessao)) {
     const r = await servidor(sessao, `api/cadastro/produto?lido=${q(lido)}`);
     if (!r.ok) return r;
     if (r.produto) return { ok: true, produto: r.produto };
-    return r.lista.length ? { ok: true, lista: r.lista } : { ok: false, msg: "Produto não encontrado." };
+    return r.lista.length ? { ok: true, lista: r.lista, parecidos: !!r.parecidos } : { ok: false, msg: "Produto não encontrado." };
   }
   const db = lerEstoque();
   const achado = acharPorCodigoLido(db.produtos, db.embalagens, lido);
   if (achado) return { ok: true, produto: achado.produto };
-  const lista = buscarProdutos(db.produtos, lido);
-  if (lista.length === 1) return { ok: true, produto: lista[0] };
-  return lista.length ? { ok: true, lista } : { ok: false, msg: "Produto não encontrado." };
+  const { lista, parecidos } = procurarProdutos(db.produtos, lido);
+  if (lista.length === 1 && !parecidos) return { ok: true, produto: lista[0] };
+  return lista.length ? { ok: true, lista, parecidos } : { ok: false, msg: "Produto não encontrado." };
 }
 
 // ---------- CONSULTA ----------

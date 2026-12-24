@@ -6,7 +6,7 @@
 //   - demonstração (GitHub Pages): as notas do localStorage deste computador;
 //   - servidor (v77, Estoque no servidor · entrega A): as notas do banco. A lista vem filtrada e paginada pelo
 //     servidor (nunca todas as notas de uma vez) e se atualiza sozinha quando outra tela muda uma nota.
-import { esc } from "./js/util.js";
+import { esc, enderecoComId } from "./js/util.js";
 import { etiquetaVolumeHtml, etiquetaVolumeDaNotaHtml, dadosDaEtiquetaDoVolume } from "./js/etiqueta-recebimento.js";
 import { produtoPorCodigo, enderecoPorId } from "./js/dados/estoque.js";
 import {
@@ -345,7 +345,7 @@ function htmlDosVolumesDaNota(fonte) {
       <thead><tr><th>Volume</th><th>Tipo</th><th>Doca</th><th>Dia</th>${fonte.comServidor ? "<th>Conferiu</th>" : ""}<th>Produtos</th><th></th></tr></thead>
       <tbody>${fonte.volumesEntrada.map((v) => `<tr>
         <td class="mono">${esc(v.codigo)}</td><td>${esc(TIPOS_DE_VOLUME[v.tipo] || v.tipo)}</td>
-        <td><span class="gaddr">${fonte.doca(v.docaId) || "—"}</span></td><td>${dataBr(v.dia)}</td>
+        <td>${enderecoComId(fonte.doca(v.docaId), v.docaId)}</td><td>${dataBr(v.dia)}</td>
         ${fonte.comServidor ? `<td>${esc(v.usuario || "—")}</td>` : ""}
         <td>${v.itens.map((i) => `<span class="mono">${esc(i.produto)}</span> × ${num(i.qtd)}`).join(" · ")}</td>
         <td class="r"><button class="ge-link" data-reimprimirvol="${esc(v.codigo)}">Reimprimir etiqueta</button></td>
@@ -435,7 +435,7 @@ function modalConferido(fonte, produto) {
     <div class="ge-tres"><div><small>Nota</small><b>${num(i.qtdNota)}</b></div><div><small>Conferido</small><b>${num(i.conferido)}</b></div>
       <div><small>Divergência</small><b>${divergenciaHtml(nota, i.divergencia)}</b></div></div>
     <table class="ge-tab ge-mini-tab"><thead><tr><th>Dia</th><th>Doca</th>${fonte.comServidor ? "<th>Conferiu</th>" : ""}<th class="r">Qtd</th><th class="r">Volumes</th></tr></thead>
-      <tbody>${confs.map((c) => `<tr><td>${dataBr(c.dia)}</td><td><span class="gaddr">${fonte.doca(c.docaId) || "—"}</span></td>${fonte.comServidor ? `<td>${esc(c.usuario || "—")}</td>` : ""}<td class="r">${num(c.qtd)}</td><td class="r">${c.volumes.length}</td></tr>`).join("")}</tbody></table>
+      <tbody>${confs.map((c) => `<tr><td>${dataBr(c.dia)}</td><td>${enderecoComId(fonte.doca(c.docaId), c.docaId)}</td>${fonte.comServidor ? `<td>${esc(c.usuario || "—")}</td>` : ""}<td class="r">${num(c.qtd)}</td><td class="r">${c.volumes.length}</td></tr>`).join("")}</tbody></table>
     <div class="m-act"><button class="btn primary" data-fechar>Fechar</button></div>`);
   // com servidor a tabela tem a coluna "Conferiu": o modal largo (volta ao normal sozinho ao fechar)
   if (fonte.comServidor) document.querySelector("#modal").classList.add("wide");

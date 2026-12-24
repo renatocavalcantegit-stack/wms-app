@@ -31,5 +31,6 @@ export const cartaoProduto = (p, extra = "") => `<div class="product es-prod">
   <div class="product-info"><p class="product-desc">${esc(p.descricao)}</p><p class="product-meta">${esc(p.codigo)} · ${esc(p.un)}</p>${extra}</div></div>`;
 
 // lista para escolher quando a descrição digitada casa com vários produtos
-export const escolherProduto = (lista, attr) => `<p class="es-h">${lista.length} produtos encontrados</p><div class="es-lista">${lista.slice(0, 30).map((p) =>
+// (v150: parecidos = nenhum tem todas as palavras; são os mais próximos do que foi digitado)
+export const escolherProduto = (lista, attr, parecidos = false) => `<p class="es-h">${parecidos ? "Nenhum com todas as palavras. Parecidos:" : `${lista.length} produtos encontrados`}</p><div class="es-lista">${lista.slice(0, 30).map((p) =>
   `<button class="line" ${attr}="${esc(p.codigo)}"><span class="line-desc">${esc(p.descricao)}<small>${esc(p.codigo)}</small></span></button>`).join("")}</div>`;

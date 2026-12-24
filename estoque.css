@@ -97,6 +97,8 @@
 .mv-resumo div:last-child { border-bottom: 0; }
 .mv-resumo span { font-size: 13px; color: var(--ink-3); }
 .mv-resumo b { font-family: Montserrat, Inter, sans-serif; font-weight: 800; font-size: 14px; text-align: right; }
+.mv-resumo b .end-com-id { align-items: flex-end; color: var(--ink); }
+.mv-resumo b .end-com-id > span { font-size: 14px; color: inherit; } /* v150: a máscara com o ID embaixo */
 .rc-dica { font-size: 13.5px; line-height: 1.45; padding: 4px 2px; }
 
 /* etiqueta de produto ~29 × 20 mm, 3 por linha no rolo de 90 × 20 mm: mesma peça na prévia e na impressão */
